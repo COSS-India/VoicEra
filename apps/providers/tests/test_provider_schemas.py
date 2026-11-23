@@ -517,6 +517,26 @@ def test_mahavistaar_llm_catalog_language_fields():
     assert send_greeting["examples"] == [False, True]
 
 
+def test_amul_llm_catalog_only_asks_for_the_token():
+    from apps.providers.adapters.amul.catalog import LLM_MODELS
+    from apps.providers.schema import provider_settings
+
+    schema = provider_schemas(Kind.LLM)["amul"]
+    fields = schema["fields"]
+
+    assert schema["provider_type"] == ProviderType.ADAPTER
+    assert schema["name"] == "Amul"
+    assert schema["secrets"] == ["bearer_token"]
+    assert "input_mode" not in fields["bearer_token"]
+    assert list(fields["model"]["examples"]) == list(LLM_MODELS)
+    assert fields["model"]["default"] == LLM_MODELS[0]
+    for hidden in ("user_id", "base_url", "source_lang", "target_lang", "temperature", "max_tokens"):
+        assert hidden not in fields
+
+    settings = provider_settings(Kind.LLM, "amul")
+    assert set(settings["fields"]) == {"model"}
+
+
 def test_configuration_defaults_envelope():
     defaults = configuration_defaults()
     assert set(defaults) == {
