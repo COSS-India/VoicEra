@@ -47,10 +47,10 @@ export const LLM_PROVIDERS: { id: string; label: string; note: string; models: S
     ],
   },
   {
-    id: "kenpath",
-    label: "Kenpath",
+    id: "agrillm",
+    label: "AgriLLM",
     note: "Tuned specifically on Indic call-center transcripts.",
-    models: [{ value: "kenpath-indic-1", label: "kenpath-indic-1" }],
+    models: [{ value: "agrillm-indic-1", label: "agrillm-indic-1" }],
   },
   {
     id: "custom",

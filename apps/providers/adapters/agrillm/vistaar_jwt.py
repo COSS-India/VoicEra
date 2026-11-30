@@ -15,7 +15,7 @@ _INDIAN_E164 = re.compile(r"^\+91(\d{10})$")
 
 
 def format_vistaar_jwt_sub(phone: str) -> str:
-    """Kenpath expects ``+91-XXXXXXXXXX`` for Indian mobiles."""
+    """AgriLLM expects ``+91-XXXXXXXXXX`` for Indian mobiles."""
     normalized = (phone or "").strip()
     match = _INDIAN_E164.match(normalized.replace("-", "").replace(" ", ""))
     if match:

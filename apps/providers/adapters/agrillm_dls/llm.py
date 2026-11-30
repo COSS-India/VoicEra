@@ -1,4 +1,4 @@
-"""Kenpath DLS LLM Pipecat service (``/api/voice-dls/``)."""
+"""AgriLLM DLS LLM Pipecat service (``/api/voice-dls/``)."""
 
 from __future__ import annotations
 
@@ -22,23 +22,23 @@ from pipecat.processors.frame_processor import FrameDirection
 from pipecat.services.llm_service import LLMService
 from pipecat.utils.tracing.service_decorators import traced_llm
 
-from apps.providers.adapters.kenpath.call_ending import (
-    KenpathCallEndingMixin,
+from apps.providers.adapters.agrillm.call_ending import (
+    AgriLLMCallEndingMixin,
     response_requests_end_call,
     strip_goodbye_for_tts,
 )
-from apps.providers.adapters.kenpath_dls.catalog import VOICE_DLS_PATH
-from apps.providers.adapters.kenpath_dls.language_markers import (
+from apps.providers.adapters.agrillm_dls.catalog import VOICE_DLS_PATH
+from apps.providers.adapters.agrillm_dls.language_markers import (
     extract_lang_marker,
     flush_speakable,
     strip_lang_marker_for_tts,
     wire_to_canonical,
 )
-from apps.providers.adapters.kenpath.llm import extract_last_user_message
+from apps.providers.adapters.agrillm.llm import extract_last_user_message
 from apps.runtime.services.language_switch.frames import LanguageSwitchFrame
 
 
-class KenpathDlsLLMService(KenpathCallEndingMixin, LLMService):
+class AgriLLMDlsLLMService(AgriLLMCallEndingMixin, LLMService):
     """Vistaar DLS voice LLM — single endpoint; language via ``<lang:…>`` markers."""
 
     def __init__(
@@ -52,7 +52,7 @@ class KenpathDlsLLMService(KenpathCallEndingMixin, LLMService):
     ) -> None:
         super().__init__(**kwargs)
         if not private_key.strip():
-            raise ValueError("Kenpath DLS requires private_key")
+            raise ValueError("AgriLLM DLS requires private_key")
 
         self._private_key = private_key
         self._jwt_sub = jwt_sub
@@ -62,9 +62,9 @@ class KenpathDlsLLMService(KenpathCallEndingMixin, LLMService):
         self._client: httpx.AsyncClient | None = None
         self._active_lang: str | None = None
         self._stream_hold = ""
-        self._kenpath_init_call_ending()
+        self._agrillm_init_call_ending()
         logger.info(
-            "KenpathDlsLLMService initialized | model={} | url={}",
+            "AgriLLMDlsLLMService initialized | model={} | url={}",
             self._model,
             self._base_url,
         )
@@ -72,7 +72,7 @@ class KenpathDlsLLMService(KenpathCallEndingMixin, LLMService):
     def set_call_id(self, call_id: str | None) -> None:
         self._call_id = (call_id or "").strip() or None
         if self._call_id:
-            logger.info("Kenpath DLS session_id set to call_id={}", self._call_id)
+            logger.info("AgriLLM DLS session_id set to call_id={}", self._call_id)
 
     def _session_id(self) -> str:
         return self._call_id or str(uuid.uuid4())
@@ -103,20 +103,20 @@ class KenpathDlsLLMService(KenpathCallEndingMixin, LLMService):
         if self._active_lang == canonical:
             return
         if wire == "mr":
-            logger.info("Kenpath DLS received Marathi language code (<lang:mr>)")
+            logger.info("AgriLLM DLS received Marathi language code (<lang:mr>)")
         elif wire == "bhb":
             logger.info(
-                "Kenpath DLS received Bhili language code (<lang:{}>)",
+                "AgriLLM DLS received Bhili language code (<lang:{}>)",
                 wire,
             )
         self._active_lang = canonical
         frame = LanguageSwitchFrame(language=canonical)
         await self.pipeline_worker.queue_frame(frame, FrameDirection.DOWNSTREAM)
-        logger.info("Kenpath DLS queued LanguageSwitchFrame language={}", canonical)
+        logger.info("AgriLLM DLS queued LanguageSwitchFrame language={}", canonical)
 
     async def process_frame(self, frame: Frame, direction: FrameDirection) -> None:
         await super().process_frame(frame, direction)
-        await self._kenpath_on_call_ending_frame(frame)
+        await self._agrillm_on_call_ending_frame(frame)
 
         context = None
         if isinstance(frame, LLMContextFrame):
@@ -133,18 +133,18 @@ class KenpathDlsLLMService(KenpathCallEndingMixin, LLMService):
             except httpx.TimeoutException as exc:
                 await self._call_event_handler("on_completion_timeout")
                 await self.push_error(
-                    error_msg="Kenpath DLS LLM completion timeout",
+                    error_msg="AgriLLM DLS LLM completion timeout",
                     exception=exc,
                 )
             except Exception as exc:
                 await self.push_error(
-                    error_msg=f"Error during Kenpath DLS completion: {exc}",
+                    error_msg=f"Error during AgriLLM DLS completion: {exc}",
                     exception=exc,
                 )
             finally:
                 await self.stop_processing_metrics()
                 await self.push_frame(LLMFullResponseEndFrame())
-                await self._kenpath_finish_turn_if_end(
+                await self._agrillm_finish_turn_if_end(
                     end_requested=response_requests_end_call(spoken_text),
                 )
 
@@ -152,17 +152,17 @@ class KenpathDlsLLMService(KenpathCallEndingMixin, LLMService):
     async def _process_context(self, context: LLMContext) -> str:
         user_message = extract_last_user_message(context)
         if not user_message:
-            logger.warning("Kenpath DLS: no user message found in context")
+            logger.warning("AgriLLM DLS: no user message found in context")
             return ""
 
-        logger.info("Kenpath DLS processing: '{}...'", user_message[:50])
+        logger.info("AgriLLM DLS processing: '{}...'", user_message[:50])
         await self.start_ttfb_metrics()
 
         first_chunk = True
         chunk_count = 0
         parts: list[str] = []
         self._stream_hold = ""
-        self._kenpath_begin_assistant_turn()
+        self._agrillm_begin_assistant_turn()
         async for chunk in self._stream_voice_dls(user_message):
             if first_chunk:
                 first_chunk = False
@@ -174,7 +174,7 @@ class KenpathDlsLLMService(KenpathCallEndingMixin, LLMService):
             speakable, self._stream_hold = flush_speakable(self._stream_hold)
             tts_text = strip_goodbye_for_tts(strip_lang_marker_for_tts(speakable))
             if tts_text:
-                self._kenpath_had_tts = True
+                self._agrillm_had_tts = True
                 await self._push_llm_text(tts_text)
             chunk_count += 1
 
@@ -184,10 +184,10 @@ class KenpathDlsLLMService(KenpathCallEndingMixin, LLMService):
             )
             self._stream_hold = ""
             if tts_text:
-                self._kenpath_had_tts = True
+                self._agrillm_had_tts = True
                 await self._push_llm_text(tts_text)
 
-        logger.info("Kenpath DLS completed — {} chunks streamed", chunk_count)
+        logger.info("AgriLLM DLS completed — {} chunks streamed", chunk_count)
         return "".join(parts)
 
     async def _stream_voice_dls(
@@ -205,7 +205,7 @@ class KenpathDlsLLMService(KenpathCallEndingMixin, LLMService):
         headers = {"Authorization": f"Bearer {self._generate_jwt()}"}
 
         logger.info(
-            "Kenpath DLS API request | session_id={} | query={}...",
+            "AgriLLM DLS API request | session_id={} | query={}...",
             session_id,
             query[:50],
         )
@@ -217,11 +217,11 @@ class KenpathDlsLLMService(KenpathCallEndingMixin, LLMService):
             if response.status_code != 200:
                 error_text = await response.aread()
                 logger.error(
-                    "Kenpath DLS API error {}: {}",
+                    "AgriLLM DLS API error {}: {}",
                     response.status_code,
                     error_text.decode("utf-8", errors="replace"),
                 )
-                raise RuntimeError(f"Kenpath DLS API Error {response.status_code}")
+                raise RuntimeError(f"AgriLLM DLS API Error {response.status_code}")
 
             buffer = ""
             decoder = codecs.getincrementaldecoder("utf-8")("replace")
@@ -265,9 +265,9 @@ class KenpathDlsLLMService(KenpathCallEndingMixin, LLMService):
         return "".join(parts) if parts else None
 
     async def cleanup(self) -> None:
-        self._kenpath_cleanup_call_ending()
+        self._agrillm_cleanup_call_ending()
         await super().cleanup()
         if self._client is not None and not self._client.is_closed:
             await self._client.aclose()
             self._client = None
-            logger.info("Kenpath DLS httpx client closed")
+            logger.info("AgriLLM DLS httpx client closed")

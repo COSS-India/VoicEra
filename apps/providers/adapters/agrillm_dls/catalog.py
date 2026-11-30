@@ -1,4 +1,4 @@
-"""Kenpath DLS (Vistaar voice-dls) LLM catalog."""
+"""AgriLLM DLS (Vistaar voice-dls) LLM catalog."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ LLM_MODELS: tuple[str, ...] = (DEFAULT_LLM_MODEL,)
 # Canonical language ids for agent stacks (wire Bhili is ``bhb``).
 DLS_LANGUAGES: tuple[str, ...] = ("mr", "bhb")
 
-# Config secret field used to sign JWTs (same Vistaar PEM as Kenpath ``/api/voice/``).
+# Config secret field used to sign JWTs (same Vistaar PEM as AgriLLM ``/api/voice/``).
 VISTAAR_AUTH_SECRET = "private_key"
 
 

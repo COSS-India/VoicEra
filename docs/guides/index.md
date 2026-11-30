@@ -57,7 +57,7 @@ A running API also serves an interactive console at `http://localhost:8000/docs`
 | Capability | What it does |
 | --- | --- |
 | **Real-time voice agents** | Sub-2-second STT → LLM → TTS loop built on [Pipecat](/docs/guides/concepts/voice-pipeline). |
-| **26 providers** | 22 cloud vendors — OpenAI, Deepgram, Cartesia, ElevenLabs, Sarvam, Groq, Azure, Google and more — plus the Bhashini and Kenpath adapters and two local providers, behind [one registry](/docs/developer/reference/provider-registry). |
+| **26 providers** | 22 cloud vendors — OpenAI, Deepgram, Cartesia, ElevenLabs, Sarvam, Groq, Azure, Google and more — plus the Bhashini and AgriLLM adapters and two local providers, behind [one registry](/docs/developer/reference/provider-registry). |
 | **Self-hosted models** | Run STT, TTS, and LLM on your own GPUs via the [model server](/docs/developer/model-server/overview). |
 | **Telephony** | Inbound and outbound calls through [Vobiz or Plivo](/docs/guides/concepts/telephony-model), provider-agnostic. |
 | **Outbound campaigns** | CSV-driven [campaigns](/docs/guides/concepts/campaigns) with retries, scheduling, circuit breakers, and concurrency limits. |

@@ -251,7 +251,7 @@ python3 -c "from apps.providers import Kind, provider_schemas; [print(k, sorted(
 | `indic_orpheus` | Indic Orpheus | **local** | TTS |
 | `indic_parler` | Indic Parler | **local** | TTS |
 | `indic_transcribe` | Indic Transcribe | **local** | STT |
-| `kenpath` | Kenpath | **adapter** | LLM |
+| `agrillm` | AgriLLM | **adapter** | LLM |
 | `inworld` | Inworld | cloud | TTS |
 | `lmnt` | LMNT | cloud | TTS |
 | `maya2_native` | Maya 2 Native | **local** | TTS |
@@ -267,7 +267,7 @@ python3 -c "from apps.providers import Kind, provider_schemas; [print(k, sorted(
 That is 15 STT providers, 19 TTS providers, and 10 LLM providers. No local LLM provider exists yet — see [Adding an AI provider](../guides/adding-a-provider#local-providers-one-extra-registration-call).
 
 <Note>
-Bhashini covers **STT** (Dhruva WebSocket ASR, `api_key`) and **TTS** (NVCF gRPC, `auth_token` + `function_id`) — different transports and different credentials under one provider id. Kenpath is **LLM only**, and authenticates with an RSA private key rather than an API key — see [Providers](../services/providers#kenpath).
+Bhashini covers **STT** (Dhruva WebSocket ASR, `api_key`) and **TTS** (NVCF gRPC, `auth_token` + `function_id`) — different transports and different credentials under one provider id. AgriLLM is **LLM only**, and authenticates with an RSA private key rather than an API key — see [Providers](../services/providers#agrillm).
 </Note>
 
 ## Related

@@ -135,9 +135,9 @@ The tool's docstring is what the LLM sees: *"End the conversation and shut down 
 
 Tool registration merges rather than overwrites. If a knowledge-base tool is already on the context, `_append_tools()` appends `end_conversation` beside it and skips the append if a tool of that name is already present.
 
-### Provider-specific call ending: Kenpath
+### Provider-specific call ending: AgriLLM
 
-The mechanism above needs an LLM that does OpenAI-style tool calling. Kenpath's Vistaar and Bharat Vistaar services stream plain text instead, so they end calls a different way: `apps/providers/adapters/kenpath/call_ending.py` regex-matches the word **"goodbye"** (case-insensitive, word-boundary) in the streamed LLM output. That word is Kenpath's own hangup convention, not something VoicEra defines.
+The mechanism above needs an LLM that does OpenAI-style tool calling. AgriLLM's Vistaar and Bharat Vistaar services stream plain text instead, so they end calls a different way: `apps/providers/adapters/agrillm/call_ending.py` regex-matches the word **"goodbye"** (case-insensitive, word-boundary) in the streamed LLM output. That word is AgriLLM's own hangup convention, not something VoicEra defines.
 
 Both `llm.py` and `bharat_vistaar_llm.py` call `strip_goodbye_for_tts()` on every streamed chunk before it reaches TTS, so the literal word "goodbye" is never spoken to the caller — the rest of that chunk still is. Only after the **entire** response has finished streaming (in the same `finally` block that pushes `LLMFullResponseEndFrame`) does `response_requests_end_call()` check the full text and, if it matched, call `end_call()` to push an `EndWorkerFrame`. So the agent finishes speaking its goodbye-stripped response in full before the call ends — it does not cut off mid-sentence.
 

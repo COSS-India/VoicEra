@@ -22,7 +22,7 @@ from pipecat.processors.frame_processor import FrameDirection
 from pipecat.services.llm_service import LLMService
 from pipecat.utils.tracing.service_decorators import traced_llm
 
-from .call_ending import KenpathCallEndingMixin, response_requests_end_call, strip_goodbye_for_tts
+from .call_ending import AgriLLMCallEndingMixin, response_requests_end_call, strip_goodbye_for_tts
 from .catalog import BHARAT_VISTAAR_CHAT_MODEL, BHARAT_VISTAAR_JWT_ISS
 from .llm import extract_last_user_message
 
@@ -78,8 +78,8 @@ def bharat_vistaar_audio_suffix(audio_text: str, last_audio: str) -> tuple[str, 
     return audio_text, audio_text
 
 
-class BharatVistaarLLMService(KenpathCallEndingMixin, LLMService):
-    """Kenpath Bharat Vistaar — OpenAI-style SSE chat completions."""
+class BharatVistaarLLMService(AgriLLMCallEndingMixin, LLMService):
+    """AgriLLM Bharat Vistaar — OpenAI-style SSE chat completions."""
 
     def __init__(
         self,
@@ -106,7 +106,7 @@ class BharatVistaarLLMService(KenpathCallEndingMixin, LLMService):
         self._call_id: str | None = None
         self._client: httpx.AsyncClient | None = None
         self._stream_end_interaction = False
-        self._kenpath_init_call_ending()
+        self._agrillm_init_call_ending()
 
         logger.info(
             "BharatVistaarLLMService initialized | model={} | url={}{} | lang={}",
@@ -146,7 +146,7 @@ class BharatVistaarLLMService(KenpathCallEndingMixin, LLMService):
 
     async def process_frame(self, frame: Frame, direction: FrameDirection) -> None:
         await super().process_frame(frame, direction)
-        await self._kenpath_on_call_ending_frame(frame)
+        await self._agrillm_on_call_ending_frame(frame)
 
         context = None
         if isinstance(frame, LLMContextFrame):
@@ -175,7 +175,7 @@ class BharatVistaarLLMService(KenpathCallEndingMixin, LLMService):
             finally:
                 await self.stop_processing_metrics()
                 await self.push_frame(LLMFullResponseEndFrame())
-                await self._kenpath_finish_turn_if_end(
+                await self._agrillm_finish_turn_if_end(
                     end_requested=end_interaction
                     or response_requests_end_call(spoken_text),
                 )
@@ -194,7 +194,7 @@ class BharatVistaarLLMService(KenpathCallEndingMixin, LLMService):
         first_chunk = True
         chunk_count = 0
         parts: list[str] = []
-        self._kenpath_begin_assistant_turn()
+        self._agrillm_begin_assistant_turn()
         async for chunk in self._stream_chat(messages):
             if first_chunk:
                 first_chunk = False
@@ -202,7 +202,7 @@ class BharatVistaarLLMService(KenpathCallEndingMixin, LLMService):
             parts.append(chunk)
             tts_text = strip_goodbye_for_tts(chunk)
             if tts_text:
-                self._kenpath_had_tts = True
+                self._agrillm_had_tts = True
                 await self._push_llm_text(tts_text)
             chunk_count += 1
 
@@ -353,7 +353,7 @@ class BharatVistaarLLMService(KenpathCallEndingMixin, LLMService):
         return "".join(parts) if parts else None
 
     async def cleanup(self) -> None:
-        self._kenpath_cleanup_call_ending()
+        self._agrillm_cleanup_call_ending()
         await super().cleanup()
         if self._client is not None and not self._client.is_closed:
             await self._client.aclose()

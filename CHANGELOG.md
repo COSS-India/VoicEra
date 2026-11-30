@@ -41,12 +41,12 @@ several subsystems are new.
   TTS, and LLM vendors. Providers register themselves with decorators; a
   discriminated union in `factory.py` and a readable schema dump in `schema.py`
   drive the `/configuration/*` endpoints, so adding a vendor never means editing
-  a central if/elif chain. 22 cloud vendors, the Bhashini (STT/TTS) and Kenpath
+  a central if/elif chain. 22 cloud vendors, the Bhashini (STT/TTS) and AgriLLM
   (LLM) adapters, and local providers — `indic_orpheus`, `rumik_oss`,
   `indic_parler`, `indic_mio`, `higgs_tts` and `maya2_native` (TTS),
   `indic_nemotron`, `indic_conformer` and
   `indic_transcribe` (STT) — reached through the model
-  server gateway instead of stored credentials. Kenpath and its Bharat Vistaar variant detect their own
+  server gateway instead of stored credentials. AgriLLM and its Bharat Vistaar variant detect their own
   "goodbye" end-of-call signal in streamed LLM text, strip it before TTS speaks
   the chunk, and end the pipeline — a provider-specific mechanism alongside the
   config-driven `automatic_call_ending`.

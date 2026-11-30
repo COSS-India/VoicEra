@@ -1,4 +1,4 @@
-"""Kenpath Vistaar / Bharat Vistaar LLM model catalog."""
+"""AgriLLM Vistaar / Bharat Vistaar LLM model catalog."""
 
 from __future__ import annotations
 
@@ -43,7 +43,7 @@ BHARAT_VISTAAR_DEV_LANGUAGES: tuple[str, ...] = (
     "ml",
     "as",
 )
-ALL_KENPATH_LANGUAGES: tuple[str, ...] = tuple(
+ALL_AGRILLM_LANGUAGES: tuple[str, ...] = tuple(
     dict.fromkeys(
         (
             *VISTAAR_LANGUAGES,
@@ -53,7 +53,7 @@ ALL_KENPATH_LANGUAGES: tuple[str, ...] = tuple(
     )
 )
 
-KenpathBackend = Literal["vistaar", "bharatvistaar"]
+AgriLLMBackend = Literal["vistaar", "bharatvistaar"]
 
 MODEL_BASE_URLS: dict[str, str] = {
     VISTAAR_PROD_MODEL: DEFAULT_VISTAAR_PROD_URL,
@@ -79,14 +79,14 @@ MODEL_LANGUAGES: dict[str, tuple[str, ...]] = {
     BHARAT_VISTAAR_DEV_MODEL: BHARAT_VISTAAR_DEV_LANGUAGES,
 }
 
-MODEL_BACKENDS: dict[str, KenpathBackend] = {
+MODEL_BACKENDS: dict[str, AgriLLMBackend] = {
     VISTAAR_PROD_MODEL: "vistaar",
     VISTAAR_DEV_MODEL: "vistaar",
     BHARAT_VISTAAR_PROD_MODEL: "bharatvistaar",
     BHARAT_VISTAAR_DEV_MODEL: "bharatvistaar",
 }
 
-# Config secret field used to sign JWTs for each model (see KenpathAuth).
+# Config secret field used to sign JWTs for each model (see AgriLLMAuth).
 # Matches mono: jwt_private_key.pem / prod_private_key_bh.pem / dev_private_key_bh.pem
 VISTAAR_AUTH_SECRET = "private_key"
 BHARAT_VISTAAR_PROD_AUTH_SECRET = "bharat_prod_private_key"
@@ -106,33 +106,33 @@ def resolve_base_url(model: str, override: str | None = None) -> str:
     try:
         return MODEL_BASE_URLS[model].rstrip("/")
     except KeyError as exc:
-        raise ValueError(f"Unknown Kenpath model: {model!r}") from exc
+        raise ValueError(f"Unknown AgriLLM model: {model!r}") from exc
 
 
-def resolve_backend(model: str) -> KenpathBackend:
+def resolve_backend(model: str) -> AgriLLMBackend:
     try:
         return MODEL_BACKENDS[model]
     except KeyError as exc:
-        raise ValueError(f"Unknown Kenpath model: {model!r}") from exc
+        raise ValueError(f"Unknown AgriLLM model: {model!r}") from exc
 
 
 def resolve_completions_path(model: str) -> str:
     try:
         return MODEL_COMPLETIONS_PATHS[model]
     except KeyError as exc:
-        raise ValueError(f"Kenpath model {model!r} has no Bharat completions path") from exc
+        raise ValueError(f"AgriLLM model {model!r} has no Bharat completions path") from exc
 
 
 def resolve_languages(model: str) -> tuple[str, ...]:
     try:
         return MODEL_LANGUAGES[model]
     except KeyError as exc:
-        raise ValueError(f"Unknown Kenpath model: {model!r}") from exc
+        raise ValueError(f"Unknown AgriLLM model: {model!r}") from exc
 
 
 def resolve_auth_secret(model: str) -> str:
-    """Return the KenpathAuth field name that signs JWTs for this model."""
+    """Return the AgriLLMAuth field name that signs JWTs for this model."""
     try:
         return MODEL_AUTH_SECRETS[model]
     except KeyError as exc:
-        raise ValueError(f"Unknown Kenpath model: {model!r}") from exc
+        raise ValueError(f"Unknown AgriLLM model: {model!r}") from exc

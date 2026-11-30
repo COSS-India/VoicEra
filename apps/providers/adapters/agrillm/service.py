@@ -1,4 +1,4 @@
-"""Build Pipecat services from Kenpath configs."""
+"""Build Pipecat services from AgriLLM configs."""
 
 from __future__ import annotations
 
@@ -11,28 +11,28 @@ from .catalog import (
     resolve_completions_path,
     resolve_languages,
 )
-from .config import KenpathLLMConfig
+from .config import AgriLLMConfig
 
 
-def _require_auth_pem(cfg: KenpathLLMConfig, model: str) -> str:
+def _require_auth_pem(cfg: AgriLLMConfig, model: str) -> str:
     """Load the catalog-mapped PEM for this model (Vistaar or Bharat prod/dev)."""
     auth_secret = resolve_auth_secret(model)
     private_key = str(getattr(cfg, auth_secret, "") or "").strip()
     if not private_key:
         raise ValueError(
-            f"Kenpath model {model!r} requires auth secret {auth_secret!r} "
+            f"AgriLLM model {model!r} requires auth secret {auth_secret!r} "
             "(RSA private key PEM)."
         )
     return private_key
 
 
 @register_llm
-def create_llm(cfg: KenpathLLMConfig):
+def create_llm(cfg: AgriLLMConfig):
     backend = resolve_backend(cfg.model)
     allowed = resolve_languages(cfg.model)
     if cfg.source_lang not in allowed:
         raise ValueError(
-            f"Kenpath source_lang {cfg.source_lang!r} is not supported for "
+            f"AgriLLM source_lang {cfg.source_lang!r} is not supported for "
             f"model {cfg.model!r}; expected one of {allowed}"
         )
 
@@ -50,9 +50,9 @@ def create_llm(cfg: KenpathLLMConfig):
             source_lang=cfg.source_lang,
         )
 
-    from .llm import KenpathLLMService
+    from .llm import AgriLLMService
 
-    return KenpathLLMService(
+    return AgriLLMService(
         private_key=private_key,
         jwt_sub=cfg.jwt_sub,
         base_url=base_url,

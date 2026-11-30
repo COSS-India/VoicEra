@@ -45,10 +45,10 @@ Check two things first:
 | Directory | `provider_type` | Use when |
 | --- | --- | --- |
 | `cloud/<vendor>/` | `cloud` | Pipecat already ships a service class for the vendor and you are configuring it. 22 vendors live here. |
-| `adapters/<vendor>/` | `adapter` | You are writing the Pipecat service subclass yourself. Two examples: `adapters/bhashini/` (`tts.py`, NVCF gRPC) and `adapters/kenpath/` (`llm.py`, JWT-signed Vistaar HTTP). |
+| `adapters/<vendor>/` | `adapter` | You are writing the Pipecat service subclass yourself. Two examples: `adapters/bhashini/` (`tts.py`, NVCF gRPC) and `adapters/agrillm/` (`llm.py`, JWT-signed Vistaar HTTP). |
 | `local/<vendor>/` | `local` | The vendor is VoicEra's own [model server](../model-server/overview) gateway, not a third-party API. Two examples: `local/indic_orpheus/` (TTS) and `local/indic_nemotron/` (STT). |
 
-Kenpath's two LLM services also carry a provider-specific hangup convention — they end the call when their own streamed text contains the word "goodbye", instead of the config-driven `automatic_call_ending` tool. See [Voice pipeline → Provider-specific call ending: Kenpath](../../guides/concepts/voice-pipeline#provider-specific-call-ending-kenpath).
+AgriLLM's two LLM services also carry a provider-specific hangup convention — they end the call when their own streamed text contains the word "goodbye", instead of the config-driven `automatic_call_ending` tool. See [Voice pipeline → Provider-specific call ending: AgriLLM](../../guides/concepts/voice-pipeline#provider-specific-call-ending-agrillm).
 
 Put the folder in the wrong place and `_provider_type()` raises with a message telling you exactly that.
 
@@ -236,7 +236,7 @@ Four things in that snippet are conventions worth copying:
 
 Registering the same provider id twice for one kind raises `ValueError` at import — that is the collision check, and it fires before anything can silently shadow an existing vendor.
 
-`adapters/bhashini/service.py` looks identical, except the deferred import points at its own `tts.py` instead of Pipecat. `adapters/kenpath/service.py` does the same with `llm.py`.
+`adapters/bhashini/service.py` looks identical, except the deferred import points at its own `tts.py` instead of Pipecat. `adapters/agrillm/service.py` does the same with `llm.py`.
 
 ## Local providers: one extra registration call
 

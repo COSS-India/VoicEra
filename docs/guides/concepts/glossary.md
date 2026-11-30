@@ -6,7 +6,7 @@ description: Definitions of the terms used throughout the VoicEra documentation.
 ## A
 
 **Adapter**
-A provider implemented first-party rather than through Pipecat, living under `apps/providers/adapters/`. Two exist today: Bhashini (TTS) and Kenpath (LLM). Reported as `provider_type: adapter`. See [Provider registry](../../developer/reference/provider-registry).
+A provider implemented first-party rather than through Pipecat, living under `apps/providers/adapters/`. Two exist today: Bhashini (TTS) and AgriLLM (LLM). Reported as `provider_type: adapter`. See [Provider registry](../../developer/reference/provider-registry).
 
 **Agent**
 A configured voice assistant: prompts, behaviour, language, and its STT, TTS, and LLM choices. Belongs to one organisation. See [Agents](agents).

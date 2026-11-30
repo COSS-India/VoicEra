@@ -1,4 +1,4 @@
-"""Kenpath Vistaar LLM Pipecat service (``/api/voice/`` and Voice Bhili)."""
+"""AgriLLM Vistaar LLM Pipecat service (``/api/voice/`` and Voice Bhili)."""
 
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ from pipecat.utils.tracing.service_decorators import traced_llm
 
 from apps.providers.call_session import ParticipantPhoneMixin
 
-from .call_ending import KenpathCallEndingMixin, response_requests_end_call, strip_goodbye_for_tts
+from .call_ending import AgriLLMCallEndingMixin, response_requests_end_call, strip_goodbye_for_tts
 from .vistaar_jwt import build_vistaar_payload, sign_vistaar_token
 
 ADVISORY_TEXT_PARAM = "advisory_text"
@@ -89,8 +89,8 @@ def extract_last_user_message(context: LLMContext) -> str:
     return " ".join(parts)
 
 
-class KenpathLLMService(ParticipantPhoneMixin, KenpathCallEndingMixin, LLMService):
-    """Kenpath Vistaar LLM — ``/api/voice/`` for Marathi; ``/api/voice-bhili`` for Bhili."""
+class AgriLLMService(ParticipantPhoneMixin, AgriLLMCallEndingMixin, LLMService):
+    """AgriLLM Vistaar LLM — ``/api/voice/`` for Marathi; ``/api/voice-bhili`` for Bhili."""
 
     def __init__(
         self,
@@ -108,7 +108,7 @@ class KenpathLLMService(ParticipantPhoneMixin, KenpathCallEndingMixin, LLMServic
     ) -> None:
         super().__init__(**kwargs)
         if not private_key.strip():
-            raise ValueError("Kenpath requires private_key")
+            raise ValueError("AgriLLM requires private_key")
 
         self._use_participant_phone = use_participant_phone
         self._private_key = private_key
@@ -125,14 +125,14 @@ class KenpathLLMService(ParticipantPhoneMixin, KenpathCallEndingMixin, LLMServic
         self._client: httpx.AsyncClient | None = None
         self._advisory_text = _AdvisoryTextState(enabled=send_greeting_to_llm)
         self._spoken_greeting: str | None = None
-        self._kenpath_init_call_ending()
+        self._agrillm_init_call_ending()
 
         if self._use_voice_bhili and not self._voice_bhili_url:
-            raise ValueError("Kenpath Voice Bhili requires voice_bhili_url from catalog")
+            raise ValueError("AgriLLM Voice Bhili requires voice_bhili_url from catalog")
 
         if self._use_voice_bhili:
             logger.info(
-                "KenpathLLMService initialized | model={} | Voice Bhili | url={} | lang={}/{}",
+                "AgriLLMService initialized | model={} | Voice Bhili | url={} | lang={}/{}",
                 self._model,
                 self._voice_bhili_url,
                 self._source_lang,
@@ -140,7 +140,7 @@ class KenpathLLMService(ParticipantPhoneMixin, KenpathCallEndingMixin, LLMServic
             )
         else:
             logger.info(
-                "KenpathLLMService initialized | model={} | url={} | lang={}/{}",
+                "AgriLLMService initialized | model={} | url={} | lang={}/{}",
                 self._model,
                 self._base_url,
                 self._source_lang,
@@ -150,7 +150,7 @@ class KenpathLLMService(ParticipantPhoneMixin, KenpathCallEndingMixin, LLMServic
     def set_call_id(self, call_id: str | None) -> None:
         self._call_id = (call_id or "").strip() or None
         if self._call_id:
-            logger.info("Kenpath Vistaar session_id set to call_id={}", self._call_id)
+            logger.info("AgriLLM Vistaar session_id set to call_id={}", self._call_id)
 
     def set_spoken_greeting(self, text: str | None) -> None:
         """Spoken greeting for first Vistaar ``advisory_text`` when enabled in agent config."""
@@ -170,7 +170,7 @@ class KenpathLLMService(ParticipantPhoneMixin, KenpathCallEndingMixin, LLMServic
         token, _ = self._vistaar_jwt_bundle()
         return token
 
-    def _log_kenpath_outbound(
+    def _log_agrillm_outbound(
         self,
         *,
         label: str,
@@ -182,7 +182,7 @@ class KenpathLLMService(ParticipantPhoneMixin, KenpathCallEndingMixin, LLMServic
         if jwt_payload is not None:
             sub_source = "participant" if self._participant_phone else "jwt_sub"
         logger.info(
-            "Kenpath outbound | {} | url={} | params={} | jwt_sub_source={} | jwt_claims={}",
+            "AgriLLM outbound | {} | url={} | params={} | jwt_sub_source={} | jwt_claims={}",
             label,
             url,
             params,
@@ -200,7 +200,7 @@ class KenpathLLMService(ParticipantPhoneMixin, KenpathCallEndingMixin, LLMServic
 
     async def process_frame(self, frame: Frame, direction: FrameDirection) -> None:
         await super().process_frame(frame, direction)
-        await self._kenpath_on_call_ending_frame(frame)
+        await self._agrillm_on_call_ending_frame(frame)
 
         context = None
         if isinstance(frame, LLMContextFrame):
@@ -217,18 +217,18 @@ class KenpathLLMService(ParticipantPhoneMixin, KenpathCallEndingMixin, LLMServic
             except httpx.TimeoutException as exc:
                 await self._call_event_handler("on_completion_timeout")
                 await self.push_error(
-                    error_msg="Kenpath LLM completion timeout",
+                    error_msg="AgriLLM LLM completion timeout",
                     exception=exc,
                 )
             except Exception as exc:
                 await self.push_error(
-                    error_msg=f"Error during Kenpath completion: {exc}",
+                    error_msg=f"Error during AgriLLM completion: {exc}",
                     exception=exc,
                 )
             finally:
                 await self.stop_processing_metrics()
                 await self.push_frame(LLMFullResponseEndFrame())
-                await self._kenpath_finish_turn_if_end(
+                await self._agrillm_finish_turn_if_end(
                     end_requested=response_requests_end_call(spoken_text),
                 )
 
@@ -236,16 +236,16 @@ class KenpathLLMService(ParticipantPhoneMixin, KenpathCallEndingMixin, LLMServic
     async def _process_context(self, context: LLMContext) -> str:
         user_message = extract_last_user_message(context)
         if not user_message:
-            logger.warning("Kenpath: no user message found in context")
+            logger.warning("AgriLLM: no user message found in context")
             return ""
 
-        logger.info("Kenpath processing: '{}...'", user_message[:50])
+        logger.info("AgriLLM processing: '{}...'", user_message[:50])
         await self.start_ttfb_metrics()
 
         first_chunk = True
         chunk_count = 0
         parts: list[str] = []
-        self._kenpath_begin_assistant_turn()
+        self._agrillm_begin_assistant_turn()
         async for chunk in self._iter_completions(user_message, context=context):
             if first_chunk:
                 first_chunk = False
@@ -253,11 +253,11 @@ class KenpathLLMService(ParticipantPhoneMixin, KenpathCallEndingMixin, LLMServic
             parts.append(chunk)
             tts_text = strip_goodbye_for_tts(chunk)
             if tts_text:
-                self._kenpath_had_tts = True
+                self._agrillm_had_tts = True
                 await self._push_llm_text(tts_text)
             chunk_count += 1
 
-        logger.info("Kenpath completed — {} chunks streamed", chunk_count)
+        logger.info("AgriLLM completed — {} chunks streamed", chunk_count)
         return "".join(parts)
 
     async def _iter_completions(
@@ -299,7 +299,7 @@ class KenpathLLMService(ParticipantPhoneMixin, KenpathCallEndingMixin, LLMServic
         if self._is_prod:
             token, jwt_payload = self._vistaar_jwt_bundle()
             headers["Authorization"] = f"Bearer {token}"
-        self._log_kenpath_outbound(
+        self._log_agrillm_outbound(
             label="voice_bhili",
             url=self._voice_bhili_url,
             params=params,
@@ -362,7 +362,7 @@ class KenpathLLMService(ParticipantPhoneMixin, KenpathCallEndingMixin, LLMServic
                 state.sent = True
         token, jwt_payload = self._vistaar_jwt_bundle()
         headers = {"Authorization": f"Bearer {token}"}
-        self._log_kenpath_outbound(
+        self._log_agrillm_outbound(
             label="vistaar",
             url=url,
             params=params,
@@ -422,9 +422,9 @@ class KenpathLLMService(ParticipantPhoneMixin, KenpathCallEndingMixin, LLMServic
         return "".join(parts) if parts else None
 
     async def cleanup(self) -> None:
-        self._kenpath_cleanup_call_ending()
+        self._agrillm_cleanup_call_ending()
         await super().cleanup()
         if self._client is not None and not self._client.is_closed:
             await self._client.aclose()
             self._client = None
-            logger.info("Kenpath httpx client closed")
+            logger.info("AgriLLM httpx client closed")

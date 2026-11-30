@@ -17,7 +17,7 @@ export interface CatalogField {
   secret?: boolean;
   input_mode?: string;
   multiline?: boolean;
-  /** Provider catalog label override (e.g. Kenpath LLM toggles). */
+  /** Provider catalog label override (e.g. AgriLLM LLM toggles). */
   label?: string;
   /** Optional Integrations label override (e.g. "DNI + Flow pairs"). */
   ui_label?: string;

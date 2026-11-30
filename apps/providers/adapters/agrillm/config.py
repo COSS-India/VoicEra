@@ -1,4 +1,4 @@
-"""Kenpath Vistaar / Bharat Vistaar LLM configuration."""
+"""AgriLLM Vistaar / Bharat Vistaar LLM configuration."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from pydantic import AliasChoices, BaseModel, Field
 
 from ...base import BaseLLMConfig, BaseLLMSettings
 from .catalog import (
-    ALL_KENPATH_LANGUAGES,
+    ALL_AGRILLM_LANGUAGES,
     BHARAT_VISTAAR_DEV_AUTH_SECRET,
     BHARAT_VISTAAR_PROD_AUTH_SECRET,
     DEFAULT_LLM_MODEL,
@@ -17,8 +17,8 @@ from .catalog import (
 )
 
 
-class KenpathAuth(BaseModel):
-    """Three PEMs matching mono kenpath_llm keys.
+class AgriLLMAuth(BaseModel):
+    """Three PEMs matching mono agrillm_llm keys.
 
     - ``private_key`` → ``jwt_private_key.pem`` (Vistaar ``/api/voice/``)
     - ``bharat_prod_private_key`` → ``prod_private_key_bh.pem`` (Bharat prod)
@@ -51,7 +51,7 @@ class KenpathAuth(BaseModel):
     )
 
 
-class KenpathLLMSettings(BaseLLMSettings):
+class AgriLLMSettings(BaseLLMSettings):
     jwt_sub: str = Field(
         default="+91-9036722772",
         description=(
@@ -64,7 +64,7 @@ class KenpathLLMSettings(BaseLLMSettings):
         validation_alias=AliasChoices("send_phone_number_to_llm", "use_participant_phone"),
         description=(
             "When enabled, send the telephony caller/callee number to the LLM "
-            "(Kenpath Vistaar JWT sub when available)."
+            "(AgriLLM Vistaar JWT sub when available)."
         ),
         json_schema_extra={
             "label": "Send phone number to LLM",
@@ -86,12 +86,12 @@ class KenpathLLMSettings(BaseLLMSettings):
     )
 
 
-class KenpathLLMConfig(KenpathAuth, KenpathLLMSettings, BaseLLMConfig):
-    """Kenpath Vistaar / Bharat Vistaar LLM configuration."""
+class AgriLLMConfig(AgriLLMAuth, AgriLLMSettings, BaseLLMConfig):
+    """AgriLLM Vistaar / Bharat Vistaar LLM configuration."""
 
-    name: str = "Kenpath"
+    name: str = "AgriLLM"
 
-    provider: Literal["kenpath"] = "kenpath"
+    provider: Literal["agrillm"] = "agrillm"
     model: str = Field(
         default=DEFAULT_LLM_MODEL,
         description="Vistaar or Bharat Vistaar environment (prod or dev).",
@@ -103,10 +103,10 @@ class KenpathLLMConfig(KenpathAuth, KenpathLLMSettings, BaseLLMConfig):
             "Language code for the selected model "
             "(Vistaar: mr/bhb; Bharat Vistaar: X-Language, e.g. en/hi)."
         ),
-        json_schema_extra={"examples": list(ALL_KENPATH_LANGUAGES)},
+        json_schema_extra={"examples": list(ALL_AGRILLM_LANGUAGES)},
     )
     target_lang: str = Field(
         default="mr",
         description="Vistaar target_lang (ignored for Bharat Vistaar).",
-        json_schema_extra={"examples": list(ALL_KENPATH_LANGUAGES)},
+        json_schema_extra={"examples": list(ALL_AGRILLM_LANGUAGES)},
     )

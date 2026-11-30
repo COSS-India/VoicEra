@@ -1,4 +1,4 @@
-"""Kenpath DLS LLM configuration."""
+"""AgriLLM DLS LLM configuration."""
 
 from __future__ import annotations
 
@@ -10,8 +10,8 @@ from ...base import BaseLLMConfig, BaseLLMSettings
 from .catalog import DEFAULT_LLM_MODEL, LLM_MODELS, VISTAAR_AUTH_SECRET
 
 
-class KenpathDlsAuth(BaseModel):
-    """Vistaar JWT signing key (same PEM as Kenpath ``/api/voice/``)."""
+class AgriLLMDlsAuth(BaseModel):
+    """Vistaar JWT signing key (same PEM as AgriLLM ``/api/voice/``)."""
 
     private_key: str = Field(
         default="",
@@ -23,7 +23,7 @@ class KenpathDlsAuth(BaseModel):
     )
 
 
-class KenpathDlsLLMSettings(BaseLLMSettings):
+class AgriLLMDlsLLMSettings(BaseLLMSettings):
     jwt_sub: str = Field(
         default="+91-9036722772",
         description="JWT subject (phone) claim for Vistaar /api/voice-dls/.",
@@ -34,12 +34,12 @@ class KenpathDlsLLMSettings(BaseLLMSettings):
     )
 
 
-class KenpathDlsLLMConfig(KenpathDlsAuth, KenpathDlsLLMSettings, BaseLLMConfig):
-    """Kenpath Vistaar DLS voice LLM configuration."""
+class AgriLLMDlsLLMConfig(AgriLLMDlsAuth, AgriLLMDlsLLMSettings, BaseLLMConfig):
+    """AgriLLM Vistaar DLS voice LLM configuration."""
 
-    name: str = "Kenpath DLS"
+    name: str = "AgriLLM DLS"
 
-    provider: Literal["kenpath-dls"] = "kenpath-dls"
+    provider: Literal["agrillm-dls"] = "agrillm-dls"
     model: str = Field(
         default=DEFAULT_LLM_MODEL,
         description="Vistaar DLS voice model (Marathi / Bhili via <lang:…> markers).",

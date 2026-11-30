@@ -1,4 +1,4 @@
-"""Tests for Kenpath DLS LLM adapter."""
+"""Tests for AgriLLM DLS LLM adapter."""
 
 from __future__ import annotations
 
@@ -16,19 +16,19 @@ from pipecat.frames.frames import (
 from pipecat.processors.aggregators.llm_context import LLMContext
 from pipecat.processors.frame_processor import FrameDirection
 
-from apps.providers.adapters.kenpath_dls.catalog import (
+from apps.providers.adapters.agrillm_dls.catalog import (
     DEFAULT_LLM_MODEL,
     DEFAULT_URL,
     VOICE_DLS_PATH,
 )
-from apps.providers.adapters.kenpath_dls.config import KenpathDlsLLMConfig
-from apps.providers.adapters.kenpath_dls.language_markers import (
+from apps.providers.adapters.agrillm_dls.config import AgriLLMDlsLLMConfig
+from apps.providers.adapters.agrillm_dls.language_markers import (
     extract_lang_marker,
     flush_speakable,
     strip_lang_marker_for_tts,
     wire_to_canonical,
 )
-from apps.providers.adapters.kenpath_dls.llm import KenpathDlsLLMService
+from apps.providers.adapters.agrillm_dls.llm import AgriLLMDlsLLMService
 from apps.runtime.services.language_switch.frames import LanguageSwitchFrame
 
 _TEST_PRIVATE_KEY = """-----BEGIN RSA PRIVATE KEY-----
@@ -45,8 +45,8 @@ kQIDAQABAoIBADxmockkeypaddingnotavalidrsakeyforproductionuseonly==
 
 
 @pytest.fixture
-def service() -> KenpathDlsLLMService:
-    return KenpathDlsLLMService(
+def service() -> AgriLLMDlsLLMService:
+    return AgriLLMDlsLLMService(
         private_key=_TEST_PRIVATE_KEY,
         jwt_sub="+91-9000000000",
         base_url=DEFAULT_URL,
@@ -80,17 +80,17 @@ def test_flush_speakable_holds_incomplete_marker():
 
 
 def test_create_llm_requires_private_key():
-    from apps.providers.adapters.kenpath_dls.service import create_llm
+    from apps.providers.adapters.agrillm_dls.service import create_llm
 
-    cfg = KenpathDlsLLMConfig.model_validate({"model": DEFAULT_LLM_MODEL})
+    cfg = AgriLLMDlsLLMConfig.model_validate({"model": DEFAULT_LLM_MODEL})
     with pytest.raises(ValueError, match="private_key"):
         create_llm(cfg)
 
 
 def test_create_llm_uses_catalog_base_url():
-    from apps.providers.adapters.kenpath_dls.service import create_llm
+    from apps.providers.adapters.agrillm_dls.service import create_llm
 
-    cfg = KenpathDlsLLMConfig.model_validate(
+    cfg = AgriLLMDlsLLMConfig.model_validate(
         {
             "private_key": _TEST_PRIVATE_KEY,
             "jwt_sub": "+91-9000000000",
@@ -98,16 +98,16 @@ def test_create_llm_uses_catalog_base_url():
         }
     )
     svc = create_llm(cfg)
-    assert isinstance(svc, KenpathDlsLLMService)
+    assert isinstance(svc, AgriLLMDlsLLMService)
     assert svc._base_url == DEFAULT_URL.rstrip("/")
     assert svc._private_key == _TEST_PRIVATE_KEY
     assert svc._jwt_sub == "+91-9000000000"
 
 
 def test_create_llm_base_url_override():
-    from apps.providers.adapters.kenpath_dls.service import create_llm
+    from apps.providers.adapters.agrillm_dls.service import create_llm
 
-    cfg = KenpathDlsLLMConfig.model_validate(
+    cfg = AgriLLMDlsLLMConfig.model_validate(
         {
             "private_key": _TEST_PRIVATE_KEY,
             "base_url": "https://custom.example/",
@@ -118,7 +118,7 @@ def test_create_llm_base_url_override():
     assert svc._base_url == "https://custom.example"
 
 
-def test_generate_jwt_payload(service: KenpathDlsLLMService, monkeypatch):
+def test_generate_jwt_payload(service: AgriLLMDlsLLMService, monkeypatch):
     captured: dict = {}
 
     def fake_encode(payload, key, algorithm):
@@ -140,7 +140,7 @@ def test_generate_jwt_payload(service: KenpathDlsLLMService, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_stream_voice_dls_uses_session_id(
-    service: KenpathDlsLLMService, monkeypatch
+    service: AgriLLMDlsLLMService, monkeypatch
 ):
     monkeypatch.setattr(jwt, "encode", lambda *args, **kwargs: "signed-token")
     service.set_call_id("dls-call-1")
@@ -175,7 +175,7 @@ async def test_stream_voice_dls_uses_session_id(
 
 @pytest.mark.asyncio
 async def test_stream_voice_dls_non_200_raises(
-    service: KenpathDlsLLMService, monkeypatch
+    service: AgriLLMDlsLLMService, monkeypatch
 ):
     monkeypatch.setattr(jwt, "encode", lambda *args, **kwargs: "signed-token")
     stream_cm = AsyncMock()
@@ -190,14 +190,14 @@ async def test_stream_voice_dls_non_200_raises(
     mock_client.stream.return_value = stream_cm
     service._client = mock_client
 
-    with pytest.raises(RuntimeError, match="Kenpath DLS API Error 500"):
+    with pytest.raises(RuntimeError, match="AgriLLM DLS API Error 500"):
         async for _ in service._stream_voice_dls("test"):
             pass
 
 
 @pytest.mark.asyncio
 async def test_lang_marker_queues_switch_frame_and_strips_tts(
-    service: KenpathDlsLLMService, monkeypatch
+    service: AgriLLMDlsLLMService, monkeypatch
 ):
     monkeypatch.setattr(jwt, "encode", lambda *args, **kwargs: "signed-token")
     stream_cm = AsyncMock()
@@ -255,7 +255,7 @@ async def test_lang_marker_queues_switch_frame_and_strips_tts(
 
 @pytest.mark.asyncio
 async def test_bhb_marker_maps_to_canonical_bh(
-    service: KenpathDlsLLMService, monkeypatch
+    service: AgriLLMDlsLLMService, monkeypatch
 ):
     monkeypatch.setattr(jwt, "encode", lambda *args, **kwargs: "signed-token")
     stream_cm = AsyncMock()
@@ -298,7 +298,7 @@ async def test_bhb_marker_maps_to_canonical_bh(
 
 @pytest.mark.asyncio
 async def test_goodbye_pushes_end_worker_after_response(
-    service: KenpathDlsLLMService, monkeypatch
+    service: AgriLLMDlsLLMService, monkeypatch
 ):
     monkeypatch.setattr(jwt, "encode", lambda *args, **kwargs: "signed-token")
     stream_cm = AsyncMock()
@@ -341,7 +341,7 @@ async def test_goodbye_pushes_end_worker_after_response(
 
 @pytest.mark.asyncio
 async def test_goodbye_with_spoken_text_defers_until_bot_stops(
-    service: KenpathDlsLLMService, monkeypatch
+    service: AgriLLMDlsLLMService, monkeypatch
 ):
     monkeypatch.setattr(jwt, "encode", lambda *args, **kwargs: "signed-token")
     stream_cm = AsyncMock()
@@ -386,6 +386,6 @@ async def test_goodbye_with_spoken_text_defers_until_bot_stops(
     await service.process_frame(
         BotStoppedSpeakingFrame(), FrameDirection.UPSTREAM
     )
-    if service._kenpath_hangup_timer_task is not None:
-        await service._kenpath_hangup_timer_task
+    if service._agrillm_hangup_timer_task is not None:
+        await service._agrillm_hangup_timer_task
     assert any(isinstance(f, EndWorkerFrame) for f in pushed)

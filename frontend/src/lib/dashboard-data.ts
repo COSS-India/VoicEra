@@ -11,7 +11,7 @@ export interface Agent {
   speaking: string;
 }
 
-const REASONING = ["gpt-4o", "gpt-4o-mini", "qwen2.5-72b", "kenpath-indic-1", "gemma-4-26B"];
+const REASONING = ["gpt-4o", "gpt-4o-mini", "qwen2.5-72b", "agrillm-indic-1", "gemma-4-26B"];
 const HEARING = ["AI4Bharat", "Bhashini", "Sarvam", "Deepgram", "ElevenLabs"];
 const SPEAKING = ["AI4Bharat", "Bhashini", "Sarvam", "Cartesia", "ElevenLabs"];
 

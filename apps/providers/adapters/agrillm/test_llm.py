@@ -1,4 +1,4 @@
-"""Tests for Kenpath Vistaar / Bharat Vistaar LLM adapter."""
+"""Tests for AgriLLM Vistaar / Bharat Vistaar LLM adapter."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock, MagicMock
 import jwt
 import pytest
 
-from apps.providers.adapters.kenpath.catalog import (
+from apps.providers.adapters.agrillm.catalog import (
     BHARAT_VISTAAR_CHAT_MODEL,
     BHARAT_VISTAAR_DEV_AUTH_SECRET,
     BHARAT_VISTAAR_DEV_MODEL,
@@ -32,24 +32,24 @@ from apps.providers.adapters.kenpath.catalog import (
     resolve_completions_path,
     resolve_languages,
 )
-from apps.providers.adapters.kenpath.call_ending import (
+from apps.providers.adapters.agrillm.call_ending import (
     end_call,
     response_requests_end_call,
     strip_goodbye_for_tts,
 )
-from apps.providers.adapters.kenpath.config import KenpathLLMConfig
-from apps.providers.adapters.kenpath.bharat_vistaar_llm import (
+from apps.providers.adapters.agrillm.config import AgriLLMConfig
+from apps.providers.adapters.agrillm.bharat_vistaar_llm import (
     BharatVistaarLLMService,
     bharat_vistaar_audio_suffix,
     parse_bharat_vistaar_voice_delta,
 )
-from apps.providers.adapters.kenpath.llm import (
-    KenpathLLMService,
+from apps.providers.adapters.agrillm.llm import (
+    AgriLLMService,
     extract_initial_spoken_greeting,
     extract_last_user_message,
     yield_word_chunks_from_text,
 )
-from apps.providers.adapters.kenpath.llm import ADVISORY_TEXT_PARAM
+from apps.providers.adapters.agrillm.llm import ADVISORY_TEXT_PARAM
 from pipecat.processors.aggregators.llm_context import LLMContext
 from pipecat.frames.frames import (
     BotStartedSpeakingFrame,
@@ -79,8 +79,8 @@ kQIDAQABAoIBADxmockkeypaddingnotavalidrsakeyforproductionuseonly==
 
 
 @pytest.fixture
-def service() -> KenpathLLMService:
-    return KenpathLLMService(
+def service() -> AgriLLMService:
+    return AgriLLMService(
         private_key=_TEST_PRIVATE_KEY,
         jwt_sub="+91-9000000000",
         base_url="https://vistaar-dev.mahapocra.gov.in",
@@ -103,7 +103,7 @@ def test_resolve_base_url_override():
 
 
 def test_resolve_base_url_unknown_model():
-    with pytest.raises(ValueError, match="Unknown Kenpath model"):
+    with pytest.raises(ValueError, match="Unknown AgriLLM model"):
         resolve_base_url("unknown-model")
 
 
@@ -179,12 +179,12 @@ def test_bharat_vistaar_audio_suffix():
     assert bharat_vistaar_audio_suffix("hello ", "hello ") == ("", "hello ")
 
 
-def test_set_call_id_used_as_session_id(service: KenpathLLMService):
+def test_set_call_id_used_as_session_id(service: AgriLLMService):
     service.set_call_id("call-abc-123")
     assert service._session_id() == "call-abc-123"
 
 
-def test_generate_jwt_payload(service: KenpathLLMService, monkeypatch):
+def test_generate_jwt_payload(service: AgriLLMService, monkeypatch):
     captured: dict = {}
 
     def fake_encode(payload, key, algorithm):
@@ -206,14 +206,14 @@ def test_generate_jwt_payload(service: KenpathLLMService, monkeypatch):
 
 
 def test_participant_phone_disabled_ignores_runtime_phone(
-    service: KenpathLLMService, monkeypatch
+    service: AgriLLMService, monkeypatch
 ):
     service._use_participant_phone = False
     service.set_participant_phone("+919876543210")
     assert service._participant_phone is None
 
 
-def test_generate_jwt_uses_participant_phone_sub(service: KenpathLLMService, monkeypatch):
+def test_generate_jwt_uses_participant_phone_sub(service: AgriLLMService, monkeypatch):
     captured: dict = {}
 
     def fake_encode(payload, key, algorithm):
@@ -251,7 +251,7 @@ def test_generate_bharat_vistaar_jwt_payload(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_stream_vistaar_completions_uses_call_id(
-    service: KenpathLLMService, monkeypatch
+    service: AgriLLMService, monkeypatch
 ):
     monkeypatch.setattr(jwt, "encode", lambda *args, **kwargs: "signed-token")
     service.set_call_id("call-xyz")
@@ -285,8 +285,8 @@ async def test_stream_vistaar_completions_uses_call_id(
 
 
 @pytest.fixture
-def advisory_service() -> KenpathLLMService:
-    return KenpathLLMService(
+def advisory_service() -> AgriLLMService:
+    return AgriLLMService(
         private_key=_TEST_PRIVATE_KEY,
         jwt_sub="+91-9000000000",
         base_url="https://vistaar-dev.mahapocra.gov.in",
@@ -309,7 +309,7 @@ def test_extract_initial_spoken_greeting():
 
 @pytest.mark.asyncio
 async def test_stream_vistaar_sends_advisory_text_once(
-    advisory_service: KenpathLLMService, monkeypatch
+    advisory_service: AgriLLMService, monkeypatch
 ):
     monkeypatch.setattr(jwt, "encode", lambda *args, **kwargs: "signed-token")
     advisory_service.set_spoken_greeting("Spoken greeting")
@@ -358,7 +358,7 @@ async def test_stream_vistaar_sends_advisory_text_once(
 
 @pytest.mark.asyncio
 async def test_stream_vistaar_completions_non_200_raises(
-    service: KenpathLLMService, monkeypatch
+    service: AgriLLMService, monkeypatch
 ):
     monkeypatch.setattr(jwt, "encode", lambda *args, **kwargs: "signed-token")
     stream_cm = AsyncMock()
@@ -388,11 +388,11 @@ def test_incremental_utf8_decode_matches_reference_pattern():
 
 @pytest.mark.asyncio
 async def test_create_llm_passes_configured_languages(monkeypatch):
-    from apps.providers.adapters.kenpath.service import create_llm
+    from apps.providers.adapters.agrillm.service import create_llm
 
     monkeypatch.setattr(jwt, "encode", lambda *args, **kwargs: "signed-token")
 
-    cfg = KenpathLLMConfig.model_validate(
+    cfg = AgriLLMConfig.model_validate(
         {
             "private_key": _TEST_PRIVATE_KEY,
             "jwt_sub": "+91-9000000000",
@@ -402,7 +402,7 @@ async def test_create_llm_passes_configured_languages(monkeypatch):
         }
     )
     service = create_llm(cfg)
-    assert isinstance(service, KenpathLLMService)
+    assert isinstance(service, AgriLLMService)
     assert service._source_lang == "bhb"
     assert service._target_lang == "bhb"
     assert service._use_voice_bhili is True
@@ -434,9 +434,9 @@ async def test_create_llm_passes_configured_languages(monkeypatch):
 
 
 def test_create_llm_rejects_unsupported_language():
-    from apps.providers.adapters.kenpath.service import create_llm
+    from apps.providers.adapters.agrillm.service import create_llm
 
-    cfg = KenpathLLMConfig.model_validate(
+    cfg = AgriLLMConfig.model_validate(
         {
             "private_key": _TEST_PRIVATE_KEY,
             "model": BHARAT_VISTAAR_PROD_MODEL,
@@ -449,9 +449,9 @@ def test_create_llm_rejects_unsupported_language():
 
 
 def test_create_llm_bharat_requires_bharat_private_key():
-    from apps.providers.adapters.kenpath.service import create_llm
+    from apps.providers.adapters.agrillm.service import create_llm
 
-    cfg = KenpathLLMConfig.model_validate(
+    cfg = AgriLLMConfig.model_validate(
         {
             "private_key": _TEST_PRIVATE_KEY,
             "model": BHARAT_VISTAAR_PROD_MODEL,
@@ -461,7 +461,7 @@ def test_create_llm_bharat_requires_bharat_private_key():
     with pytest.raises(ValueError, match="bharat_prod_private_key"):
         create_llm(cfg)
 
-    cfg_dev = KenpathLLMConfig.model_validate(
+    cfg_dev = AgriLLMConfig.model_validate(
         {
             "private_key": _TEST_PRIVATE_KEY,
             "model": BHARAT_VISTAAR_DEV_MODEL,
@@ -474,11 +474,11 @@ def test_create_llm_bharat_requires_bharat_private_key():
 
 @pytest.mark.asyncio
 async def test_create_llm_bharat_vistaar_streams_sse(monkeypatch):
-    from apps.providers.adapters.kenpath.service import create_llm
+    from apps.providers.adapters.agrillm.service import create_llm
 
     monkeypatch.setattr(jwt, "encode", lambda *args, **kwargs: "bharat-token")
 
-    cfg = KenpathLLMConfig.model_validate(
+    cfg = AgriLLMConfig.model_validate(
         {
             "private_key": "vistaar-pem-unused",
             "bharat_dev_private_key": _TEST_PRIVATE_KEY,
@@ -571,7 +571,7 @@ async def test_bharat_vistaar_non_200_raises(monkeypatch):
 @pytest.mark.asyncio
 async def test_voice_bhili_prod_sends_jwt(monkeypatch):
     monkeypatch.setattr(jwt, "encode", lambda *args, **kwargs: "signed-token")
-    service = KenpathLLMService(
+    service = AgriLLMService(
         private_key=_TEST_PRIVATE_KEY,
         jwt_sub="+91-9000000000",
         base_url="https://voice-prod.mahapocra.gov.in",
@@ -602,7 +602,7 @@ async def test_voice_bhili_prod_sends_jwt(monkeypatch):
 @pytest.mark.asyncio
 async def test_voice_bhili_non_200_raises(monkeypatch):
     monkeypatch.setattr(jwt, "encode", lambda *args, **kwargs: "signed-token")
-    service = KenpathLLMService(
+    service = AgriLLMService(
         private_key=_TEST_PRIVATE_KEY,
         jwt_sub="+91-9000000000",
         base_url="https://vistaar-dev.mahapocra.gov.in",
@@ -645,7 +645,7 @@ def test_strip_goodbye_for_tts():
     assert strip_goodbye_for_tts("hello goodbye ") == "hello "
 
 @pytest.mark.asyncio
-async def test_end_call_pushes_end_worker_frame(service: KenpathLLMService):
+async def test_end_call_pushes_end_worker_frame(service: AgriLLMService):
     pushed: list = []
 
     async def capture(frame, direction=FrameDirection.DOWNSTREAM):
@@ -661,7 +661,7 @@ async def test_end_call_pushes_end_worker_frame(service: KenpathLLMService):
 
 @pytest.mark.asyncio
 async def test_vistaar_goodbye_pushes_end_worker_after_response(
-    service: KenpathLLMService, monkeypatch
+    service: AgriLLMService, monkeypatch
 ):
     monkeypatch.setattr(jwt, "encode", lambda *args, **kwargs: "signed-token")
 
@@ -707,7 +707,7 @@ async def test_vistaar_goodbye_pushes_end_worker_after_response(
 
 @pytest.mark.asyncio
 async def test_vistaar_no_goodbye_skips_end_worker(
-    service: KenpathLLMService, monkeypatch
+    service: AgriLLMService, monkeypatch
 ):
     monkeypatch.setattr(jwt, "encode", lambda *args, **kwargs: "signed-token")
 
@@ -748,7 +748,7 @@ async def test_vistaar_no_goodbye_skips_end_worker(
 
 @pytest.mark.asyncio
 async def test_vistaar_spoken_goodbye_defers_end_worker(
-    service: KenpathLLMService, monkeypatch
+    service: AgriLLMService, monkeypatch
 ):
     import asyncio
 
@@ -793,14 +793,14 @@ async def test_vistaar_spoken_goodbye_defers_end_worker(
     await service.process_frame(
         BotStoppedSpeakingFrame(), FrameDirection.UPSTREAM
     )
-    if service._kenpath_hangup_timer_task is not None:
-        await service._kenpath_hangup_timer_task
+    if service._agrillm_hangup_timer_task is not None:
+        await service._agrillm_hangup_timer_task
     assert any(isinstance(f, EndWorkerFrame) for f in pushed)
 
 
 @pytest.mark.asyncio
 async def test_vistaar_spoken_goodbye_cancelled_on_interruption(
-    service: KenpathLLMService, monkeypatch
+    service: AgriLLMService, monkeypatch
 ):
     import asyncio
 
@@ -849,8 +849,8 @@ async def test_vistaar_spoken_goodbye_cancelled_on_interruption(
     await service.process_frame(
         BotStoppedSpeakingFrame(), FrameDirection.UPSTREAM
     )
-    if service._kenpath_hangup_timer_task is not None:
-        await service._kenpath_hangup_timer_task
+    if service._agrillm_hangup_timer_task is not None:
+        await service._agrillm_hangup_timer_task
     assert not any(isinstance(f, EndWorkerFrame) for f in pushed)
 
 
@@ -909,9 +909,9 @@ async def test_bharat_end_interaction_defers_end_worker(monkeypatch):
     assert service._hangup_pending
 
 
-def _bhili_goodbye_service(monkeypatch) -> KenpathLLMService:
+def _bhili_goodbye_service(monkeypatch) -> AgriLLMService:
     monkeypatch.setattr(jwt, "encode", lambda *args, **kwargs: "signed-token")
-    service = KenpathLLMService(
+    service = AgriLLMService(
         private_key=_TEST_PRIVATE_KEY,
         jwt_sub="+91-9000000000",
         voice_bhili_url=DEFAULT_VOICE_BHILI_DEV_URL,
@@ -957,8 +957,8 @@ async def test_voice_bhili_goodbye_hangup_after_clean_playback(monkeypatch):
         BotStoppedSpeakingFrame(), FrameDirection.UPSTREAM
     )
     assert not any(isinstance(f, EndWorkerFrame) for f in pushed)
-    if service._kenpath_hangup_timer_task is not None:
-        await service._kenpath_hangup_timer_task
+    if service._agrillm_hangup_timer_task is not None:
+        await service._agrillm_hangup_timer_task
     assert any(isinstance(f, EndWorkerFrame) for f in pushed)
 
 
@@ -984,10 +984,10 @@ async def test_voice_bhili_no_hangup_between_tts_chunks(monkeypatch):
         BotStoppedSpeakingFrame(), FrameDirection.UPSTREAM
     )
     assert not any(isinstance(f, EndWorkerFrame) for f in pushed)
-    assert service._kenpath_hangup_timer_task is not None
+    assert service._agrillm_hangup_timer_task is not None
 
     await service.process_frame(BotStartedSpeakingFrame(), FrameDirection.UPSTREAM)
-    assert service._kenpath_hangup_timer_task is None
+    assert service._agrillm_hangup_timer_task is None
     assert not any(isinstance(f, EndWorkerFrame) for f in pushed)
 
 
@@ -1074,6 +1074,6 @@ async def test_voice_bhili_bot_stopped_before_interruption_no_hangup(monkeypatch
     await service.process_frame(
         BotStoppedSpeakingFrame(), FrameDirection.UPSTREAM
     )
-    if service._kenpath_hangup_timer_task is not None:
-        await service._kenpath_hangup_timer_task
+    if service._agrillm_hangup_timer_task is not None:
+        await service._agrillm_hangup_timer_task
     assert not any(isinstance(f, EndWorkerFrame) for f in pushed)
