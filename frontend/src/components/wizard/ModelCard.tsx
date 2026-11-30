@@ -15,6 +15,8 @@ export interface ModelCardProps {
   onStackChange: (patch: Partial<LanguageStack>) => void;
   sections?: StackEditorSection[];
   catalogsLoading?: boolean;
+  /** The agent's greeting. When passed, each voice gets a play button that speaks it. */
+  welcome?: string;
 }
 
 /** STT / LLM / TTS settings for the active language. */
@@ -25,6 +27,7 @@ export function ModelCard({
   onStackChange,
   sections = ["stt", "llm", "tts"],
   catalogsLoading = false,
+  welcome,
 }: ModelCardProps) {
   const label = languageLabel(catalogs.languages, lang) || lang;
 
@@ -43,6 +46,7 @@ export function ModelCard({
         onStackChange={onStackChange}
         sections={sections}
         catalogsLoading={catalogsLoading}
+        welcome={welcome}
       />
     </div>
   );

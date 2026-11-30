@@ -349,6 +349,14 @@ def _is_language_keyed_models(models: Any) -> bool:
     return any(_looks_like_model_stack(value) for value in models.values())
 
 
+class TtsPreviewRequest(BaseModel):
+    """Preview request: the unsaved TTS config plus text to speak."""
+
+    tts_config: dict[str, Any]
+    language: str
+    text: str
+
+
 class AgentConfigPayload(BaseModel):
     """Typed agent behaviour + AI config blob."""
 
@@ -1231,3 +1239,10 @@ class EventListResponse(BaseModel):
 class EventTypeResponse(BaseModel):
     name: str
     description: str
+
+
+class CallTranslateResponse(BaseModel):
+    """Translated transcript text for one call. Computed on demand, not persisted."""
+
+    translated_text: str
+    target_lang: str
