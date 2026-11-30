@@ -25,6 +25,8 @@ export interface LanguageConfigListProps {
   stackSections?: StackEditorSection[];
   allowMultipleExpanded?: boolean;
   disabled?: boolean;
+  /** The agent's greeting. When passed, each voice gets a play button that speaks it. */
+  welcome?: string;
 }
 
 /**
@@ -44,6 +46,7 @@ export function LanguageConfigList({
   selectableLanguages,
   stackSections = ["stt", "llm", "tts"],
   disabled,
+  welcome,
 }: LanguageConfigListProps) {
   const resolvedPrimary = langs.includes(primaryLang) ? primaryLang : (langs[0] ?? "");
   const prevLangCountRef = useRef(langs.length);
@@ -235,6 +238,7 @@ export function LanguageConfigList({
               onStackChange={(patch) => onStackChange(editingLang, patch)}
               sections={stackSections}
               catalogsLoading={catalogs.loading && activeLang === editingLang}
+              welcome={welcome}
             />
           ) : null}
         </>

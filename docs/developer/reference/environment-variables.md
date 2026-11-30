@@ -71,6 +71,9 @@ Read by `apps/api/app/config.py` (a pydantic `BaseSettings`), plus the ARQ worke
 | `EVENTLOG_WRITE_TIMEOUT_MS` | `500` | No | Upper bound on one audit event write. A slower or failed write is logged to stdout as an `eventlog_fallback` JSON line and the request continues. |
 | `EVENTLOG_EXPORT_MAX_ROWS` | `100000` | No | Maximum rows in one audit log CSV export. A truncated export ends with a marker row. |
 | `FORWARDED_ALLOW_IPS` | `127.0.0.1` | No | Read by uvicorn, not the app. Comma-separated IPs or CIDRs allowed to set `X-Forwarded-For`. Without it, audit events record the frontend container's address instead of the client's. See [Security hardening](../../guides/deployment/security-hardening#client-ip-in-the-audit-log). |
+| `TTS_PREVIEW_MAX_CHARS` | `300` | No | Longest text a voice preview accepts. Longer requests get 413. |
+| `TTS_PREVIEW_RATE_LIMIT_PER_MINUTE` | `20` | No | Voice previews per organisation per minute that call the vendor. Cache hits don't count. |
+| `TTS_PREVIEW_TIMEOUT_S` | `15` | No | Seconds to wait for the vendor on one preview before returning 504. |
 
 Rotating `PROVIDER_AUTH_ENCRYPTION_KEY` makes every stored `ProviderAuth` blob undecryptable. Existing provider credentials must be re-entered after a rotation.
 
@@ -165,6 +168,7 @@ MinIO holds call recordings, transcripts, campaign source CSVs, and knowledge-ba
 | `MINIO_SECURE` | `false` | No | Whether to use TLS to reach MinIO. Compose pins it to `false` inside the stack. |
 | `MINIO_BUCKET` | `voicera-calls` | No | Bucket for call artifacts and knowledge-base objects. |
 | `MINIO_ENCRYPTION` | `none` | No | Server-side encryption for recordings and transcripts: `none` or `sse-s3`. Read by the runtime, which will not start if the value is invalid or encryption cannot be verified. |
+| `TTS_PREVIEW_BUCKET` | `voicera-tts-preview` | No | Dedicated bucket for cached voice-preview clips. `minio-init` creates it with a 7-day expiry rule. Outside Compose, create the bucket and rule yourself, or the cache silently never hits. Never point it at `MINIO_BUCKET`: the expiry rule would delete call recordings. |
 
 `MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD` configure the MinIO server; `MINIO_ACCESS_KEY` / `MINIO_SECRET_KEY` are what the applications authenticate with. They must be the same pair, so changing only one half locks the applications out. The start script keeps them in step when it generates the password.
 

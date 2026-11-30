@@ -56,6 +56,7 @@ export function LanguageProvidersStep({ form, setForm, catalogs }: LanguageProvi
         onStackChange={handleStackChange}
         catalogs={catalogs}
         sections={["languages", "llm", "stt", "tts"]}
+        welcome={form.welcome}
       />
     </div>
   );
