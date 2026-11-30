@@ -11,6 +11,8 @@ from ...capabilities import expand_settings
 LLM_MODELS: tuple[str, ...] = ("sarvam-105b",)
 DEFAULT_LLM_MODEL = "sarvam-105b"
 DEFAULT_LLM_BASE_URL = "https://api.sarvam.ai/v1"
+# Voice preview calls this fixed URL only, never one from request data (SSRF allowlist).
+TTS_ENDPOINT = "https://api.sarvam.ai/text-to-speech"
 
 # --- STT ---
 _SAARIKA_LANGUAGES = {
@@ -21,7 +23,7 @@ _SAARIKA_LANGUAGES = {
     "kn-IN": "kn",
     "ml-IN": "ml",
     "mr-IN": "mr",
-    "od-IN": "od",
+    "od-IN": "or",
     "pa-IN": "pa",
     "ta-IN": "ta",
     "te-IN": "te",
@@ -36,7 +38,7 @@ _SAARAS_LANGUAGES = {
     "kn-IN": "kn",
     "ml-IN": "ml",
     "mr-IN": "mr",
-    "od-IN": "od",
+    "od-IN": "or",
     "pa-IN": "pa",
     "ta-IN": "ta",
     "te-IN": "te",
@@ -87,7 +89,7 @@ _BULBUL_LANGUAGES = {
     "kn-IN": "kn",
     "ml-IN": "ml",
     "mr-IN": "mr",
-    "od-IN": "od",
+    "od-IN": "or",
     "pa-IN": "pa",
     "ta-IN": "ta",
     "te-IN": "te",

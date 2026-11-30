@@ -297,6 +297,12 @@ export interface CallMetricsResponse {
   };
 }
 
+/** LLM-backed transcript translation result. Cached server-side beside the transcript. */
+export interface CallTranslateResponse {
+  translated_text: string;
+  target_lang: string;
+}
+
 export interface ProviderAuthResponse {
   org_id: string;
   provider: string;
@@ -516,4 +522,38 @@ export interface CallAnalyticsResponse {
   trend_vs_last_week_pct: number | null;
   agent_performance: AgentCallCount[];
   model_usage: ModelUsageSummary;
+}
+
+/** A resource an audit event concerns; `name` is as it was when the event was recorded. */
+export interface AuditResource {
+  type: string;
+  id: string;
+  name?: string | null;
+}
+
+/** One audit log entry (`GET /events`). */
+export interface AuditEvent {
+  id: string;
+  v: number;
+  org_id: string;
+  type: string;
+  ts: string;
+  source: string;
+  actor: { type: "user" | "service" | "system"; id: string; role?: string | null };
+  target?: AuditResource | null;
+  /** Other resources the event concerns, e.g. the call's agent and campaign. */
+  related: AuditResource[];
+  outcome: "success" | "failure";
+  context: Record<string, string>;
+  data: Record<string, unknown>;
+}
+
+export interface AuditEventListResponse {
+  events: AuditEvent[];
+  next_cursor: string | null;
+}
+
+export interface AuditEventType {
+  name: string;
+  description: string;
 }

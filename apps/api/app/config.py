@@ -24,7 +24,8 @@ class Settings(BaseSettings):
     MONGODB_HOST: str = "localhost"
     MONGODB_PORT: int = 27017
     MONGODB_USER: str = "admin"
-    MONGODB_PASSWORD: str = "admin123"
+    # No default: a publicly known password is worse than a failed login.
+    MONGODB_PASSWORD: str = ""
     MONGODB_DATABASE: str = "voicera"
     # FerretDB uses PostgreSQL users (SCRAM-SHA-256). Leave authSource empty.
     MONGODB_AUTH_SOURCE: str = ""
@@ -89,6 +90,10 @@ class Settings(BaseSettings):
         default=10,
         description="Default max concurrent calls per organisation",
     )
+    TRANSLATE_RATE_LIMIT_PER_MIN: int = Field(
+        default=20,
+        description="Max uncached transcript translations per organisation per minute",
+    )
     CAMPAIGN_BATCH_SIZE: int = Field(
         default=10,
         description="Default queued runs processed per campaign batch",
@@ -102,6 +107,38 @@ class Settings(BaseSettings):
         description="When true, API startup can spawn orchestrator (docker uses separate service)",
     )
 
+    EVENTLOG_RETENTION_DAYS: int = Field(
+        default=365,
+        ge=365,
+        description="Days to keep audit events (minimum 365)",
+    )
+    EVENTLOG_WRITE_TIMEOUT_MS: int = Field(
+        default=500,
+        gt=0,
+        description="Upper bound on one audit event write before falling back to stdout",
+    )
+    EVENTLOG_EXPORT_MAX_ROWS: int = Field(
+        default=100_000,
+        gt=0,
+        description="Maximum rows in one audit log CSV export",
+    )
+
+    TTS_PREVIEW_MAX_CHARS: int = Field(
+        default=300,
+        description="Maximum characters accepted in a voice preview request",
+    )
+    TTS_PREVIEW_RATE_LIMIT_PER_MINUTE: int = Field(
+        default=20,
+        description="Voice previews allowed per organisation per minute",
+    )
+    TTS_PREVIEW_TIMEOUT_S: float = Field(
+        default=15.0,
+        description="Timeout for a single voice preview provider call",
+    )
+    TTS_PREVIEW_BUCKET: str = Field(
+        default="voicera-tts-preview",
+        description="Dedicated MinIO bucket for cached voice preview audio",
+    )
     @field_validator("DEBUG", mode="before")
     @classmethod
     def coerce_debug(cls, value: Any) -> bool:

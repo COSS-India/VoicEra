@@ -2,14 +2,36 @@
 
 from __future__ import annotations
 
-from typing import Any, Iterator
+import io
+import logging
+import posixpath
+import re
+import threading
+import time
+from dataclasses import dataclass
+from functools import partial
+from pathlib import PurePosixPath
+from typing import Any, Iterator, Literal, NoReturn
 from urllib.parse import unquote
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+import redis
+import urllib3
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import StreamingResponse
+from minio.error import MinioException, S3Error
 
 from app.auth import get_current_user, verify_api_key
 from app.config import settings
+from app.services.eventlog import Actor, Resource, Target, emit, request_context
+from app.services.eventlog.registry import (
+    CALL_PROVIDER_RECORDING_DOWNLOADED,
+    CALL_PROVIDER_RECORDING_VIEWED,
+    CALL_RECORDING_DOWNLOADED,
+    CALL_RECORDING_VIEWED,
+    CALL_TRANSCRIPT_DOWNLOADED,
+    CALL_TRANSCRIPT_VIEWED,
+    EventType,
+)
 from app.models.schemas import (
     CallAnalyticsResponse,
     CallLogListResponse,
@@ -17,6 +39,7 @@ from app.models.schemas import (
     CallLogUpdateRequest,
     CallMetricsBody,
     CallMetricsResponse,
+    CallTranslateResponse,
     InboundCallRegisterRequest,
     InboundCallRegisterResponse,
     OutboundCallRegisterRequest,
@@ -26,7 +49,7 @@ from app.models.schemas import (
     WebCallRegisterRequest,
     WebCallRegisterResponse,
 )
-from app.services import member_service, org_service
+from app.services import agent_service, member_service, org_service
 from app.services.call_log_service import (
     CallLogListFilters,
     CallLogNotFoundError,
@@ -50,10 +73,26 @@ from app.services.outbound_call_service import (
     initiate_outbound_call,
     register_outbound_call,
 )
+from app.services.translation_service import (
+    LANGUAGE_TAG_PATTERN,
+    MAX_OUTPUT_TOKENS,
+    MAX_TRANSCRIPT_CHARS,
+    PROMPT_VERSION,
+    TranslationError,
+    TranslationErrorReason,
+    normalize_target_lang,
+    translate_transcript,
+)
 from app.services.web_call_service import WebCallError, register_web_call
 from app.storage.minio_client import MinIOStorage
 
+logger = logging.getLogger(__name__)
+
 router = APIRouter(prefix="/calls", tags=["calls"])
+
+# MinIO failures other than a missing object: S3/server errors and transport
+# errors (connection refused, retries exhausted) from the underlying urllib3.
+_STORAGE_ERRORS: tuple[type[Exception], ...] = (MinioException, urllib3.exceptions.HTTPError)
 
 
 def _require_active_org(current_user: dict[str, Any]) -> str:
@@ -87,7 +126,24 @@ def _raise_web_call_error(exc: WebCallError) -> None:
     ) from exc
 
 
-def _raise_call_not_found(exc: CallLogNotFoundError) -> None:
+def _call_related(org_id: str, call: dict[str, Any]) -> list[Resource]:
+    """The call's agent and campaign, for its audit events.
+
+    The agent is named as it is now, or as it was on the call if since deleted.
+    ``get_call_log`` already resolved the campaign name.
+    """
+    related: list[Resource] = []
+    agent_id = call.get("agent_id")
+    if agent_id:
+        name = agent_service.agent_name_for_audit(org_id, agent_id, call.get("agent_name"))
+        related.append(Resource("agent", str(agent_id), name))
+    campaign_id = call.get("campaign_id")
+    if campaign_id:
+        related.append(Resource("campaign", str(campaign_id), call.get("campaign_name")))
+    return related
+
+
+def _raise_call_not_found(exc: CallLogNotFoundError) -> NoReturn:
     raise HTTPException(
         status_code=status.HTTP_404_NOT_FOUND,
         detail=str(exc),
@@ -101,18 +157,58 @@ def _raise_call_metrics_not_found(exc: CallMetricsNotFoundError) -> None:
     ) from exc
 
 
+# Known artifact formats: object suffix -> (content type, download extension).
+# A ``None`` content type keeps the artifact's default.
+_ARTIFACT_FORMATS: dict[str, tuple[str | None, str]] = {
+    ".wav": ("audio/wav", "wav"),
+    ".mp3": ("audio/mpeg", "mp3"),
+    ".txt": ("text/plain; charset=utf-8", "txt"),
+    ".json": (None, "json"),
+}
+
+
+def _artifact_format(object_name: str) -> tuple[str | None, str]:
+    return _ARTIFACT_FORMATS.get(PurePosixPath(object_name).suffix.lower(), (None, "bin"))
+
+
 def _artifact_content_type(object_name: str, default: str) -> str:
-    if object_name.endswith(".wav"):
-        return "audio/wav"
-    if object_name.endswith(".mp3"):
-        return "audio/mpeg"
-    if object_name.endswith(".txt"):
-        return "text/plain; charset=utf-8"
-    return default
+    return _artifact_format(object_name)[0] or default
 
 
-def _stream_minio_object(bucket_name: str, object_name: str, content_type: str):
-    storage = MinIOStorage()
+def _raise_404_on_missing_key(exc: S3Error, object_name: str) -> NoReturn:
+    if exc.code == "NoSuchKey":
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"File not found: {object_name}",
+        ) from exc
+    # Any other S3 error code (AccessDenied, InvalidAccessKeyId, SlowDown,
+    # ...) is a storage-backend failure, not a client mistake — surface it
+    # as a clean 503 instead of letting a bare S3Error escape as an
+    # unhandled 500.
+    raise HTTPException(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        detail=f"Storage error while accessing {object_name}: {exc.code}",
+    ) from exc
+
+
+def _get_object_or_404(storage: MinIOStorage, bucket_name: str, object_name: str):
+    """Fetch an object, turning a delete-after-exists-check race into the
+    same 404 the existence check itself would have raised."""
+    try:
+        return storage.client.get_object(bucket_name, object_name)
+    except S3Error as exc:
+        _raise_404_on_missing_key(exc, object_name)
+
+
+def _stream_minio_object(
+    bucket_name: str,
+    object_name: str,
+    content_type: str,
+    *,
+    storage: MinIOStorage | None = None,
+    headers: dict[str, str] | None = None,
+) -> StreamingResponse:
+    storage = storage or MinIOStorage()
 
     def iterator() -> Iterator[bytes]:
         response = storage.client.get_object(bucket_name, object_name)
@@ -123,7 +219,7 @@ def _stream_minio_object(bucket_name: str, object_name: str, content_type: str):
             response.close()
             response.release_conn()
 
-    return StreamingResponse(iterator(), media_type=content_type)
+    return StreamingResponse(iterator(), media_type=content_type, headers=headers)
 
 
 @router.post(
@@ -274,89 +370,192 @@ async def patch_call(
     return transform_call_log_urls(doc, api_prefix=settings.API_V1_PREFIX)
 
 
-def _stream_call_artifact(
-    call: dict[str, Any],
-    *,
-    url_field: str,
-    missing_detail: str,
-    invalid_detail: str,
-    default_content_type: str,
-) -> StreamingResponse:
-    artifact_url = call.get(url_field)
+ArtifactMode = Literal["view", "download"]
+
+
+@dataclass(frozen=True)
+class _Artifact:
+    url_field: str
+    file_stem: str
+    file_label: str
+    missing_detail: str
+    invalid_detail: str
+    default_content_type: str
+
+
+ARTIFACTS: dict[str, _Artifact] = {
+    "recording": _Artifact(
+        url_field="recording_url",
+        file_stem="recording",
+        file_label="Recording",
+        missing_detail="Recording not found for this call",
+        invalid_detail="Invalid recording URL on call log",
+        default_content_type="audio/wav",
+    ),
+    "provider_recording": _Artifact(
+        url_field="provider_recording_url",
+        file_stem="provider-recording",
+        file_label="Recording",
+        missing_detail="Provider recording not found for this call",
+        invalid_detail="Invalid provider recording URL on call log",
+        default_content_type="audio/wav",
+    ),
+    "transcript": _Artifact(
+        url_field="transcript_url",
+        file_stem="transcript",
+        file_label="Transcript",
+        missing_detail="Transcript not found for this call",
+        invalid_detail="Invalid transcript URL on call log",
+        default_content_type="text/plain; charset=utf-8",
+    ),
+}
+
+ARTIFACT_EVENTS: dict[tuple[str, ArtifactMode], EventType] = {
+    ("recording", "view"): CALL_RECORDING_VIEWED,
+    ("recording", "download"): CALL_RECORDING_DOWNLOADED,
+    ("provider_recording", "view"): CALL_PROVIDER_RECORDING_VIEWED,
+    ("provider_recording", "download"): CALL_PROVIDER_RECORDING_DOWNLOADED,
+    ("transcript", "view"): CALL_TRANSCRIPT_VIEWED,
+    ("transcript", "download"): CALL_TRANSCRIPT_DOWNLOADED,
+}
+
+_UNSAFE_FILENAME_CHARS = re.compile(r"[^A-Za-z0-9_-]")
+
+
+class _ArtifactError(Exception):
+    def __init__(self, reason: str, status_code: int, detail: str) -> None:
+        super().__init__(detail)
+        self.reason = reason
+        self.status_code = status_code
+        self.detail = detail
+
+    def http(self) -> HTTPException:
+        return HTTPException(status_code=self.status_code, detail=self.detail)
+
+
+def _resolve_artifact(
+    storage: MinIOStorage, call: dict[str, Any], artifact: _Artifact
+) -> tuple[str, str]:
+    artifact_url = call.get(artifact.url_field)
     if not artifact_url:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=missing_detail,
+        raise _ArtifactError(
+            "artifact_missing", status.HTTP_404_NOT_FOUND, artifact.missing_detail
         )
 
     parsed = MinIOStorage.parse_minio_url(str(artifact_url))
     if not parsed:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=invalid_detail,
+        raise _ArtifactError(
+            "invalid_artifact_url", status.HTTP_400_BAD_REQUEST, artifact.invalid_detail
         )
 
     bucket_name, object_name = parsed
-    storage = MinIOStorage()
-    if not storage.object_exists(bucket_name, object_name):
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Recording file not found: {object_name}",
+    try:
+        exists = storage.object_exists(bucket_name, object_name)
+    except _STORAGE_ERRORS as exc:
+        logger.exception("Artifact storage check failed for %s/%s", bucket_name, object_name)
+        raise _ArtifactError(
+            "storage_unavailable",
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "Call artifact storage is unavailable. Try again shortly.",
+        ) from exc
+    if not exists:
+        raise _ArtifactError(
+            "artifact_missing",
+            status.HTTP_404_NOT_FOUND,
+            f"{artifact.file_label} file not found: {object_name}",
         )
+    return bucket_name, object_name
 
-    content_type = _artifact_content_type(object_name, default_content_type)
-    return _stream_minio_object(bucket_name, object_name, content_type)
+
+def _download_disposition(call: dict[str, Any], artifact: _Artifact, object_name: str) -> str:
+    """Attachment filename from the stored call ID and an allow-listed extension."""
+    call_id = _UNSAFE_FILENAME_CHARS.sub("", str(call.get("call_id") or "")) or "call"
+    extension = _artifact_format(object_name)[1]
+    return f'attachment; filename="{call_id}-{artifact.file_stem}.{extension}"'
+
+
+def _serve_artifact(
+    request: Request,
+    current_user: dict[str, Any],
+    call_id: str,
+    artifact_name: str,
+    mode: ArtifactMode,
+) -> StreamingResponse:
+    """Authorise, record the access, then stream one call artifact from MinIO."""
+    org_id = _require_active_org(current_user)
+    artifact = ARTIFACTS[artifact_name]
+    record = partial(
+        emit,
+        ARTIFACT_EVENTS[(artifact_name, mode)],
+        org_id=org_id,
+        actor=Actor.from_user(current_user),
+        target=Target("call", call_id),
+        context=request_context(request),
+    )
+    try:
+        call = get_call_log(org_id, call_id)
+    except CallLogNotFoundError as exc:
+        record(outcome="failure", data={"reason": "call_not_found"})
+        _raise_call_not_found(exc)
+
+    record = partial(record, related=_call_related(org_id, call))
+    try:
+        storage = MinIOStorage()
+        bucket_name, object_name = _resolve_artifact(storage, call, artifact)
+    except _ArtifactError as exc:
+        record(outcome="failure", data={"reason": exc.reason})
+        raise exc.http() from exc
+
+    # Recorded before the first byte, so a client disconnect cannot skip it.
+    record(data={"object_key": object_name})
+    headers = (
+        {"Content-Disposition": _download_disposition(call, artifact, object_name)}
+        if mode == "download"
+        else None
+    )
+    content_type = _artifact_content_type(object_name, artifact.default_content_type)
+    return _stream_minio_object(
+        bucket_name, object_name, content_type, storage=storage, headers=headers
+    )
 
 
 @router.get("/{call_id}/recording")
-async def get_call_recording(
+def get_call_recording(
     call_id: str,
+    request: Request,
+    mode: ArtifactMode = Query("view"),
     current_user: dict[str, Any] = Depends(get_current_user),
 ) -> StreamingResponse:
     """Stream the system (Pipecat) call recording from MinIO."""
-    org_id = _require_active_org(current_user)
-    try:
-        call = get_call_log(org_id, call_id)
-    except CallLogNotFoundError as exc:
-        _raise_call_not_found(exc)
-
-    return _stream_call_artifact(
-        call,
-        url_field="recording_url",
-        missing_detail="Recording not found for this call",
-        invalid_detail="Invalid recording URL on call log",
-        default_content_type="audio/wav",
-    )
+    return _serve_artifact(request, current_user, call_id, "recording", mode)
 
 
 @router.get("/{call_id}/provider-recording")
-async def get_call_provider_recording(
+def get_call_provider_recording(
     call_id: str,
+    request: Request,
+    mode: ArtifactMode = Query("view"),
     current_user: dict[str, Any] = Depends(get_current_user),
 ) -> StreamingResponse:
     """Stream the carrier / provider recording from MinIO."""
-    org_id = _require_active_org(current_user)
-    try:
-        call = get_call_log(org_id, call_id)
-    except CallLogNotFoundError as exc:
-        _raise_call_not_found(exc)
-
-    return _stream_call_artifact(
-        call,
-        url_field="provider_recording_url",
-        missing_detail="Provider recording not found for this call",
-        invalid_detail="Invalid provider recording URL on call log",
-        default_content_type="audio/wav",
-    )
+    return _serve_artifact(request, current_user, call_id, "provider_recording", mode)
 
 
 @router.get("/{call_id}/transcript")
-async def get_call_transcript(
+def get_call_transcript(
     call_id: str,
+    request: Request,
+    mode: ArtifactMode = Query("view"),
     current_user: dict[str, Any] = Depends(get_current_user),
 ) -> StreamingResponse:
     """Stream the call transcript from MinIO."""
-    org_id = _require_active_org(current_user)
+    return _serve_artifact(request, current_user, call_id, "transcript", mode)
+
+
+def _resolve_transcript_object(org_id: str, call_id: str) -> tuple[str, str]:
+    """Fetches the call log and validates/parses its transcript_url into a
+    (bucket, object_name) pair, raising the same HTTP errors regardless of
+    which route (stream vs. translate) is calling this."""
     try:
         call = get_call_log(org_id, call_id)
     except CallLogNotFoundError as exc:
@@ -377,15 +576,297 @@ async def get_call_transcript(
         )
 
     bucket_name, object_name = parsed
-    storage = MinIOStorage()
-    if not storage.object_exists(bucket_name, object_name):
+    return bucket_name, object_name
+
+
+_TRANSLATION_ERROR_STATUS: dict[TranslationErrorReason, int] = {
+    TranslationErrorReason.INVALID_INPUT: status.HTTP_400_BAD_REQUEST,
+    TranslationErrorReason.OVERSIZED: status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+    TranslationErrorReason.NOT_CONFIGURED: status.HTTP_409_CONFLICT,
+    TranslationErrorReason.UPSTREAM: status.HTTP_502_BAD_GATEWAY,
+}
+
+
+def _raise_translation_error(exc: TranslationError) -> NoReturn:
+    # .get(..., 502) rather than a bare lookup: a future TranslationErrorReason
+    # added without a matching row here must still degrade to the old
+    # catch-all upstream/502 behavior, not leak an unhandled KeyError as a 500.
+    raise HTTPException(
+        status_code=_TRANSLATION_ERROR_STATUS.get(exc.reason, status.HTTP_502_BAD_GATEWAY),
+        detail=exc.message,
+    ) from exc
+
+
+# Bounds how many translations run at once PER PROCESS. This route is sync
+# (see docstring below) and blocks a threadpool thread for up to
+# REQUEST_TIMEOUT_SECONDS (one_shot_llm.py) per call — FastAPI's default
+# threadpool (40 threads) is shared by every sync route in the app, so
+# without a cap here a burst of translate requests can starve unrelated sync
+# endpoints for up to a minute each. threading.Semaphore, not asyncio's: this
+# code runs in a plain worker thread, not the event loop.
+# NOT a cluster-wide limit: today's deploy runs a single uvicorn process
+# (no --workers, no replicas — see Dockerfile/docker-compose.yaml), so this
+# cap is the real cap. If this API is ever scaled to N processes/replicas,
+# each gets its own independent semaphore and the true concurrency becomes
+# 5*N with no cross-process coordination — replace this with a shared
+# limiter (e.g. the Redis-backed one in app.services.call_concurrency) if
+# that happens.
+_TRANSLATE_CONCURRENCY_LIMIT = 5
+# How long a 6th+ concurrent request waits for one of the 5 slots to free
+# before giving up with a 503. Each held slot can run up to
+# REQUEST_TIMEOUT_SECONDS (60s, one_shot_llm.py) — 30s gives a queued
+# request a real chance to get a slot as others finish, rather than mostly
+# failing fast the moment >5 people translate at once.
+_TRANSLATE_ACQUIRE_TIMEOUT_SECONDS = 30.0
+_translate_semaphore = threading.Semaphore(_TRANSLATE_CONCURRENCY_LIMIT)
+
+
+# Worst-case UTF-8 size of a translation the service can produce; anything
+# larger in the cache wasn't written by this route and isn't read.
+_MAX_CACHED_TRANSLATION_BYTES = MAX_OUTPUT_TOKENS * 4
+
+_redis_client: redis.Redis | None = None
+
+
+def _get_redis() -> redis.Redis:
+    global _redis_client
+    if _redis_client is None:
+        _redis_client = redis.Redis.from_url(settings.REDIS_URL, socket_timeout=2)
+    return _redis_client
+
+
+def _enforce_translate_rate_limit(org_id: str) -> None:
+    """Per-org fixed one-minute window on uncached translations — each one is
+    a paid completion on the org's own LLM key, and any member could otherwise
+    loop over valid language tags to run up that bill. Fails closed: if Redis
+    is unreachable the cost control can't be enforced, so refuse.
+    ponytail: fixed window allows up to 2x the limit in a burst straddling a
+    minute boundary; switch to a sliding window (sorted set) if the cap must
+    hold strictly."""
+    now = int(time.time())
+    key = f"translate_rate:{org_id}:{now // 60}"
+    try:
+        pipe = _get_redis().pipeline()
+        pipe.incr(key)
+        pipe.expire(key, 120)
+        count, _ = pipe.execute()
+    except redis.RedisError as exc:
+        logger.error("Translate rate limiter unavailable: %s", type(exc).__name__)
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Transcript file not found: {object_name}",
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Translation is temporarily unavailable. Please try again shortly.",
+        ) from exc
+    if int(count) > settings.TRANSLATE_RATE_LIMIT_PER_MIN:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many translations for this organisation. Please wait a minute.",
+            headers={"Retry-After": str(60 - now % 60)},
         )
 
-    content_type = _artifact_content_type(object_name, "text/plain; charset=utf-8")
-    return _stream_minio_object(bucket_name, object_name, content_type)
+
+# Short TTL, renewed while the request works (_keep_lock_alive): the lock
+# lives exactly as long as the work, however slow the provider fallback chain
+# is, and a crashed worker frees it within _LOCK_TTL_SECONDS.
+_LOCK_TTL_SECONDS = 60
+_LOCK_RENEW_SECONDS = 20
+
+
+def _acquire_translate_lock(org_id: str, call_id: str, lang: str):
+    """redis-py's Lock: token-safe release and renewal. Fails closed like the
+    rate limiter: without Redis, duplicate paid calls can't be prevented.
+    Conflict is 423, not 409 — 409 already means "no LLM provider configured",
+    and the frontend retries only the in-progress case."""
+    lock = _get_redis().lock(
+        f"translate_lock:{org_id}:{call_id}:{lang}", timeout=_LOCK_TTL_SECONDS, blocking=False
+    )
+    try:
+        acquired = lock.acquire()
+    except redis.RedisError as exc:
+        logger.error("Translate lock unavailable: %s", type(exc).__name__)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Translation is temporarily unavailable. Please try again shortly.",
+        ) from exc
+    if not acquired:
+        raise HTTPException(
+            status_code=status.HTTP_423_LOCKED,
+            detail="This transcript is already being translated. Please wait a moment.",
+        )
+    return lock
+
+
+def _keep_lock_alive(lock, stop: threading.Event) -> None:
+    while not stop.wait(_LOCK_RENEW_SECONDS):
+        try:
+            lock.reacquire()  # resets TTL to _LOCK_TTL_SECONDS; token-checked
+        except redis.RedisError as exc:  # incl. LockNotOwnedError
+            logger.warning("Translate lock renewal failed: %s", type(exc).__name__)
+            return
+
+
+def _release_translate_lock(lock) -> None:
+    try:
+        lock.release()
+    except redis.exceptions.LockError:
+        # Renewal stopped (Redis blip) and the TTL ran out mid-work — a
+        # duplicate request may have paid for a second completion.
+        logger.warning("Translate lock expired before release")
+    except redis.RedisError:
+        pass  # Redis blip on release — the TTL cleans up
+
+
+def _read_cached_translation(storage: MinIOStorage, bucket_name: str, key: str) -> str | None:
+    """Best-effort cache read: any failure (miss, storage/network error,
+    oversized or undecodable object) is a miss, never a failed request."""
+    try:
+        cached = storage.client.get_object(bucket_name, key)
+    except Exception:  # noqa: BLE001 — NoSuchKey, connection errors, etc.
+        return None
+    try:
+        length = cached.headers.get("Content-Length")
+        if length is not None and int(length) > _MAX_CACHED_TRANSLATION_BYTES:
+            logger.warning("Ignoring oversized cached translation %s", key)
+            return None
+        data = cached.read(_MAX_CACHED_TRANSLATION_BYTES + 1)
+        if len(data) > _MAX_CACHED_TRANSLATION_BYTES:
+            return None  # no/false Content-Length — never serve a truncated read
+        return data.decode("utf-8")
+    except Exception:  # noqa: BLE001
+        return None
+    finally:
+        cached.close()
+        cached.release_conn()
+
+
+def _write_cached_translation(storage: MinIOStorage, bucket_name: str, key: str, text: str) -> None:
+    """Best-effort: the translation is already paid for, so a storage failure
+    is logged (type only, never content) and the result is still returned."""
+    data = text.encode("utf-8")
+    if len(data) > _MAX_CACHED_TRANSLATION_BYTES:
+        # Would be rejected on read anyway — don't store what can't be served.
+        logger.warning("Not caching oversized translation %s (%d bytes)", key, len(data))
+        return
+    try:
+        storage.client.put_object(
+            bucket_name, key, io.BytesIO(data), len(data), content_type="text/plain; charset=utf-8"
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Failed to cache translation %s: %s", key, type(exc).__name__)
+
+
+@router.post("/{call_id}/translate", response_model=CallTranslateResponse)
+def translate_call_transcript(
+    call_id: str,
+    target_lang: str = Query(..., pattern=LANGUAGE_TAG_PATTERN),
+    current_user: dict[str, Any] = Depends(get_current_user),
+) -> CallTranslateResponse:
+    """LLM-backed translation of the whole persisted transcript in one
+    request, so each line has the full conversation as context. The result is
+    cached beside the transcript (same bucket and {org}/{call}/ prefix), keyed
+    by target_lang and PROMPT_VERSION, so reopening a call doesn't pay for
+    another completion. The cache is best-effort: storage errors fall through
+    to the LLM (on read) or are logged (on write), never failing the request.
+    Uncached translations are rate-limited per org (TRANSLATE_RATE_LIMIT_PER_MIN).
+
+    Deliberately a SYNC route (not `async def`): it calls the sync OpenAI
+    client and sync MinIO client. FastAPI runs sync route handlers in a
+    worker threadpool, so a slow translation blocks one worker thread, not
+    the server's single event loop. Declaring this `async def` while calling
+    blocking I/O inside it would freeze the entire process for the duration
+    of the LLM call, blocking every other request on the server.
+    """
+    # Shape is also enforced by the Query pattern; this adds the supported-
+    # language allowlist and runs before target_lang becomes part of an
+    # object key or the service is reached.
+    lang = normalize_target_lang(target_lang)
+    if lang is None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Unsupported target language.",
+        )
+    org_id = _require_active_org(current_user)
+    bucket_name, object_name = _resolve_transcript_object(org_id, call_id)
+
+    storage = MinIOStorage()
+    # Derived transcript data: same bucket and {org}/{call}/ prefix as the
+    # transcript, so the same isolation applies — and any future call
+    # deletion must remove the whole prefix, not just transcript.txt.
+    cache_key = posixpath.join(
+        posixpath.dirname(object_name), f"translation.{lang}.{PROMPT_VERSION}.txt"
+    )
+    cached_text = _read_cached_translation(storage, bucket_name, cache_key)
+    if cached_text is not None:
+        return CallTranslateResponse(translated_text=cached_text, target_lang=target_lang)
+
+    # One in-flight translation per (org, call, language): concurrent identical
+    # requests used to each pay for a completion. A loser gets 423 at once —
+    # no quota spent, no LLM call — and the frontend retries into the cache.
+    lock = _acquire_translate_lock(org_id, call_id, lang)
+    stop_renewal = threading.Event()
+    keeper = threading.Thread(target=_keep_lock_alive, args=(lock, stop_renewal), daemon=True)
+    keeper.start()
+    try:
+        # The previous holder may have finished between our miss and our lock.
+        cached_text = _read_cached_translation(storage, bucket_name, cache_key)
+        if cached_text is not None:
+            return CallTranslateResponse(translated_text=cached_text, target_lang=target_lang)
+
+        _enforce_translate_rate_limit(org_id)
+
+        # The semaphore wraps the MinIO fetch too, not just the LLM call: the
+        # limit exists to stop a burst of requests from starving unrelated sync
+        # endpoints on FastAPI's shared threadpool (see comment above
+        # _TRANSLATE_CONCURRENCY_LIMIT), and that starvation risk starts at the
+        # first blocking I/O call, not just the LLM one.
+        if not _translate_semaphore.acquire(timeout=_TRANSLATE_ACQUIRE_TIMEOUT_SECONDS):
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Too many translations in progress. Please try again shortly.",
+            )
+        try:
+            response = _get_object_or_404(storage, bucket_name, object_name)
+            try:
+                # Reject on the object's declared byte size before reading it into
+                # worker memory — translate_transcript's MAX_TRANSCRIPT_CHARS check
+                # only runs after a full read, so without this an oversized (or
+                # malicious) object would still be read whole first. UTF-8
+                # bytes-per-char is 1-4 depending on script, so this is a generous
+                # over-estimate (assume worst case); translate_transcript's own
+                # char-count check remains the precise limit. Reading content-length
+                # off the GET response (rather than a separate stat_object call)
+                # avoids a second MinIO round trip for the common case.
+                content_length = response.headers.get("Content-Length")
+                if content_length is not None and int(content_length) > MAX_TRANSCRIPT_CHARS * 4:
+                    raise HTTPException(
+                        status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                        detail=f"Transcript is too long to translate in one request ({content_length} bytes).",
+                    )
+                try:
+                    raw_text = response.read().decode("utf-8")
+                except UnicodeDecodeError as exc:
+                    # Corrupt stored data, not a transient dependency failure —
+                    # retrying never fixes this. 500 error
+                    raise HTTPException(
+                        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                        detail="Stored transcript is not valid UTF-8 text.",
+                    ) from exc
+            finally:
+                response.close()
+                response.release_conn()
+
+            try:
+                translated_text = translate_transcript(raw_text, lang, org_id)
+            except TranslationError as exc:
+                _raise_translation_error(exc)
+        finally:
+            _translate_semaphore.release()
+
+        _write_cached_translation(storage, bucket_name, cache_key, translated_text)
+    finally:
+        stop_renewal.set()
+        keeper.join(timeout=5)  # never touch the lock from two threads at once
+        _release_translate_lock(lock)
+    return CallTranslateResponse(translated_text=translated_text, target_lang=target_lang)
 
 
 @router.get("/{call_id}/metrics", response_model=CallMetricsResponse)

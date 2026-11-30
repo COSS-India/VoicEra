@@ -18,13 +18,55 @@ several subsystems are new.
 
 ### Added
 
+- **Access audit log** (`apps/api/app/services/eventlog`, `GET /api/v1/events`) —
+  records each view and download of call recordings and transcripts, including
+  those bundled in the OBD report ZIP. Admins can filter and export events from
+  the Audit log page and a per-call Activity tab. Events name the call's agent
+  and campaign, and can be filtered by any related resource
+  (`?resource=agent:<id>`). Artifact routes accept
+  `?mode=view|download`. Events are retained for at least 365 days
+  (`EVENTLOG_RETENTION_DAYS`).
+- **PII redaction for transcripts, logs and the test panel**
+  (`apps/runtime/services/privacy`) — opt-in with `PII_REDACTION_ENABLED`.
+  Replaces phone, Aadhaar, PAN, card, email, date of birth, OTP and long
+  account numbers with one generic placeholder, `[REDACTED_TEXT]` (so redacted
+  text does not reveal what kind of detail was removed), before a transcript is
+  stored, in every runtime log line, and in the live transcript the browser
+  test panel receives. Numbers spoken as words are read as digits (English,
+  Hindi and Kannada in full, digits 0–9 in eight more Indian languages), and the
+  stored transcript is redacted with the whole call as context, so a number
+  split over two turns or repeated in part is caught (VE-122, VE-221).
+- **Call recording switch and PII muting in recordings** (#243) —
+  `CALL_RECORDING_ENABLED=false` turns call recording off: no system recording
+  and no carrier recording. With `PII_REDACTION_ENABLED=true`, every caller
+  utterance and agent sentence that had something redacted in the transcript
+  is replaced with a quiet tone in the stored recording before it is uploaded,
+  and carrier recordings are not started or stored.
+- **Recording muting with word-timestamp TTS** (PR #271 review) — with
+  Cartesia and ElevenLabs, which send one text frame per word as the word
+  starts, each word is now muted from its own start to the next word's start.
+  Before, each word's mute covered the previous word, leaving the end of a
+  number audible. Every call-end step now runs even if an earlier one fails,
+  and failures are logged; the recording is not stored if the transcript could
+  not be redacted.
+- **PII redaction follow-ups** (PR #270 review) — phone numbers typed with
+  commas or in 3-3-4, 4-3-3 and pair groupings are redacted, and any other
+  grouping when a phone or number is mentioned, including a number split over
+  two turns. Prices and quantities (`two thousand four hundred rupees`,
+  `दो हज़ार चार सौ रुपये`, `पांच छह सात आठ नौ दस किलो`) and years
+  (`twenty twenty five`) are no longer partly redacted. Exception tracebacks in
+  the runtime logs are redacted too.
+- **Encryption at rest for call recordings and transcripts** — opt-in with
+  `MINIO_ENCRYPTION=sse-s3` and `MINIO_KMS_SECRET_KEY`. The runtime verifies
+  encryption at startup.
 - **Maya 2 Native in the TTS slot** (`model-server/tts/maya2-native`, provider
   `maya2_native`) — Maya Research's 12-language, 20-voice streaming TTS on
   OpenAI's `/v1/audio/speech`. Wraps upstream's own OpenAI-compatible server and
   continuous-batching engine (pinned commit) and adds only the slot contract:
-  `X-Audio-Format`, `pcm` by default, `od` for Odia, OpenAI voice names mapped to
-  a fixed default voice. The provider sends `language` on every request, since
-  the script cannot tell Marathi from Hindi. Not yet run on hardware.
+  `X-Audio-Format`, `pcm` by default, `or` for Odia (legacy `od` still aliased),
+  OpenAI voice names mapped to a fixed default voice. The provider sends
+  `language` on every request, since the script cannot tell Marathi from Hindi.
+  Not yet run on hardware.
 - **Provider registry** (`apps/providers`) — a self-describing catalogue of STT,
   TTS, and LLM vendors. Providers register themselves with decorators; a
   discriminated union in `factory.py` and a readable schema dump in `schema.py`
