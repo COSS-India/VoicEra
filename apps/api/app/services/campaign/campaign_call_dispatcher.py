@@ -508,29 +508,33 @@ class CampaignCallDispatcher:
         queued_run_id = str(queued_run["queued_run_id"])
         context = dict(queued_run.get("context_variables") or {})
         phone_number = str(context.get("phone_number") or "").strip()
-        if not phone_number:
-            raise ValueError(f"No phone number in queued run {queued_run_id}")
-
-        from_number, pool_managed = await self.acquire_from_number(
-            org_id, agent_id, campaign
-        )
-        if from_number is None:
-            raise PhoneNumberPoolExhaustedError(organization_id=org_id)
-
-        variables = {k: v for k, v in context.items() if k != "phone_number"}
-        variables.update(
-            {
-                "campaign_id": campaign_id,
-                "source_uuid": queued_run.get("source_uuid"),
-                "caller_number": from_number,
-                "called_number": phone_number,
-                "direction": "outbound",
-            }
-        )
         pool_scope = self._pool_scope(agent_id)
+        from_number: str | None = None
+        pool_managed = False
         slot_bound = False
         call_id: str | None = None
+        # The caller already holds concurrency_slot, so every failure from here on
+        # has to release it, including the ones before the provider is dialled.
         try:
+            if not phone_number:
+                raise ValueError(f"No phone number in queued run {queued_run_id}")
+
+            from_number, pool_managed = await self.acquire_from_number(
+                org_id, agent_id, campaign
+            )
+            if from_number is None:
+                raise PhoneNumberPoolExhaustedError(organization_id=org_id)
+
+            variables = {k: v for k, v in context.items() if k != "phone_number"}
+            variables.update(
+                {
+                    "campaign_id": campaign_id,
+                    "source_uuid": queued_run.get("source_uuid"),
+                    "caller_number": from_number,
+                    "called_number": phone_number,
+                    "direction": "outbound",
+                }
+            )
             result = await initiate_outbound_call(
                 org_id,
                 agent_id,
