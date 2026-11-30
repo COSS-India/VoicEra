@@ -87,7 +87,7 @@ A phone hint (`number`, `mobile`, `नंबर`, `ಮೊಬೈಲ್`, ...) in 
 
 ## Call end
 
-The order matters: the recording is muted from what the transcript redaction found, so the transcript goes first. From `run_with_lifecycle` in `services/pipecat/lifecycle.py`:
+The order matters: the recording is muted from what the transcript redaction found, so the transcript goes first. From `_call_end_steps` in `services/pipecat/lifecycle.py`, run when the pipeline ends:
 
 ```mermaid
 sequenceDiagram
@@ -113,20 +113,29 @@ sequenceDiagram
 
 Failure handling:
 
+- **Every step runs.** `_call_end_steps` runs the transcript, metrics, `finalize_call` and recording steps in order, logs any that fail, and raises the first failure only after all have run. A failed transcript upload no longer skips the recording.
 - **Transcript redaction fails.** Each line falls back to the stricter `live` redaction, and every turn is marked for muting, so the recording is muted throughout.
+- **The transcript was never redacted** (its step failed before redaction ran). `turn_timings` stays `None`, and the recording is not stored, with an error in the log.
 - **Muting fails.** The recording is not stored at all.
 - **A log line fails to redact.** It is written as `[REDACTION_FAILED]`, without its traceback.
 
 ## Muting the recording
 
-`TimedAudioBufferProcessor` (`services/storage/recording.py`) records the caller and agent on separate tracks, on one clock that starts with the first audio frame. For each `TTSTextFrame` it notes when that agent sentence was spoken.
+`TimedAudioBufferProcessor` (`services/storage/recording.py`) records the caller and agent on separate tracks, on one clock that starts with the first audio frame. For each `TTSTextFrame` it notes when that text was spoken. TTS services send text in one of two ways, and the output transport releases it differently:
+
+| TTS text | Services | Released by the output transport | Segment |
+| --- | --- | --- | --- |
+| One frame per sentence, no `pts` | Bhashini, the model-server TTS services | Queued behind the sentence's audio, so just after it played | Previous text (or bot started speaking) to this frame |
+| One frame per word, `pts` set | Cartesia, ElevenLabs (word timestamps) | On the clock queue, as the word starts playing | This frame to the next word (or bot stopped speaking) |
+
+Each segment is matched to the assistant turn's text in order. A segment only moves on to a later turn if it falls in that turn's time, so a short word cannot jump ahead.
 
 ```mermaid
 flowchart LR
   timings["Turn timings<br/>from the transcript"] --> plan["plan_mutes<br/>services/privacy/audio.py"]
-  segments["Agent sentence times<br/>from TTSTextFrame"] --> plan
+  segments["Agent sentence or word times<br/>from TTSTextFrame"] --> plan
   plan --> uw["Caller windows<br/>whole utterance with anything redacted,<br/>0.5 s before, 0.3 s after"]
-  plan --> aw["Agent windows<br/>sentence matched to the turn text,<br/>0.2 s either side"]
+  plan --> aw["Agent windows<br/>sentence or word matched to the turn text,<br/>0.2 s either side"]
   uw --> mute["mute: 1 kHz tone<br/>on that track only"]
   aw --> mute
   mute --> mix["mix_audio to mono"] --> upload[("MinIO")]
@@ -146,6 +155,7 @@ The recording keeps its full length, so transcript timestamps still line up with
 
 - What is not detected (names, postal addresses, Hindi numbers typed in English letters) is not redacted or muted.
 - If the speech recognition mishears a number, the transcript holds the wrong words, and neither redaction nor muting can catch it.
+- Caller speech that never becomes a transcript turn is not muted. Caller audio while the caller is muted is dropped by the user aggregator before the recorder, so it is not recorded at all.
 - The STT, LLM and TTS providers receive the real text and audio. Their own logging and retention are governed by each provider.
 
 ## Code map
@@ -158,5 +168,5 @@ The recording keeps its full length, so transcript timestamps still line up with
 | `apps/runtime/services/privacy/audio.py` | Recording switches, turn timings, mute planning, tone |
 | `apps/runtime/services/storage/transcript.py` | Transcript buffering, redaction at call end, turn timings |
 | `apps/runtime/services/storage/recording.py` | Timed recorder, muted upload |
-| `apps/runtime/services/pipecat/lifecycle.py` | Call-end order |
+| `apps/runtime/services/pipecat/lifecycle.py` | Call-end order (`_call_end_steps`) |
 | `apps/runtime/tests/test_pii_redaction.py`, `test_recording_redaction.py` | Tests |

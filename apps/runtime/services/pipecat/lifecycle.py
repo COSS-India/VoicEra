@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
@@ -49,6 +50,45 @@ async def finalize_call(org_id: str, call_id: str) -> None:
         )
 
 
+async def _call_end_steps(ctx: SessionContext) -> None:
+    """Run every call-end step even if one fails, then raise the first failure.
+
+    Each step is logged when it fails, so a failed transcript upload can never
+    silently take the recording (or the call's status) down with it.
+    """
+    steps: list[tuple[str, Callable[[], Awaitable[None]]]] = []
+    if ctx.transcript_writer:
+        steps.append(("transcript", ctx.transcript_writer.flush))
+    if ctx.metrics_writer:
+        steps.append(("metrics", ctx.metrics_writer.flush))
+    if ctx.finalize_call and ctx.call_id:
+        call_id = ctx.call_id
+
+        async def finalize() -> None:
+            await finalize_call(ctx.org_id, call_id)
+
+        steps.append(("finalize_call", finalize))
+    # Last, so waiting for the audio never delays the call's status. After the
+    # transcript, because muting uses what its redaction found.
+    if ctx.call_recording:
+        recording, writer = ctx.call_recording, ctx.transcript_writer
+
+        async def flush_recording() -> None:
+            await recording.flush(writer.turn_timings if writer else None)
+
+        steps.append(("recording", flush_recording))
+
+    first_error: BaseException | None = None
+    for name, step in steps:
+        try:
+            await step()
+        except Exception as exc:  # noqa: BLE001
+            logger.exception("Call end step failed step={} call_id={}", name, ctx.call_id)
+            first_error = first_error or exc
+    if first_error is not None:
+        raise first_error
+
+
 async def run_with_lifecycle(worker: PipelineWorker, ctx: SessionContext) -> None:
     runner = WorkerRunner(handle_sigint=False)
     logger.info(
@@ -61,14 +101,4 @@ async def run_with_lifecycle(worker: PipelineWorker, ctx: SessionContext) -> Non
     try:
         await runner.run()
     finally:
-        if ctx.transcript_writer:
-            await ctx.transcript_writer.flush()
-        if ctx.metrics_writer:
-            await ctx.metrics_writer.flush()
-        if ctx.finalize_call and ctx.call_id:
-            await finalize_call(ctx.org_id, ctx.call_id)
-        # Last, so waiting for the audio never delays the call's status. After
-        # the transcript, because muting uses what its redaction found.
-        if ctx.call_recording:
-            turns = ctx.transcript_writer.turn_timings if ctx.transcript_writer else []
-            await ctx.call_recording.flush(turns)
+        await _call_end_steps(ctx)

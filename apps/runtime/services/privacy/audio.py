@@ -137,13 +137,16 @@ def _user_windows(turns: Sequence[TurnTiming], started_at: float) -> list[tuple[
     return windows
 
 
+def _within(turn: TurnTiming, moment: float) -> bool:
+    """Whether ``moment`` falls in the turn's time range, with some slack."""
+    start = (turn.start if turn.start is not None else turn.end) - 2.0
+    return start <= moment <= turn.end + 2.0
+
+
 def _agent_turn_at(turns: Sequence[TurnTiming], moment: float) -> TurnTiming | None:
     """The assistant turn whose time range (with some slack) contains ``moment``."""
     for turn in turns:
-        if turn.role != "assistant":
-            continue
-        start = (turn.start if turn.start is not None else turn.end) - 2.0
-        if start <= moment <= turn.end + 2.0:
+        if turn.role == "assistant" and _within(turn, moment):
             return turn
     return None
 
@@ -151,12 +154,14 @@ def _agent_turn_at(turns: Sequence[TurnTiming], moment: float) -> TurnTiming | N
 def _agent_windows(
     turns: Sequence[TurnTiming], segments: Sequence[AgentSegment], started_at: float
 ) -> list[tuple[float, float]]:
-    """Mute each agent sentence that overlaps something redacted in its turn.
+    """Mute each agent sentence or word that overlaps something redacted in its turn.
 
-    Sentences are matched to the assistant turns' text in order (an assistant
-    turn's text is the sentences it spoke). A sentence that cannot be matched,
-    or a cut-off stretch with no text, is muted if its turn had anything
-    redacted, or if the sentence on its own contains PII.
+    Segments are matched to the assistant turns' text in order (an assistant
+    turn's text is what it spoke). A segment is looked for in the current turn
+    after the last match, then in a later turn whose time it falls in, so a short
+    word cannot jump ahead to an unrelated turn. A segment that cannot be
+    matched, or a cut-off stretch with no text, is muted if its turn had anything
+    redacted, or if the segment on its own contains PII.
     """
     assistant = [turn for turn in turns if turn.role == "assistant"]
     windows = []
@@ -165,8 +170,11 @@ def _agent_windows(
         mute = False
         located = False
         text = (segment.text or "").strip()
+        moment = started_at + (segment.start + segment.end) / 2
         if text:
             for index in range(turn_index, len(assistant)):
+                if index != turn_index and not _within(assistant[index], moment):
+                    continue
                 position = assistant[index].content.find(text, cursor if index == turn_index else 0)
                 if position >= 0:
                     turn_index, cursor = index, position + len(text)
@@ -174,7 +182,7 @@ def _agent_windows(
                     located = True
                     break
         if not located:
-            turn = _agent_turn_at(turns, started_at + (segment.start + segment.end) / 2)
+            turn = _agent_turn_at(turns, moment)
             mute = bool(turn and turn.has_pii) or bool(
                 text and redaction.find_spans(text, redaction.enabled_entities())
             )

@@ -35,7 +35,9 @@ class TranscriptWriter:
     as soon as the transcript is rendered.
 
     After ``flush``, ``turn_timings`` says when each turn happened and what was
-    redacted in it, so the call recording can mute the same parts.
+    redacted in it, so the call recording can mute the same parts. It stays
+    ``None`` if the transcript was never redacted, so the recording is not
+    stored on a guess.
     """
 
     def __init__(self, *, org_id: str, call_id: str) -> None:
@@ -44,7 +46,7 @@ class TranscriptWriter:
         # (role, turn start timestamp, content, turn end in epoch seconds)
         self._lines: list[tuple[str, str, str, float]] = []
         self._flushed = False
-        self.turn_timings: list[TurnTiming] = []
+        self.turn_timings: list[TurnTiming] | None = None
 
     @property
     def object_uri(self) -> str:
@@ -56,14 +58,14 @@ class TranscriptWriter:
     def render(self) -> str:
         """The transcript as it is stored, redacted when PII redaction is enabled."""
         contents = [content for _, _, content, _ in self._lines]
-        self.turn_timings = []
+        timings: list[TurnTiming] = []
         if is_enabled():
             try:
                 redacted = redact_turns_with_spans(
                     [(role, content) for role, _, content, _ in self._lines], enabled_entities()
                 )
                 contents = [text for text, _ in redacted]
-                self.turn_timings = timings_for_turns(
+                timings = timings_for_turns(
                     [(role, ts, end, content) for role, ts, content, end in self._lines], redacted
                 )
             except Exception:  # noqa: BLE001
@@ -71,7 +73,7 @@ class TranscriptWriter:
                 # to the stricter per-line redaction, and mute every turn.
                 logger.exception("Call-level PII redaction failed call_id={}", self._call_id)
                 contents = [redact_live_if_enabled(content) for content in contents]
-                self.turn_timings = [
+                timings = [
                     TurnTiming(role, None, end, content, ((0, len(content)),))
                     for role, _, content, end in self._lines
                 ]
@@ -79,11 +81,15 @@ class TranscriptWriter:
             f"[{timestamp}] {role}: {content}\n"
             for (role, timestamp, _, _), content in zip(self._lines, contents)
         )
+        self.turn_timings = timings
         return f"call_id={self._call_id}\n---\n{body}"
 
     async def flush(self) -> None:
         """Upload the transcript and link it on the CallLog (once per call)."""
-        if self._flushed or not self._lines:
+        if self._flushed:
+            return
+        if not self._lines:
+            self.turn_timings = []  # nothing reached the transcript
             return
 
         self._flushed = True

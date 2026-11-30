@@ -42,6 +42,13 @@ several subsystems are new.
   utterance and agent sentence that had something redacted in the transcript
   is replaced with a quiet tone in the stored recording before it is uploaded,
   and carrier recordings are not started or stored.
+- **Recording muting with word-timestamp TTS** (PR #271 review) — with
+  Cartesia and ElevenLabs, which send one text frame per word as the word
+  starts, each word is now muted from its own start to the next word's start.
+  Before, each word's mute covered the previous word, leaving the end of a
+  number audible. Every call-end step now runs even if an earlier one fails,
+  and failures are logged; the recording is not stored if the transcript could
+  not be redacted.
 - **PII redaction follow-ups** (PR #270 review) — phone numbers typed with
   commas or in 3-3-4, 4-3-3 and pair groupings are redacted, and any other
   grouping when a phone or number is mentioned, including a number split over

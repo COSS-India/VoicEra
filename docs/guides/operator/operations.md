@@ -260,14 +260,16 @@ Two settings in `.env` decide what is recorded. As with PII redaction, recreate 
 | `true` | `true` | Stored with PII muted | Not started, not stored |
 | `false` | either | Not made | Not started, not stored |
 
-**How muting works.** When the call ends, the transcript is redacted first. Every caller utterance and every agent sentence that had something redacted is then replaced with a quiet 1 kHz tone in the recording, on that speaker's side only, with a short margin either side. The tone is the same whatever was removed, like `[REDACTED_TEXT]` in the transcript. Caller utterances with four or more digits read out are muted too, even where the transcript keeps them. Only the muted recording is uploaded: the unmuted audio stays in the runtime's memory and is dropped. If muting fails for any reason, the recording is not stored at all rather than stored unmuted. The recording keeps its full length, so the transcript's timestamps still line up with it.
+**How muting works.** When the call ends, the transcript is redacted first. Every caller utterance, and every agent sentence (or word, see below) that had something redacted, is then replaced with a quiet 1 kHz tone in the recording, on that speaker's side only, with a short margin either side. The tone is the same whatever was removed, like `[REDACTED_TEXT]` in the transcript. Caller utterances with four or more digits read out are muted too, even where the transcript keeps them. Only the muted recording is uploaded: the unmuted audio stays in the runtime's memory and is dropped. If muting fails for any reason, or the transcript could not be redacted, the recording is not stored at all rather than stored unmuted, and the runtime logs an error saying so. A failure in an earlier call-end step, such as the transcript upload, does not stop the recording from being muted and stored. The recording keeps its full length, so the transcript's timestamps still line up with it.
 
 **Why carrier recordings are not stored with redaction on.** A carrier recording starts on the carrier's clock and uses its own audio processing, so the muting cannot be lined up with it reliably, and the carrier keeps its own copy anyway. Carrier recording webhooks are acknowledged with `200` and not downloaded.
 
 Limits to know about:
 
 - Muting follows the text redaction. Whatever it does not detect (names, postal addresses), or what the speech recognition misheard, is not muted either.
-- The unit is a whole caller utterance or a whole agent sentence. The speech engines give no word timings, so single words cannot be muted.
+- On the caller's side, the unit is a whole utterance: speech recognition gives no word timings.
+- On the agent's side, the unit depends on the TTS. Services that send word timings (Cartesia, ElevenLabs) are muted word by word, from each word's start to the next word's start. The others (Bhashini and the model-server TTS services) are muted a sentence at a time.
+- Caller speech that never becomes a transcript turn is not muted, because there is no text to redact: for example, speech the speech recognition returned nothing for. Caller audio while the caller is muted (`ignore_user_speech_before_greeting`) is not recorded at all, because the pipeline drops it before the recorder.
 - An agent sentence that was cut off by an interruption is muted if anything in that agent turn was redacted.
 - Recordings stored before the setting was turned on are not changed.
 - A carrier can still record a call if recording is configured in your own carrier account or dashboard. Turn it off there too, and delete copies the carrier already holds. That is outside VoicEra.

@@ -261,6 +261,101 @@ async def test_recorder_notes_agent_sentence_timings(monkeypatch: pytest.MonkeyP
     ]
 
 
+def _word(text: str, at: float) -> TTSTextFrame:
+    """A word-timestamp TTSTextFrame (Cartesia, ElevenLabs): stamped with the word's start."""
+    frame = TTSTextFrame(text, aggregated_by="word")
+    frame.pts = int(at * 1_000_000_000)
+    return frame
+
+
+async def _play(
+    monkeypatch: pytest.MonkeyPatch, events: list[tuple[float, object]]
+) -> TimedAudioBufferProcessor:
+    """Feed frames to a recorder, each arriving at its time (seconds from recording start)."""
+    monkeypatch.setattr(AudioBufferProcessor, "process_frame", AsyncMock())
+    clock = iter([T0 + at for at, _ in events])
+    monkeypatch.setattr(recording_module.time, "time", lambda: next(clock))
+    recorder = TimedAudioBufferProcessor(sample_rate=RATE)
+    recorder.recording_started_at = T0
+    for _, frame in events:
+        await recorder.process_frame(frame, FrameDirection.DOWNSTREAM)
+    return recorder
+
+
+# "Your number is 98765 43210. Thanks.", one frame per word, released at word start.
+_WORD_TIMES = [(0.5, "Your"), (0.7, "number"), (0.9, "is"), (1.1, "98765"), (2.3, "43210."), (3.5, "Thanks.")]
+
+
+@pytest.mark.asyncio
+async def test_recorder_word_runs_from_its_own_frame_to_the_next(monkeypatch: pytest.MonkeyPatch) -> None:
+    events = [(0.4, BotStartedSpeakingFrame())]
+    events += [(at, _word(text, at)) for at, text in _WORD_TIMES]
+    events.append((4.2, BotStoppedSpeakingFrame()))
+    recorder = await _play(monkeypatch, events)
+    got = [(round(s.start, 3), round(s.end, 3), s.text) for s in recorder.agent_segments]
+    assert got == [
+        (0.5, 0.7, "Your"),
+        (0.7, 0.9, "number"),
+        (0.9, 1.1, "is"),
+        (1.1, 2.3, "98765"),
+        (2.3, 3.5, "43210."),
+        (3.5, 4.2, "Thanks."),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_word_timestamp_tts_mutes_the_number_not_the_next_word(
+    monkeypatch: pytest.MonkeyPatch, redaction_on: None
+) -> None:
+    # PR #271 review: the number's audio is 1.1-3.5 s; "Thanks." must stay audible.
+    events = [(0.4, BotStartedSpeakingFrame())]
+    events += [(at, _word(text, at)) for at, text in _WORD_TIMES]
+    events.append((4.2, BotStoppedSpeakingFrame()))
+    recorder = await _play(monkeypatch, events)
+    turns = _turns([("assistant", T0 + 0.4, T0 + 4.2, "Your number is 98765 43210. Thanks.")])
+    _, agent_windows = plan_mutes(turns, recorder.agent_segments, T0)
+
+    track = _samples(mute(_constant_track(5.0, 1000), RATE, agent_windows))
+    number = track[int(1.1 * RATE) : int(3.5 * RATE)]
+    assert (number != 1000).mean() > 0.99  # all of "98765 43210" is muted
+    thanks = track[int((3.5 + audio.AGENT_PAD) * RATE) + 1 : int(4.2 * RATE)]
+    assert (thanks == 1000).all()  # "Thanks." is kept
+    assert (track[: int((0.9 - audio.AGENT_PAD) * RATE) - 1] == 1000).all()  # "Your number" is kept
+
+
+@pytest.mark.asyncio
+async def test_interrupted_word_ends_when_the_agent_stops(monkeypatch: pytest.MonkeyPatch) -> None:
+    events = [(0.0, BotStartedSpeakingFrame()), (0.2, _word("Your", 0.2)), (0.5, _word("number", 0.5))]
+    events.append((0.9, BotStoppedSpeakingFrame()))
+    recorder = await _play(monkeypatch, events)
+    assert [(round(s.start, 3), round(s.end, 3), s.text) for s in recorder.agent_segments] == [
+        (0.2, 0.5, "Your"),
+        (0.5, 0.9, "number"),
+    ]
+
+
+def test_a_word_is_not_matched_to_a_turn_at_another_time(redaction_on: None) -> None:
+    # The TTS said "is", which the first turn's text does not have. It must not
+    # match the "is" in a turn half a minute later: that would push the rest of
+    # this turn's words out of place, and "noted." would be muted needlessly.
+    turns = _turns(
+        [
+            ("assistant", T0 + 1.0, T0 + 4.0, "Your number 9876543210, noted."),
+            ("assistant", T0 + 30.0, T0 + 33.0, "Goodbye, it is done."),
+        ]
+    )
+    segments = [
+        AgentSegment(1.0, 1.3, "Your"),
+        AgentSegment(1.3, 1.6, "number"),
+        AgentSegment(1.6, 1.8, "is"),
+        AgentSegment(1.8, 3.0, "9876543210,"),
+        AgentSegment(3.0, 3.6, "noted."),
+    ]
+    _, agent_windows = plan_mutes(turns, segments, T0)
+    assert any(start <= 1.8 and end >= 3.0 for start, end in agent_windows)
+    assert not any(start < 3.5 and end > 3.3 for start, end in agent_windows)
+
+
 @pytest.mark.asyncio
 async def test_recorder_clock_starts_at_the_first_audio(monkeypatch: pytest.MonkeyPatch) -> None:
     from pipecat.frames.frames import InputAudioRawFrame
@@ -381,6 +476,112 @@ async def test_transcript_has_no_turn_timings_when_redaction_is_off(
     writer.append("user", _iso(T0), "my number is 9876543210")
     await writer.flush()
     assert writer.turn_timings == []
+
+
+@pytest.mark.asyncio
+async def test_transcript_with_no_turns_still_lets_the_recording_through(
+    redaction_on: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    writer = TranscriptWriter(org_id="org-1", call_id="call-1")
+    assert writer.turn_timings is None
+    await writer.flush()
+    assert writer.turn_timings == []
+
+
+@pytest.mark.asyncio
+async def test_recording_is_not_stored_when_the_transcript_was_never_redacted(
+    redaction_on: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    upload = AsyncMock(return_value=True)
+    monkeypatch.setattr(recording_module, "save_and_link", upload)
+    recording = CallRecording(org_id="org-1", call_id="call-1", recorder=TimedAudioBufferProcessor(sample_rate=RATE))
+    recording.hold(_constant_track(1.0, 1), _constant_track(1.0, 1), RATE)
+    errors: list[str] = []
+    sink = recording_module.logger.add(lambda m: errors.append(str(m)), level="ERROR")
+    try:
+        await recording.flush(None)
+    finally:
+        recording_module.logger.remove(sink)
+    upload.assert_not_awaited()
+    assert any("not storing the recording" in line for line in errors)
+
+
+# --------------------------------------------------------------------------- #
+# Call end order
+# --------------------------------------------------------------------------- #
+
+
+def _session(writer: TranscriptWriter | None, recording: object) -> object:
+    from apps.runtime.services.pipecat.lifecycle import SessionContext
+
+    return SessionContext(
+        org_id="org-1",
+        call_id="call-1",
+        session_label="test",
+        finalize_call=True,
+        agent_id=None,
+        sample_rate=RATE,
+        transcript_writer=writer,
+        call_recording=recording,  # type: ignore[arg-type]
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_failed_transcript_upload_does_not_drop_the_recording(
+    redaction_on: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # PR #271 review: the recording used to be skipped, unlogged, if an earlier step raised.
+    from apps.runtime.services.pipecat import lifecycle
+
+    finalize = AsyncMock()
+    monkeypatch.setattr(lifecycle, "finalize_call", finalize)
+    monkeypatch.setattr(transcript_module, "save_and_link", AsyncMock(side_effect=OSError("MinIO down")))
+    writer = TranscriptWriter(org_id="org-1", call_id="call-1")
+    writer.append("user", _iso(T0 + 1.0), "my number is nine eight seven six five four three two one zero")
+    recording = MagicMock()
+    recording.flush = AsyncMock()
+
+    with pytest.raises(OSError, match="MinIO down"):
+        await lifecycle._call_end_steps(_session(writer, recording))
+    finalize.assert_awaited_once()
+    recording.flush.assert_awaited_once()
+    (turns,), _ = recording.flush.call_args
+    assert [t.has_pii for t in turns] == [True]  # still muted from the redacted transcript
+
+
+@pytest.mark.asyncio
+async def test_a_transcript_that_was_never_redacted_keeps_the_recording_out(
+    redaction_on: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from apps.runtime.services.pipecat import lifecycle
+
+    monkeypatch.setattr(lifecycle, "finalize_call", AsyncMock())
+    writer = TranscriptWriter(org_id="org-1", call_id="call-1")
+    writer.append("user", _iso(T0 + 1.0), "hello")
+    monkeypatch.setattr(writer, "render", MagicMock(side_effect=RuntimeError("render failed")))
+    recording = MagicMock()
+    recording.flush = AsyncMock()
+
+    with pytest.raises(RuntimeError, match="render failed"):
+        await lifecycle._call_end_steps(_session(writer, recording))
+    recording.flush.assert_awaited_once_with(None)
+
+
+def test_recording_module_imports_on_its_own() -> None:
+    # PR #271 review: importing it first used to fail with a circular import.
+    import subprocess
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[3]
+    result = subprocess.run(
+        [sys.executable, "-c", "import apps.runtime.services.storage.recording"],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr[-2000:]
 
 
 # --------------------------------------------------------------------------- #
