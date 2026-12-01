@@ -1,1 +1,1 @@
-"""Amul provider — dev voice LLM (English / Gujarati)."""
+"""Amul provider — dev voice LLM. Replies start with a ``<lang:…>`` marker."""

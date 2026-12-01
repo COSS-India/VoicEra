@@ -20,7 +20,17 @@ from pipecat.processors.frame_processor import FrameDirection
 from pipecat.services.llm_service import LLMService
 from pipecat.utils.tracing.service_decorators import traced_llm
 
-from .catalog import VOICE_PATH
+from apps.providers.adapters.kenpath_dls.language_markers import (
+    extract_lang_marker,
+    flush_speakable,
+    strip_lang_marker_for_tts,
+    wire_to_canonical,
+)
+from apps.runtime.services.language_switch.frames import LanguageSwitchFrame
+
+from .catalog import VOICE_LANG_CODES, VOICE_PATH
+
+_VOICE_LANG_CODES = frozenset(VOICE_LANG_CODES)
 
 
 def extract_last_user_message(context: LLMContext) -> str:
@@ -39,7 +49,14 @@ def extract_last_user_message(context: LLMContext) -> str:
 
 
 class AmulLLMService(LLMService):
-    """Amul farmer voice LLM. ``target_lang`` is always the same as ``source_lang``."""
+    """Amul farmer voice LLM.
+
+    The call starts on the agent's primary language. A reply's language
+    comes only from Amul's ``<lang:CODE>`` tag. When that code is one of the
+    languages configured on the agent, STT and TTS settings switch to it and
+    the tag is not spoken. Any other code drops the reply. Text with no tag
+    is spoken in the current language.
+    """
 
     def __init__(
         self,
@@ -47,7 +64,6 @@ class AmulLLMService(LLMService):
         bearer_token: str,
         base_url: str,
         model: str,
-        source_lang: str = "gu",
         user_id: str = "5550000001",
         **kwargs: Any,
     ) -> None:
@@ -59,17 +75,30 @@ class AmulLLMService(LLMService):
         self._bearer_token = token
         self._base_url = base_url.rstrip("/")
         self._model = model
-        self._source_lang = source_lang
         self._user_id = user_id.strip()
         self._call_id: str | None = None
         self._client: httpx.AsyncClient | None = None
+        self._active_lang: str | None = None
+        self._allowed_langs = frozenset(_VOICE_LANG_CODES)
+        self._stream_hold = ""
         logger.info(
-            "AmulLLMService initialized | model={} | url={} | lang={} | user_id={}",
+            "AmulLLMService initialized | model={} | url={} | user_id={}",
             self._model,
             self._base_url,
-            self._source_lang,
             self._user_id,
         )
+
+    def set_allowed_languages(self, languages: list[str] | None) -> None:
+        """Languages configured on the agent. A tag outside this list is dropped."""
+        allowed: list[str] = []
+        for language in languages or []:
+            lang = (language or "").strip().lower()
+            if lang and lang not in allowed:
+                allowed.append(lang)
+        if not allowed:
+            return
+        self._allowed_langs = frozenset(allowed)
+        logger.info("Amul replies limited to {}", ",".join(allowed))
 
     def set_call_id(self, call_id: str | None) -> None:
         self._call_id = (call_id or "").strip() or None
@@ -86,6 +115,29 @@ class AmulLLMService(LLMService):
 
     def can_generate_metrics(self) -> bool:
         return True
+
+    async def _emit_language_switch_if_needed(self, raw_text: str) -> None:
+        wire = extract_lang_marker(raw_text)
+        if not wire:
+            return
+        canonical = wire_to_canonical(wire)
+        if canonical not in self._allowed_langs:
+            return
+        if self._active_lang == canonical:
+            return
+        self._active_lang = canonical
+        # TTS sits downstream of this service. Push the switch before any
+        # spoken text so this turn uses the new voice. Queue a second frame
+        # from the pipeline head so the upstream STT switcher sees it too.
+        await self.push_frame(
+            LanguageSwitchFrame(language=canonical),
+            FrameDirection.DOWNSTREAM,
+        )
+        await self.pipeline_worker.queue_frame(
+            LanguageSwitchFrame(language=canonical),
+            FrameDirection.DOWNSTREAM,
+        )
+        logger.info("Amul queued LanguageSwitchFrame language={}", canonical)
 
     async def process_frame(self, frame: Frame, direction: FrameDirection) -> None:
         await super().process_frame(frame, direction)
@@ -129,41 +181,87 @@ class AmulLLMService(LLMService):
         first_chunk = True
         chunk_count = 0
         parts: list[str] = []
+        pending = ""
+        drop_reply = False
+        self._stream_hold = ""
         async for chunk in self._stream_voice(user_message):
             if first_chunk:
                 first_chunk = False
                 await self.stop_ttfb_metrics()
             parts.append(chunk)
-            if chunk:
-                await self._push_llm_text(chunk)
             chunk_count += 1
+            if drop_reply:
+                continue
+            pending += chunk
+            raw_text = "".join(parts)
+            rejected = self._rejected_marker(raw_text)
+            if rejected:
+                drop_reply = True
+                pending = ""
+                self._stream_hold = ""
+                logger.warning(
+                    "Amul reply not spoken | language={} | enabled={}",
+                    rejected,
+                    ",".join(sorted(self._allowed_langs)),
+                )
+                continue
+            await self._emit_language_switch_if_needed(raw_text)
+            await self._speak_pending(pending)
+            pending = ""
 
-        logger.info("Amul completed — {} chunks streamed", chunk_count)
+        if not drop_reply and (pending or self._stream_hold):
+            await self._speak_pending(pending)
+            if self._stream_hold:
+                tts_text = strip_lang_marker_for_tts(self._stream_hold)
+                self._stream_hold = ""
+                if tts_text:
+                    await self._push_llm_text(tts_text)
+
+        logger.info(
+            "Amul completed — {} chunks streamed | marker={} | spoken={}",
+            chunk_count,
+            extract_lang_marker("".join(parts)) or "none",
+            "no" if drop_reply else "yes",
+        )
         return "".join(parts)
+
+    def _rejected_marker(self, raw_text: str) -> str | None:
+        """Language code from Amul's tag when it is not configured on the agent."""
+        marker = extract_lang_marker(raw_text)
+        if not marker:
+            return None
+        canonical = wire_to_canonical(marker)
+        if canonical in self._allowed_langs:
+            return None
+        return canonical
+
+    async def _speak_pending(self, pending: str) -> None:
+        if not pending and not self._stream_hold:
+            return
+        self._stream_hold += pending
+        speakable, self._stream_hold = flush_speakable(self._stream_hold)
+        tts_text = strip_lang_marker_for_tts(speakable)
+        if tts_text:
+            await self._push_llm_text(tts_text)
 
     async def _stream_voice(
         self,
         query: str,
         *,
-        source_lang: str | None = None,
         session_id: str | None = None,
     ) -> AsyncIterator[str]:
         url = f"{self._base_url}{VOICE_PATH}"
         session_id = session_id or self._session_id()
-        source_lang = source_lang or self._source_lang
-        params = {
+        params: dict[str, str] = {
             "query": query,
             "session_id": session_id,
-            "source_lang": source_lang,
-            "target_lang": source_lang,
             "user_id": self._user_id,
         }
         headers = {"Authorization": f"Bearer {self._bearer_token}"}
 
         logger.info(
-            "Amul API request | session_id={} | lang={} | user_id={} | query={}...",
+            "Amul API request | session_id={} | user_id={} | query={}...",
             session_id,
-            source_lang,
             self._user_id,
             query[:50],
         )

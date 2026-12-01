@@ -149,6 +149,12 @@ def _build_routes_and_services(
         delta = build_settings_delta(kind, config, service=service)
         routes[lang] = LanguageRoute(service=service, settings_delta=delta)
 
+    if kind == "llm":
+        for service in service_order:
+            set_allowed = getattr(service, "set_allowed_languages", None)
+            if callable(set_allowed):
+                set_allowed(ordered_langs)
+
     return service_order, routes
 
 

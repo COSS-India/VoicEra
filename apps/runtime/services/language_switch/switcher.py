@@ -62,6 +62,13 @@ class _LanguageRoutingMixin:
                 return False
 
         update = self._update_frame(route)
+        if self._kind in ("stt", "tts"):
+            logger.info(
+                "{} language={} service={}",
+                type(update).__name__,
+                lang,
+                getattr(route.service, "name", ""),
+            )
         await route.service.process_frame(update, FrameDirection.DOWNSTREAM)
         self._active_lang = lang
         await self._after_language_applied(lang)

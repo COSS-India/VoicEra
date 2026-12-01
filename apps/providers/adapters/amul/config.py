@@ -21,13 +21,17 @@ class AmulAuth(BaseModel):
 
 
 class AmulLLMConfig(AmulAuth, BaseLLMConfig):
-    """Amul dev voice LLM. Host, farmer id, and Gujarati are fixed in the adapter."""
+    """Amul dev voice LLM. Host and farmer id are fixed in the adapter."""
 
     name: str = "Amul"
 
     provider: Literal["amul"] = "amul"
     model: str = Field(
         default=DEFAULT_LLM_MODEL,
-        description="Amul voice model. Answers stream as plain text from GET /api/voice/.",
+        description=(
+            "Amul voice model for Hindi, Marathi, Gujarati, English, and Kannada. "
+            "Each reply starts with <lang:CODE> (hi, mr, gu, en, kn); "
+            "the pipeline switches STT and TTS from it."
+        ),
         json_schema_extra={"examples": list(LLM_MODELS)},
     )
