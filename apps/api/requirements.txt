@@ -17,15 +17,18 @@ cryptography==50.0.2
 httpx==0.29.0
 minio==7.2.20
 chromadb==1.5.9
-openai==3.60.0
+openai==2.54.0
 pypdf==7.2.0
 numpy==2.4.6
 websockets==17.4
 grpcio==1.85.4
 google-auth[requests]==2.63.1
-protobuf==7.36.2
+protobuf==6.33.6
 arq==0.28.0
 redis[hiredis]==5.3.1
-loguru==0.8.0
+loguru==0.7.3
+# Not used directly: pinned because pipecat-ai (apps/runtime) needs <1.25 and
+# chromadb would otherwise pull the newest release. Shared CI install depends on it.
+onnxruntime==1.24.4
 boto3==1.44.15
 google-genai==3.6.1
