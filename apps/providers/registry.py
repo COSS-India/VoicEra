@@ -24,7 +24,6 @@ from pydantic import BaseModel
 from pydantic_core import PydanticUndefined
 
 from .base import Kind
-from .reasoning_params import apply_reasoning_params
 
 F = TypeVar("F", bound=Callable[..., Any])
 
@@ -200,7 +199,7 @@ def llm_settings(cfg: Any) -> dict[str, Any]:
         settings["temperature"] = cfg.temperature
     if cfg.max_tokens is not None:
         settings["max_tokens"] = cfg.max_tokens
-    return apply_reasoning_params(cfg.model, settings, nest_extra=True)
+    return settings
 
 
 __all__ = [
