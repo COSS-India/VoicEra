@@ -57,7 +57,7 @@ from apps.providers import AgentConfig, create_stt_service
 agent = AgentConfig.model_validate({
     "stt_config": {"provider": "deepgram", "api_key": "...", "model": "nova-3"},
     "tts_config": {"provider": "openai", "api_key": "..."},
-    "llm_config": {"provider": "openai", "api_key": "...", "model": "gpt-5-nano"},
+    "llm_config": {"provider": "openai", "api_key": "...", "model": "gpt-5-mini"},
 })
 
 stt = create_stt_service(agent)

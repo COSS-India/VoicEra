@@ -200,7 +200,7 @@ def llm_settings(cfg: Any) -> dict[str, Any]:
         settings["temperature"] = cfg.temperature
     if cfg.max_tokens is not None:
         settings["max_tokens"] = cfg.max_tokens
-    return apply_reasoning_params(cfg.model, settings)
+    return apply_reasoning_params(cfg.model, settings, nest_extra=True)
 
 
 __all__ = [

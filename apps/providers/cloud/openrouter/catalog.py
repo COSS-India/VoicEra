@@ -14,5 +14,5 @@ LLM_MODELS: tuple[str, ...] = (
     "deepseek/deepseek-chat-v3-0324",
 )
 
-DEFAULT_LLM_MODEL = "openai/gpt-5-nano"
+DEFAULT_LLM_MODEL = "openai/gpt-5-mini"
 BASE_URL = "https://openrouter.ai/api/v1"

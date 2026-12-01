@@ -8,7 +8,7 @@ LLM_MODELS: tuple[str, ...] = (
     "gpt-5-nano",
 )
 
-DEFAULT_LLM_MODEL = "gpt-5-nano"
+DEFAULT_LLM_MODEL = "gpt-5-mini"
 
 TTS_VOICES: tuple[str, ...] = (
     "alloy", "ash", "ballad", "coral", "echo", "sage", "shimmer", "verse",
