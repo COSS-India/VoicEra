@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from ...registry import register_llm
-from .catalog import DEFAULT_SOURCE_LANG, DEFAULT_USER_ID, resolve_base_url
+from .catalog import DEFAULT_USER_ID, resolve_base_url
 from .config import AmulLLMConfig
 
 
@@ -22,6 +22,5 @@ def create_llm(cfg: AmulLLMConfig):
         bearer_token=_require_bearer_token(cfg),
         base_url=resolve_base_url(),
         model=cfg.model,
-        source_lang=DEFAULT_SOURCE_LANG,
         user_id=DEFAULT_USER_ID,
     )

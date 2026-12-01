@@ -5,11 +5,13 @@ from __future__ import annotations
 DEFAULT_URL = "https://voice.dev.amulai.in"
 VOICE_PATH = "/api/voice/"
 
-DEFAULT_LLM_MODEL = "amul-dev (English, Gujarati)"
+DEFAULT_LLM_MODEL = "amul-dev (Hindi, Marathi, Gujarati, English, Kannada)"
 LLM_MODELS: tuple[str, ...] = (DEFAULT_LLM_MODEL,)
 
-# Fixed for the shared dev eval farmer. Not agent-config fields.
-DEFAULT_SOURCE_LANG = "gu"
+# Reply markers ``<lang:CODE>``. These are already VoicEra canonical ids.
+VOICE_LANG_CODES: tuple[str, ...] = ("en", "gu", "hi", "mr", "bn", "pa", "kn")
+
+# Fixed for the shared dev eval farmer. Not an agent-config field.
 DEFAULT_USER_ID = "5550000001"
 
 
