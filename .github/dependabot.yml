@@ -14,8 +14,9 @@ version: 2
 updates:
   # ---------------------------------------------------------------- core platform
   # Python: API control plane and voice runtime.
-  # Note: these requirements use ">=" lower bounds, so Dependabot opens few PRs here
-  # until the files are pinned (tracked separately).
+  # Note: apps/api/requirements.txt is pinned to exact versions. Dependabot bumps
+  # it, but the lock (apps/api/requirements.lock) must be regenerated to match
+  # (see apps/api/README.md). The CI images install from the lock.
   - package-ecosystem: pip
     directories: [/apps/api, /apps/runtime]
     target-branch: staging
