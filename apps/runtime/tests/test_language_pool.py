@@ -27,7 +27,7 @@ def _hi_stack(*, stt_provider: str, stt_model: str) -> dict:
             "speed": 1,
             "volume": 1,
         },
-        "llm_config": {"provider": "openai", "model": "gpt-4.1"},
+        "llm_config": {"provider": "openai", "model": "gpt-5-nano"},
     }
 
 

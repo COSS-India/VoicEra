@@ -24,7 +24,7 @@ from apps.providers.languages import LANGUAGES, label
 agent = AgentConfig.model_validate({
     "stt_config": {"provider": "deepgram", "api_key": "...", "model": "nova-3"},
     "tts_config": {"provider": "openai", "api_key": "..."},
-    "llm_config": {"provider": "openai", "api_key": "...", "model": "gpt-4.1-mini"},
+    "llm_config": {"provider": "openai", "api_key": "...", "model": "gpt-5-mini"},
 })
 
 stt = create_stt_service(agent)

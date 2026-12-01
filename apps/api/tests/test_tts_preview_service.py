@@ -451,3 +451,8 @@ def test_storage_client_has_short_timeouts_and_no_retries():
     assert kwargs["timeout"].connect_timeout == _CACHE_CONNECT_TIMEOUT_S
     assert kwargs["timeout"].read_timeout == _CACHE_TIMEOUT_S
     assert kwargs["retries"].total == 0
+
+
+def test_validate_request_accepts_vendor_code_in_saved_config_language():
+    config = {"provider": "sarvam", "model": "bulbul:v3", "language": "hi-IN", "voice": "shubh"}
+    assert validate_request(config, "hi", "Hello there")["language"] == "hi"

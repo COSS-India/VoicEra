@@ -111,8 +111,8 @@ class TestModelLLMSwitcher(unittest.IsolatedAsyncioTestCase):
     async def test_language_switch_frame_triggers_apply(self) -> None:
         service = RecordingService("llm-one")
         routes = {
-            "hi": LanguageRoute(service=service, settings_delta=LLMSettings(model="gpt-4.1")),
-            "mr": LanguageRoute(service=service, settings_delta=LLMSettings(model="gpt-4.1")),
+            "hi": LanguageRoute(service=service, settings_delta=LLMSettings(model="gpt-5-nano")),
+            "mr": LanguageRoute(service=service, settings_delta=LLMSettings(model="gpt-5-nano")),
         }
         switcher = ModelLLMSwitcher(
             services=[service],
@@ -129,7 +129,7 @@ class TestModelLLMSwitcher(unittest.IsolatedAsyncioTestCase):
         llm_a = RecordingService("llm-a")
         llm_b = RecordingService("llm-b")
         routes = {
-            "hi": LanguageRoute(service=llm_a, settings_delta=LLMSettings(model="gpt-4.1")),
+            "hi": LanguageRoute(service=llm_a, settings_delta=LLMSettings(model="gpt-5-nano")),
             "ta": LanguageRoute(service=llm_b, settings_delta=LLMSettings(model="claude")),
         }
         switcher = ModelLLMSwitcher(

@@ -25,7 +25,7 @@ Bearer, any org member. `201`. Creates an agent in the token's active organisati
     "models": {
       "stt_config": { "provider": "deepgram", "model": "nova-3-general", "language": "en" },
       "tts_config": { "provider": "cartesia", "model": "sonic-3.5", "language": "en" },
-      "llm_config": { "provider": "openai", "model": "gpt-4.1" }
+      "llm_config": { "provider": "openai", "model": "gpt-5-mini" }
     },
     "knowledge_base": { "enabled": false },
     "custom_variables": { "customer_name": "" }
