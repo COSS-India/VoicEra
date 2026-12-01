@@ -521,7 +521,7 @@ class AgentCreateRequest(BaseModel):
                                 },
                                 "llm_config": {
                                     "provider": "openai",
-                                    "model": "gpt-4.1",
+                                    "model": "gpt-5-nano",
                                 },
                             }
                         },
