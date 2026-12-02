@@ -209,6 +209,26 @@ class VadSettings(BaseModel):
     min_volume: float = Field(default=0.5, ge=0, le=1)
 
 
+class DtmfSettings(BaseModel):
+    """Keypad (DTMF) input. Typed digits reach the LLM as ``<prefix><digits><terminator>``."""
+
+    enabled: bool = Field(default=False, description="Accept keypad digits from the caller.")
+    timeout_secs: float = Field(
+        default=3.0,
+        gt=0,
+        le=30,
+        description="Send the digits after this many seconds without a key.",
+    )
+    termination_digit: Literal["#", "*"] = Field(
+        default="#", description="Key that ends an entry and sends it straight away."
+    )
+    prefix: str = Field(
+        default="DTMF: ",
+        max_length=32,
+        description="Text placed before the digits in the LLM message.",
+    )
+
+
 class AgentBehaviour(BaseModel):
     """Call / turn behaviour settings (aligned with mono voice-server knobs)."""
 
@@ -304,6 +324,7 @@ class AgentBehaviour(BaseModel):
     automatic_call_ending: AutomaticCallEnding = AutomaticCallEnding()
     vad: VadSettings = VadSettings()
     vad_idle: VadSettings = VadSettings()
+    dtmf: DtmfSettings = DtmfSettings()
 
 
 class AgentLanguage(BaseModel):

@@ -145,8 +145,10 @@ _ORDINAL = r"(?:st|nd|rd|th|ನೇ|वां|वीं|वी)?"
 _DATE_GAP = r"[\s,./-]+"
 _MONTH_WORD = rf"{_NOT_WORD_BEFORE}{_MONTH}{_INDIC_TAIL}{_NOT_WORD_AFTER}"
 
+# "DTMF:" prefixes a keypad entry (DTMFAggregator): 4-8 typed digits are an OTP,
+# PIN or enrolment ID, so they are treated the same as digits after "OTP".
 _OTP_KEYWORD = (
-    r"(?:\bo\s?t\s?p\b|\bone[\s-]time[\s-](?:password|pin|code)\b|\bverification\s+code\b"
+    r"(?:\bdtmf\b|\bo\s?t\s?p\b|\bone[\s-]time[\s-](?:password|pin|code)\b|\bverification\s+code\b"
     r"|ओटीपी|ओ\s?टी\s?पी|ಒಟಿಪಿ|ಓಟಿಪಿ|ಒ\s?ಟಿ\s?ಪಿ|ఓటీపీ|ஓடிபி)"
 )
 _EMAIL_KEYWORD = r"(?:\be-?mail\b|\bmail\s*id\b|ईमेल|इमेल|ई-मेल|ಇಮೇಲ್|ಈಮೇಲ್|ఈమెయిల్|மின்னஞ்சல்)"

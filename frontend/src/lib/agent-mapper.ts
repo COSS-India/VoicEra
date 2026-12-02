@@ -116,6 +116,10 @@ export function formToAgentCreatePayload(
           stop_secs: form.vadStopSecs,
           min_volume: form.vadMinVolume,
         },
+        dtmf: {
+          enabled: form.keypadInput,
+          timeout_secs: form.keypadTimeoutSecs,
+        },
         vad_idle: {
           confidence: form.vadIdleConfidence,
           start_secs: form.vadIdleStartSecs,
@@ -179,6 +183,11 @@ export function agentToForm(agent: AgentApiResponse): AgentForm {
     delivery: agent.agent_category === "telephony" ? String(agent.telephony?.provider ?? "") : "",
     interruptThreshold: Number(behaviour.interruption_min_words ?? DEFAULT_FORM.interruptThreshold),
     checkStillThere: Boolean(behaviour.user_online_detection_enabled),
+    keypadInput: Boolean((behaviour.dtmf as { enabled?: boolean } | undefined)?.enabled),
+    keypadTimeoutSecs: Number(
+      (behaviour.dtmf as { timeout_secs?: number } | undefined)?.timeout_secs ??
+        DEFAULT_FORM.keypadTimeoutSecs,
+    ),
     silenceTimeout: Number(behaviour.user_silence_hangup_seconds ?? DEFAULT_FORM.silenceTimeout),
     callLimit: Number(behaviour.call_timeout_seconds ?? DEFAULT_FORM.callLimit),
     holdPhrases: (behaviour.hold_messages as string[] | undefined)?.length

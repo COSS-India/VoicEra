@@ -58,6 +58,7 @@ Field names, defaults, and bounds come from `AgentConfigPayload` and its nested 
 | `automatic_call_ending` | `AutomaticCallEnding` | `{enabled: false, graceful_llm_call_ending: false}` | — | Graceful call ending via LLM tool. |
 | `vad` | `VadSettings` | `{confidence: 0.3, start_secs: 0.1, stop_secs: 0.4, min_volume: 0.5}` | see nested fields | Silero VAD while the agent is speaking (barge-in gate). |
 | `vad_idle` | `VadSettings` | same defaults as `vad` | see nested fields | Silero VAD while the agent is silent / waiting for the caller. |
+| `dtmf` | `DtmfSettings` | `{enabled: false, timeout_secs: 3.0, termination_digit: "#", prefix: "DTMF: "}` | see nested fields | Keypad input on phone calls. |
 
 #### `vad` / `vad_idle` (`VadSettings`)
 
@@ -69,6 +70,29 @@ Both profiles use the same nested shape:
 | `start_secs` | float | `0.1` | `>= 0` | Seconds of continuous speech before a turn starts. |
 | `stop_secs` | float | `0.4` | `>= 0` | Seconds of silence after speech before a turn ends. |
 | `min_volume` | float | `0.5` | `0–1` | Minimum audio volume treated as speech. |
+
+#### `dtmf` (`DtmfSettings`)
+
+Lets the caller type numbers on the phone keypad (an ID, an OTP, a menu choice). Speech input stays on.
+
+| Field | Type | Default | Bounds | Description |
+| --- | --- | --- | --- | --- |
+| `enabled` | bool | `false` | — | Accept keypad digits from the caller. |
+| `timeout_secs` | float | `3.0` | `> 0`, `<= 30` | Send the digits after this many seconds without a key press. |
+| `termination_digit` | `#` or `*` | `#` | — | Key that sends the digits straight away. It is kept at the end of the text. |
+| `prefix` | string | `"DTMF: "` | up to 32 characters | Placed before the digits. |
+
+The digits reach the LLM as one user message, for example `DTMF: 4521873690#`. In stored transcripts and logs, PII redaction treats 4 to 8 typed digits after `DTMF:` like an OTP, and longer runs as a number.
+
+Whether keypad input is used on a call depends on the telephony provider (`apps/telephony/dtmf_capability.py`):
+
+| Provider | Support | On the call |
+| --- | --- | --- |
+| Plivo, Go2Market | documented | `on` |
+| Vobiz, Vodafone Idea | not yet verified | `on_trial`: keypad is on, and the first key press on each call is logged as `keypad_evidence` |
+| Browser (`websocket`) calls and anything else | none | `off` |
+
+When `enabled` is true, two variables are added for the prompts: `{{keypad_input}}` (`on`, `on_trial` or `off`) and `{{input_mode}}` (`say_or_type` or `say_only`). Use them to tell the caller whether typing is possible. If a provider never sends key presses, the call carries on with speech only, so keep `user_online_detection_enabled` on for keypad agents.
 
 ### How the runtime reads them
 

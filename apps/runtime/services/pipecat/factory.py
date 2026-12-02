@@ -6,8 +6,10 @@ from dataclasses import dataclass
 from typing import Any
 
 from pipecat.audio.vad.silero import SileroVADAnalyzer
+from pipecat.audio.dtmf.types import KeypadEntry
 from pipecat.pipeline.pipeline import Pipeline
 from pipecat.pipeline.worker import PipelineParams, PipelineWorker, ProcessorUnusablePolicy
+from pipecat.processors.aggregators.dtmf_aggregator import DTMFAggregator
 from pipecat.processors.aggregators.llm_context import LLMContext
 from pipecat.processors.aggregators.llm_response_universal import (
     LLMContextAggregatorPair,
@@ -40,6 +42,7 @@ from apps.runtime.services.privacy.redaction import is_enabled as pii_redaction_
 from apps.runtime.services.privacy.rtvi import RedactingRTVIProcessor
 from apps.runtime.services.storage.recording import CallRecording, TimedAudioBufferProcessor
 from apps.runtime.services.storage.transcript import TranscriptWriter
+from apps.telephony.dtmf_capability import KeypadDecision, KeypadEvidenceProbe
 
 
 @dataclass
@@ -70,6 +73,8 @@ def build_pipeline_components(
     agent: dict[str, Any],
     org_id: str,
     behaviour: dict[str, Any],
+    keypad: KeypadDecision | None = None,
+    call_id: str | None = None,
 ) -> PipelineComponents:
     speaking_vad = vad_params_from_behaviour(behaviour, key="vad")
     idle_vad = vad_params_from_behaviour(behaviour, key="vad_idle")
@@ -157,8 +162,21 @@ def build_pipeline_components(
         agent_id=agent.get("agent_id"),
     )
 
-    pipeline_processors = [
-        transport.input(),
+    pipeline_processors: list[Any] = [transport.input()]
+    # Keypad (DTMF): serializers already emit InputDTMFFrame; without an
+    # aggregator those frames never reach the LLM. Speech input is never removed,
+    # so a provider that silently drops keypresses still leaves the caller a way in.
+    if keypad is not None and keypad.aggregator_enabled:
+        dtmf_cfg = behaviour.get("dtmf") or {}
+        pipeline_processors += [
+            KeypadEvidenceProbe(keypad, call_id),
+            DTMFAggregator(
+                timeout=float(dtmf_cfg.get("timeout_secs", 3.0)),
+                termination_digit=KeypadEntry(str(dtmf_cfg.get("termination_digit", "#"))),
+                prefix=str(dtmf_cfg.get("prefix", "DTMF: ")),
+            ),
+        ]
+    pipeline_processors += [
         vad_switcher,
         stt,
         user_aggregator,

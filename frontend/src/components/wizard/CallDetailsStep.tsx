@@ -255,6 +255,37 @@ export function CallDetailsStep({ form, onChange }: CallDetailsStepProps) {
 
       <div className="flex flex-col gap-4 rounded-v-md border border-v-line bg-white p-5">
         <SectionHeader
+          title="Keypad input"
+          subtitle="Phone calls only. The caller can type numbers on the keypad and press #."
+          tip={TIPS.keypad}
+        />
+        <div className="flex items-center gap-3">
+          <Switch
+            checked={form.keypadInput}
+            label="Keypad input"
+            onChange={(checked) => onChange("keypadInput", checked)}
+          />
+          <span className="text-[13px] font-medium text-v-fg">Accept keypad input</span>
+        </div>
+
+        {form.keypadInput ? (
+          <div className="grid grid-cols-1 gap-4 border-t border-v-line pt-4 sm:grid-cols-2">
+            <NumberField
+              label="Send digits after a pause of"
+              tipKey="keypad"
+              unit="s"
+              value={form.keypadTimeoutSecs}
+              min={1}
+              max={30}
+              step={0.5}
+              onChange={(v) => onChange("keypadTimeoutSecs", v)}
+            />
+          </div>
+        ) : null}
+      </div>
+
+      <div className="flex flex-col gap-4 rounded-v-md border border-v-line bg-white p-5">
+        <SectionHeader
           title="Automatic call ending"
           subtitle="Lets the agent end the call itself once the conversation is done."
           tip={TIPS.autoEnding}

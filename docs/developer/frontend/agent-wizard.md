@@ -126,7 +126,8 @@ The resulting body:
       "user_online_detection_message": "Are you still there?",
       "user_online_detection_seconds": 90,
       "user_online_detection_repeats": 1,
-      "user_online_detection_closing_message": "I'll end the call now. Goodbye."
+      "user_online_detection_closing_message": "I'll end the call now. Goodbye.",
+      "dtmf": { "enabled": false, "timeout_secs": 3 }
     },
     "language": { "primary": "hi", "secondary": [] },
     "models": {

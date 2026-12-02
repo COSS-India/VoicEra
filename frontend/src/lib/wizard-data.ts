@@ -197,6 +197,8 @@ export const TIPS: Record<string, string> = {
   ttsProvider: "This also determines which voices are available.",
   buffer: "Lower buffers feel snappier but risk clipping the caller's first word on a slow line.",
   interrupt: "How many words the caller needs to say before the agent stops talking. Set to 0 to interrupt on Silero VAD alone (no word count).",
+  keypad:
+    "Phone calls only. Lets the caller type numbers such as an ID or OTP on the keypad and press #. Speaking still works. Tell the caller in the prompt that they can type.",
   online: "Every 90 seconds of silence, the agent gently checks the line is still connected.",
   silence: "If the caller goes quiet this long, the agent politely ends the call.",
   timeout: "A hard ceiling so no single call runs away with cost or a support agent's afternoon.",
@@ -252,6 +254,8 @@ export interface AgentForm {
   onlineDetectionSeconds: number;
   onlineDetectionRepeats: number;
   onlineDetectionClosingMessage: string;
+  keypadInput: boolean;
+  keypadTimeoutSecs: number;
   autoCallEndingEnabled: boolean;
   autoCallEndingGraceful: boolean;
   vadConfidence: number;
@@ -290,6 +294,8 @@ export const DEFAULT_FORM: AgentForm = {
   onlineDetectionSeconds: 90,
   onlineDetectionRepeats: 1,
   onlineDetectionClosingMessage: "I'll end the call now. Goodbye.",
+  keypadInput: false,
+  keypadTimeoutSecs: 3,
   autoCallEndingEnabled: false,
   autoCallEndingGraceful: false,
   vadConfidence: 0.3,

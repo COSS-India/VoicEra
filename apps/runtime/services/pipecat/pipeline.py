@@ -20,6 +20,8 @@ from apps.runtime.services.pipecat.call_context import (
     wire_llm_call_session,
 )
 from apps.runtime.services.pipecat.metrics import CallMetricsWriter, register_call_metrics
+from apps.telephony.dtmf_capability import resolve_keypad_input
+from loguru import logger
 
 
 async def run_pipeline(
@@ -43,6 +45,12 @@ async def run_pipeline(
         stt, tts, llm = await build_ai_services(agent)
     session_call_log = await resolve_call_log(org_id, call_id, call_log)
     participant_phone = participant_phone_from_call_log(session_call_log)
+    behaviour = (agent.get("config") or {}).get("behaviour") or {}
+    keypad = resolve_keypad_input(serializer, behaviour)
+    if (behaviour.get("dtmf") or {}).get("enabled"):
+        # Prompts can branch on {{input_mode}} ("say_or_type" | "say_only").
+        custom_variables = {**(custom_variables or {}), **keypad.as_prompt_variables()}
+        logger.info("keypad_decision call_id={} {}", call_id, keypad.as_dict())
     system_prompt, greeting = prompts(agent, custom_variables=custom_variables)
     wire_llm_call_session(
         llm,
@@ -50,7 +58,6 @@ async def run_pipeline(
         participant_phone=participant_phone,
         spoken_greeting=greeting,
     )
-    behaviour = (agent.get("config") or {}).get("behaviour") or {}
     config = pipeline_config_from_behaviour(behaviour)
     hold_handler = hold_from_behaviour(behaviour, tts)
 
@@ -74,6 +81,8 @@ async def run_pipeline(
         agent=agent,
         org_id=org_id,
         behaviour=behaviour,
+        keypad=keypad,
+        call_id=call_id,
     )
 
     if call_id:
