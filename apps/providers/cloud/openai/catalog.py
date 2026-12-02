@@ -5,11 +5,9 @@ from ...capabilities import expand_settings
 LLM_MODELS: tuple[str, ...] = (
     "gpt-4.1",
     "gpt-4.1-mini",
-    "gpt-4.1-nano",
     "gpt-5",
     "gpt-5-mini",
     "gpt-5-nano",
-    "gpt-3.5-turbo",
 )
 
 DEFAULT_LLM_MODEL = "gpt-4.1"
