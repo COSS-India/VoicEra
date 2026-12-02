@@ -42,7 +42,7 @@ def test_merge_skips_auth_fetch_for_local_stt_tts():
                 },
                 "llm_config": {
                     "provider": "openai",
-                    "model": "gpt-5-nano",
+                    "model": "gpt-4.1",
                 },
             }
         },
@@ -77,7 +77,7 @@ def test_merge_language_keyed_models_uses_primary_stack():
                         "language": "hi",
                         "voice": "alloy",
                     },
-                    "llm_config": {"provider": "openai", "model": "gpt-5-nano"},
+                    "llm_config": {"provider": "openai", "model": "gpt-4.1"},
                 },
                 "mr": {
                     "stt_config": {
@@ -91,7 +91,7 @@ def test_merge_language_keyed_models_uses_primary_stack():
                         "language": "mr",
                         "voice": "shimmer",
                     },
-                    "llm_config": {"provider": "openai", "model": "gpt-5-nano"},
+                    "llm_config": {"provider": "openai", "model": "gpt-4.1"},
                 },
             },
         },

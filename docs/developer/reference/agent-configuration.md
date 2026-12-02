@@ -275,7 +275,7 @@ The example below is `AgentCreateRequest.config` as declared in `apps/api/app/mo
     },
     "llm_config": {
       "provider": "openai",
-      "model": "gpt-5-mini",
+      "model": "gpt-4.1",
       "base_url": "https://api.openai.com/v1"
     }
   },

@@ -3,12 +3,14 @@
 from ...capabilities import expand_settings
 
 LLM_MODELS: tuple[str, ...] = (
+    "gpt-4.1",
+    "gpt-4.1-mini",
     "gpt-5",
     "gpt-5-mini",
     "gpt-5-nano",
 )
 
-DEFAULT_LLM_MODEL = "gpt-5-mini"
+DEFAULT_LLM_MODEL = "gpt-4.1"
 
 TTS_VOICES: tuple[str, ...] = (
     "alloy", "ash", "ballad", "coral", "echo", "sage", "shimmer", "verse",

@@ -105,7 +105,7 @@ curl -X POST "$API/api/v1/agents" \
       "models": {
         "stt_config": {"provider": "deepgram", "model": "nova-3-general", "language": "en"},
         "tts_config": {"provider": "cartesia", "model": "sonic-3.5", "language": "en", "voice": "3faa81ae-d3d8-4ab1-9e44-e50e46d33c30"},
-        "llm_config": {"provider": "openai", "model": "gpt-5-mini", "base_url": "https://api.openai.com/v1"}
+        "llm_config": {"provider": "openai", "model": "gpt-4.1", "base_url": "https://api.openai.com/v1"}
       }
     }
   }'
