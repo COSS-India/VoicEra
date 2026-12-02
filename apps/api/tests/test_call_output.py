@@ -440,6 +440,74 @@ async def test_provider_gives_the_model_tool_arguments_not_results_and_keeps_onl
 
 
 @pytest.mark.asyncio
+async def test_provider_takes_job_ids_from_ai_dpg_apply_job_calls(bd_settings, monkeypatch):
+    """AI DPG's apply_job names the job in job_item_id (box, 2026-12-01: every applied job was "NA")."""
+    _with_llm(monkeypatch)
+    s = SAMPLE_SESSION
+    who = {"acting_as_user_id": "user-1", "profile_item_id": "profile-1", "instance_url": "https://signals.test"}
+    calls = [  # (tool, arguments, outcome): argument names as logged on the box
+        ("fetch_profile", {"phone_number": "919900000001"}, "success"),
+        ("fetch_jobs", {"query_text": "Electrical jobs in Hubli"}, "success"),
+        ("apply_job", {**who, "job_item_id": "J-101"}, "success"),
+        ("apply_job", {**who, "job_item_id": "J-102"}, "success"),
+        ("apply_job", {**who, "job_item_id": "J-103"}, "failure"),
+    ]
+    rows = []
+    for i, (tool, params, outcome) in enumerate(calls):
+        ts = (i + 1) * 10
+        call_rows = [_gateway_line(s, tool, ts, body=f"rest_api_request tool={tool} method=POST",
+                                   level="DEBUG", status="pending", params=params)]
+        if outcome == "success":
+            call_rows.append(_gateway_line(s, tool, ts + 1, body="rest_api_execute", level="INFO",
+                                           status="success"))
+        else:
+            call_rows.append(_gateway_line(s, tool, ts + 1, body=f"rest_api_http_error tool={tool} status=409",
+                                           level="WARN", status="failure", error="http_error: 409"))
+        for row in call_rows:  # one trace per tool call, as AI DPG logs it
+            line = json.loads(row["line"])
+            line["traceid"] = f"trace-{i}"
+            row["line"] = json.dumps(line)
+        rows += call_rows
+    job = {"job_id": "NA", "role": "Electrician", "company_name": "Sigmatek", "company_location": "Hubli",
+           "salary_offered": "NA", "qualification_required": "NA"}
+    # The model lists one application without its ID and leaves out the other two.
+    reply = json.dumps({"jobs_applied": [job], "jobs_failed_to_apply": []})
+    seen: dict[str, Any] = {}
+    async with _client_for(rows, reply, seen=seen) as client:
+        result = await bd_provider.BlueDotsCallOutputProvider().compute(
+            _call(), {}, client=client, now=datetime(2026, 11, 17, 13, 5, tzinfo=timezone.utc))
+
+    tools = json.loads(seen["user"].split("TOOL CALLS (in order)\n")[1].split("\n\n")[0])
+    assert [t.get("arguments") for t in tools if t["tool"] == "apply_job"] == [
+        {"job_id": "J-101"}, {"job_id": "J-102"}, {"job_id": "J-103"}]
+    for private in ("user-1", "profile-1", "919900000001"):
+        assert private not in seen["user"]
+
+    out = result.output
+    assert out["applications_count"] == 2
+    assert [(j["job_id"], j["role"]) for j in out["jobs_applied"]] == [("J-101", "Electrician"), ("J-102", "NA")]
+    assert [(j["job_id"], j["failure_reason"]) for j in out["jobs_failed_to_apply"]] == [("J-103", "http_error: 409")]
+    assert result.signals["sources"]["jobs_applied"] == "job_id from apply_job tool calls, in application order"
+
+
+def test_job_ids_come_only_from_apply_job():
+    """Profile and user IDs in apply_job's arguments are never taken as a job_id."""
+    from app.services.call_output.bluedots.signals import CallSignals, ToolCall
+
+    signals = CallSignals(tools=[
+        ToolCall(ts_ns=1, trace_id="a", tool="fetch_jobs", ok=True, arguments={"job_item_id": "J-9"}),
+        ToolCall(ts_ns=2, trace_id="b", tool="apply_job", ok=True,
+                 arguments={"profile_item_id": "profile-1", "acting_as_user_id": "user-1"}),
+    ])
+    assert [bd_provider.applied_job_id(t) for t in signals.tools] == [None, None]
+    output = {"jobs_applied": [{"job_id": "profile-1"}], "jobs_recommended": [{"job_id": "J-9"}],
+              "jobs_failed_to_apply": []}
+    bd_provider.keep_known_job_ids(output, signals)
+    assert bd_provider.fill_applied_job_ids(output, signals) == {}
+    assert output["jobs_applied"] == [{"job_id": "NA"}] and output["jobs_recommended"] == [{"job_id": "NA"}]
+
+
+@pytest.mark.asyncio
 async def test_provider_needs_a_loki_url(bd_settings, monkeypatch):
     monkeypatch.setattr(settings, "BLUEDOTS_LOKI_URL", "")
     async with _client_for([]) as client:

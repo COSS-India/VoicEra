@@ -68,10 +68,36 @@ def _tool_for_model(call: Any) -> dict[str, Any]:
     # model does not need. Results are not given either: AI DPG cuts them at
     # 2,000 characters, so a job list usually lacks the jobs actually read out,
     # and the model then listed the jobs it could see instead (box, 2026-11-24).
-    job_id = (call.arguments or {}).get("job_id") if call.tool == "apply_job" else None
+    job_id = applied_job_id(call)
     if job_id:
         entry["arguments"] = {"job_id": job_id}
     return entry
+
+
+# apply_job names the job in one of these arguments. AI DPG sends job_item_id
+# (box, 2026-12-01); job_id is kept for older logs.
+APPLY_JOB_ID_KEYS = ("job_item_id", "job_id")
+
+
+def applied_job_id(call: Any) -> str | None:
+    """The job an apply_job call applied to, or None (other tools, or not logged)."""
+    if call.tool != "apply_job":
+        return None
+    arguments = call.arguments or {}
+    for key in APPLY_JOB_ID_KEYS:
+        value = arguments.get(key)
+        if value not in (None, ""):
+            return str(value)
+    return None
+
+
+def _applied_ids(signals: CallSignals, *, ok: bool) -> list[str]:
+    ids: list[str] = []
+    for call in signals.tools:
+        job_id = applied_job_id(call)
+        if job_id and call.ok == ok and job_id not in ids:
+            ids.append(job_id)
+    return ids
 
 
 JOB_LISTS = ("jobs_recommended", "jobs_applied", "jobs_failed_to_apply")
@@ -79,11 +105,7 @@ JOB_LISTS = ("jobs_recommended", "jobs_applied", "jobs_failed_to_apply")
 
 def keep_known_job_ids(output: dict[str, Any], signals: CallSignals) -> dict[str, str]:
     """Reset any job_id that is not an apply_job call's job_id to "NA" (the model must not invent one)."""
-    seen = {
-        str((t.arguments or {}).get("job_id"))
-        for t in signals.tools
-        if t.tool == "apply_job" and (t.arguments or {}).get("job_id")
-    }
+    seen = set(_applied_ids(signals, ok=True)) | set(_applied_ids(signals, ok=False))
     sources: dict[str, str] = {}
     for name in JOB_LISTS:
         for job in output.get(name) or []:
@@ -91,6 +113,41 @@ def keep_known_job_ids(output: dict[str, Any], signals: CallSignals) -> dict[str
             if job_id != "NA" and job_id not in seen:  # exact match
                 job["job_id"] = "NA"
                 sources[name] = "job_id not in any tool call: reset to NA"
+    return sources
+
+
+def fill_applied_job_ids(output: dict[str, Any], signals: CallSignals) -> dict[str, str]:
+    """Give every application its apply_job job_id, so it never depends on the model copying it.
+
+    Jobs the model left at "NA" get the unused IDs in application order; an application the
+    model did not list is added with only its job_id (and failure_reason) known.
+    """
+    errors = {applied_job_id(t): t.error for t in signals.tools if applied_job_id(t) and not t.ok}
+    sources: dict[str, str] = {}
+    for name, ok, keys in (
+        ("jobs_applied", True, schema.JOB_KEYS),
+        ("jobs_failed_to_apply", False, schema.FAILED_JOB_KEYS),
+    ):
+        ids = _applied_ids(signals, ok=ok)
+        jobs = output.get(name)
+        if not ids or not isinstance(jobs, list):
+            continue
+        listed = {str(job.get("job_id")) for job in jobs}
+        unused = [job_id for job_id in ids if job_id not in listed]
+        filled = 0
+        for job in jobs:
+            if unused and str(job.get("job_id") or "NA") == "NA":
+                job["job_id"] = unused.pop(0)
+                filled += 1
+        for job_id in unused:
+            job = {key: schema.NA for key in keys}
+            job["job_id"] = job_id
+            if "failure_reason" in job:
+                job["failure_reason"] = errors.get(job_id) or schema.NA
+            jobs.append(job)
+            filled += 1
+        if filled:
+            sources[name] = "job_id from apply_job tool calls, in application order"
     return sources
 
 
@@ -167,6 +224,7 @@ class BlueDotsCallOutputProvider:
 
         output, sources = schema.apply_facts(schema.normalise(raw), facts)
         sources.update(keep_known_job_ids(output, signals))
+        sources.update(fill_applied_job_ids(output, signals))
         meta["sources"] = sources
         meta["llm_model"] = extractor.model
         return CallOutputResult(output=output, signals=meta)
