@@ -114,7 +114,7 @@ services:
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 
   minio:
-    image: minio/minio:latest
+    image: pgsty/silo:RELEASE.2026-09-16T00-00-00Z
     container_name: voicera_oss_minio
     restart: unless-stopped
     command: server /data --console-address ":9001"
@@ -142,7 +142,7 @@ services:
       start_period: 10s
 
   minio-init:
-    image: minio/mc:latest
+    image: pgsty/mc:RELEASE.2026-09-16T00-00-00Z
     container_name: voicera_oss_minio_init
     depends_on:
       minio:
@@ -285,6 +285,8 @@ services:
       # OpenAI Realtime transcription (indic_conformer, indic_transcribe).
       MODEL_SERVER_REALTIME_URL: ws://host.docker.internal:8100/v1/realtime
       MODEL_SERVER_URL: http://host.docker.internal:8100/v1
+      # Optional Anuvani-LID playground (host process). Also readable from env_file .env.
+      ANUVANI_LID_URL: "${ANUVANI_LID_URL:-}"
     logging:
       driver: "json-file"
       options:

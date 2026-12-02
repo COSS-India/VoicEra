@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from loguru import logger
 from pipecat.audio.vad.silero import SileroVADAnalyzer
 from pipecat.pipeline.pipeline import Pipeline
 from pipecat.pipeline.worker import PipelineParams, PipelineWorker, ProcessorUnusablePolicy
@@ -27,8 +28,10 @@ from pipecat.turns.user_turn_strategies import UserTurnStrategies
 from starlette.websockets import WebSocket
 
 from apps.runtime.services.knowledge.setup import configure_knowledge_base
-from apps.runtime.services.pipecat.call_ending import configure_call_ending
+from apps.runtime.services.language_switch.pool import configured_languages
 from apps.runtime.services.language_switch.tools import configure_language_switching
+from apps.runtime.services.lid import AnuvaniLidProcessor, load_anuvani_lid_settings
+from apps.runtime.services.pipecat.call_ending import configure_call_ending
 from apps.runtime.services.pipecat.config import PipelineConfig
 from apps.runtime.services.pipecat.metrics.writer import CallMetricsWriter
 from apps.runtime.services.pipecat.vad import (
@@ -157,12 +160,37 @@ def build_pipeline_components(
         agent_id=agent.get("agent_id"),
     )
 
-    pipeline_processors = [
+    pipeline_processors: list[Any] = [
         transport.input(),
         vad_switcher,
-        stt,
-        user_aggregator,
     ]
+
+    # Optional Anuvani-LID gate before STT (standalone playground service).
+    lid_settings = load_anuvani_lid_settings()
+    agent_langs = configured_languages(agent)
+    if lid_settings is not None and len(agent_langs) > 1:
+        logger.info(
+            "Anuvani-LID enabled url={} min_seconds={} languages={}",
+            lid_settings.url,
+            lid_settings.min_seconds,
+            agent_langs,
+        )
+        pipeline_processors.append(
+            AnuvaniLidProcessor(
+                settings=lid_settings,
+                configured_languages=agent_langs,
+                stt_switcher=stt,
+                sample_rate=sample_rate,
+                vad_params=speaking_vad,
+            )
+        )
+
+    pipeline_processors.extend(
+        [
+            stt,
+            user_aggregator,
+        ]
+    )
     if kb_context_processor is not None:
         pipeline_processors.append(kb_context_processor)
     # Official order: … → tts → transport.output() → audiobuffer → …
