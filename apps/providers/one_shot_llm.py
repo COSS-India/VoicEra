@@ -59,6 +59,7 @@ from .cloud.groq.catalog import DEFAULT_LLM_MODEL as GROQ_DEFAULT_MODEL
 from .cloud.openai.catalog import DEFAULT_LLM_MODEL as OPENAI_DEFAULT_MODEL
 from .cloud.openrouter.catalog import BASE_URL as OPENROUTER_BASE_URL
 from .cloud.openrouter.catalog import DEFAULT_LLM_MODEL as OPENROUTER_DEFAULT_MODEL
+from .reasoning_params import apply_reasoning_params
 
 logger = logging.getLogger(__name__)
 
@@ -126,13 +127,12 @@ def call_openai_compatible(
     glitch.
     """
     client = OpenAI(api_key=api_key or "not-required", base_url=base_url, timeout=REQUEST_TIMEOUT_SECONDS)
-    kwargs: dict[str, Any] = {}
+    kwargs: dict[str, Any] = {"temperature": 0.1}
     if max_tokens is not None:
         kwargs["max_tokens"] = max_tokens
+    kwargs = apply_reasoning_params(model, kwargs)
     try:
-        completion = client.chat.completions.create(
-            model=model, temperature=0.1, messages=messages, **kwargs
-        )
+        completion = client.chat.completions.create(model=model, messages=messages, **kwargs)
     except OpenAIError as exc:
         raise OneShotLLMError(f"request to {base_url!r} failed: {exc}") from exc
 

@@ -6,6 +6,8 @@ from typing import Any, Literal
 
 from pipecat.services.settings import LLMSettings, STTSettings, TTSSettings
 
+from apps.providers.reasoning_params import apply_reasoning_params
+
 ServiceKind = Literal["stt", "tts", "llm"]
 
 
@@ -31,11 +33,12 @@ def _mapping_for_kind(kind: ServiceKind, config: dict[str, Any]) -> dict[str, An
         if config.get("volume") is not None:
             mapping["volume"] = config["volume"]
         return mapping
-    return {
+    mapping = {
         k: config[k]
         for k in ("model", "temperature", "max_tokens", "top_p", "top_k")
         if config.get(k) is not None
     }
+    return apply_reasoning_params(config.get("model"), mapping)
 
 
 def _cartesia_tts_delta(config: dict[str, Any], service: Any) -> Any:
