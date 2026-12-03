@@ -6,6 +6,12 @@
 # /v1/chat/completions, /v1/models and /health in the shape the gateway forwards.
 FROM vllm/vllm-openai:v0.27.1
 
+# vLLM 0.27.x ships Transformers 5.15, whose per-layer config view makes Gemma 4
+# fail at startup ("'head_dim' is a per-layer attribute", vllm#51744). The fix
+# (vllm#49797) is on main but not in 0.27.1, so pin the last working Transformers
+# until a vLLM release includes it.
+RUN python3 -m pip install --no-cache-dir 'transformers==5.14.1'
+
 # SERVED_NAME must equal this folder's name and the models.yaml id, or vLLM
 # answers 400 at call time (tests/test_llm_wiring.py checks it).
 #
