@@ -43,6 +43,31 @@ jobs:
           name: openapi-spec
           path: openapi.json
 
+  openapi-evals:
+    name: OpenAPI 3.1 (evals) — generate, validate, lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - name: Install evals dependencies and validator
+        run: pip install -r apps/runtime/requirements.txt -r apps/evals/requirements.lock openapi-spec-validator
+      - name: Generate openapi-evals.json from the evals app
+        run: |
+          PYTHONPATH="$GITHUB_WORKSPACE" python -c "import json; from apps.evals.app import app; json.dump(app.openapi(), open('openapi-evals.json', 'w'), indent=2)"
+      - name: Validate against the OpenAPI Specification (openapi-spec-validator)
+        run: openapi-spec-validator openapi-evals.json
+      - name: Lint with Spectral (spectral:oas ruleset)
+        run: |
+          echo 'extends: ["spectral:oas"]' > .spectral.yaml
+          npx -y @stoplight/spectral-cli@6 lint openapi-evals.json --ruleset .spectral.yaml --fail-severity=error
+      - name: Publish the generated spec
+        uses: actions/upload-artifact@v7
+        with:
+          name: openapi-spec-evals
+          path: openapi-evals.json
+
   language-codes:
     name: BCP 47 language tags
     runs-on: ubuntu-latest
