@@ -18,6 +18,8 @@ import type { AgentApiResponse, AuditEvent, AuditEventType, AuditResource } from
 import { isOrgAdmin } from "@/lib/auth-storage";
 import { formatDateTime, formatUserRole } from "@/lib/format";
 import { downloadBlob } from "@/lib/report";
+import { auditDateRangeError, auditRangeBounds } from "@/lib/audit-filters";
+import { todayIso } from "@/lib/history-filters";
 
 const PAGE_SIZE = 50;
 
@@ -30,13 +32,14 @@ const inputClass =
 
 /** Date inputs are local calendar days; the API takes inclusive ISO bounds. */
 function toQuery(filters: Filters): AuditEventQuery {
+  const bounds = auditRangeBounds(filters.from, filters.to);
   return {
     types: filters.type ? [filters.type] : undefined,
     actor_id: filters.actor,
     target_id: filters.target,
     resource: filters.agent ? `agent:${filters.agent}` : undefined,
-    from: filters.from ? new Date(`${filters.from}T00:00:00`).toISOString() : undefined,
-    to: filters.to ? new Date(`${filters.to}T23:59:59`).toISOString() : undefined,
+    from: bounds.from?.toISOString(),
+    to: bounds.to?.toISOString(),
   };
 }
 
@@ -116,7 +119,13 @@ export function AuditLog() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [error, setError] = useState("");
+  const [exportError, setExportError] = useState("");
   const [expanded, setExpanded] = useState<string | null>(null);
+
+  const today = todayIso();
+  const rangeError = auditDateRangeError(draft.from, draft.to, new Date());
+  const isEmpty = (f: Filters) => Object.values(f).every((v) => v === "");
+  const hasFilters = !isEmpty(draft) || !isEmpty(applied);
 
   const describe = (name: string) => types.find((t) => t.name === name)?.description ?? name;
   const currentNames = useMemo(() => new Map(agents.map((a) => [a.agent_id, a.name])), [agents]);
@@ -163,8 +172,15 @@ export function AuditLog() {
     setLoading(true);
     setLoadingMore(false);
     setError("");
+    setExportError("");
     setExpanded(null);
     setApplied(filters);
+  }
+
+  function clearFilters() {
+    setDraft(EMPTY_FILTERS);
+    // Reload only if the results were filtered; otherwise just reset the inputs.
+    if (!isEmpty(applied)) apply(EMPTY_FILTERS);
   }
 
   function loadMore() {
@@ -188,11 +204,12 @@ export function AuditLog() {
 
   function exportCsv() {
     setExporting(true);
+    setExportError("");
     exportAuditEventsCsv(toQuery(applied))
       .then((blob) =>
         downloadBlob(blob, "text/csv;charset=utf-8", `audit-log-${new Date().toISOString().slice(0, 10)}.csv`),
       )
-      .catch((err) => setError(err instanceof Error ? err.message : "Could not export the audit log."))
+      .catch((err) => setExportError(err instanceof Error ? err.message : "Could not export the audit log."))
       .finally(() => setExporting(false));
   }
 
@@ -213,13 +230,14 @@ export function AuditLog() {
             className="flex flex-wrap items-end gap-2"
             onSubmit={(e) => {
               e.preventDefault();
+              if (rangeError) return;
               apply({ ...draft });
             }}
           >
             <Select
               size="sm"
               aria-label="Event type"
-              className="!h-9 !py-0"
+              className="!h-9 !py-0 w-[14rem]"
               value={draft.type}
               onChange={(e) => setDraft((d) => ({ ...d, type: e.target.value }))}
             >
@@ -234,7 +252,7 @@ export function AuditLog() {
               <Select
                 size="sm"
                 aria-label="Agent"
-                className="!h-9 !py-0 min-w-[10rem] max-w-[14rem]"
+                className="!h-9 !py-0 w-[12rem]"
                 value={draft.agent}
                 onChange={(e) => setDraft((d) => ({ ...d, agent: e.target.value }))}
               >
@@ -262,43 +280,73 @@ export function AuditLog() {
               onChange={(e) => setDraft((d) => ({ ...d, target: e.target.value }))}
               className={inputClass}
             />
-            <input
-              type="date"
-              aria-label="From date"
-              value={draft.from}
-              onChange={(e) => setDraft((d) => ({ ...d, from: e.target.value }))}
-              className={inputClass}
-            />
-            <input
-              type="date"
-              aria-label="To date"
-              value={draft.to}
-              onChange={(e) => setDraft((d) => ({ ...d, to: e.target.value }))}
-              className={inputClass}
-            />
-            <Button type="submit" size="sm" variant="dark">
+            <div className="flex items-center gap-2">
+              <span className="text-[13px] text-v-muted">From</span>
+              <input
+                type="date"
+                aria-label="From date"
+                value={draft.from}
+                max={draft.to || today}
+                aria-invalid={rangeError ? true : undefined}
+                aria-describedby="audit-date-hint"
+                onChange={(e) => setDraft((d) => ({ ...d, from: e.target.value }))}
+                className={inputClass}
+              />
+              <span className="text-[13px] text-v-muted">to</span>
+              <input
+                type="date"
+                aria-label="To date"
+                value={draft.to}
+                min={draft.from || undefined}
+                max={today}
+                aria-invalid={rangeError ? true : undefined}
+                aria-describedby="audit-date-hint"
+                onChange={(e) => setDraft((d) => ({ ...d, to: e.target.value }))}
+                className={inputClass}
+              />
+            </div>
+            <Button type="submit" size="sm" variant="dark" disabled={Boolean(rangeError)}>
               Apply
             </Button>
+            {hasFilters ? (
+              <Button type="button" size="sm" variant="ghost" onClick={clearFilters}>
+                Clear filters
+              </Button>
+            ) : null}
             <div className="flex-1" />
-            <Button type="button" size="sm" variant="ghost" onClick={exportCsv} disabled={exporting}>
+            {/* Export uses the applied filters, so it needs their results loaded and non-empty. */}
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={exportCsv}
+              disabled={exporting || loading || events.length === 0}
+            >
               {exporting ? <Spinner light={false} /> : <Download className="size-4" strokeWidth={1.75} />}
               Export CSV
             </Button>
           </form>
-          <p className="-mt-3 text-xs text-v-muted">Shows the last 30 days unless a date range is set. A range can span at most 366 days.</p>
+          {/* One line: the date hint, replaced by the validation error while the range is invalid. */}
+          <p id="audit-date-hint" aria-live="polite" className={`-mt-3 text-xs ${rangeError ? "text-v-danger" : "text-v-muted"}`}>
+            {rangeError || "Shows the last 30 days unless a date range is set. A range can span at most 366 days."}
+          </p>
 
-          {error ? (
-            <div className="rounded-v-md border border-v-danger-line bg-v-danger-pale px-4 py-3 text-sm text-v-danger">
-              {error}
+          {[error, exportError].filter(Boolean).map((message) => (
+            <div
+              key={message}
+              className="rounded-v-md border border-v-danger-line bg-v-danger-pale px-4 py-3 text-sm text-v-danger"
+            >
+              {message}
             </div>
-          ) : null}
+          ))}
 
           {loading ? (
             <div className="flex items-center justify-center gap-2 py-12 text-sm text-v-muted">
               <Spinner light={false} /> Loading audit log…
             </div>
           ) : events.length === 0 ? (
-            <p className="py-12 text-center text-sm text-v-muted">No events match these filters.</p>
+            // A load error or an invalid date range is the only message shown, not the empty state too.
+            error || rangeError ? null : <p className="py-12 text-center text-sm text-v-muted">No events match these filters.</p>
           ) : (
             <div className="overflow-x-auto rounded-v-md border border-v-line bg-white">
               <table className="w-full text-left text-[13px]">
