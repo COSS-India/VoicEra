@@ -82,14 +82,11 @@ jobs:
             install: -r tests/requirements-dev.txt pytest-cov
             tests: tests
             cov: .
-            #  - test_env_example: compose files read variables that
-            #    .env.example does not document (ORPHEUS_*, NEMOTRON_*, ...).
             #  - test_grpc_facade: looks for model-server/setup.sh, which was
             #    deleted in a192bbc.
             # Node ids here are relative to model-server/tests, where
             # pytest.ini sets the rootdir.
             deselect: |
-              test_env_example.py::test_every_variable_compose_reads_is_documented
               test_grpc_facade.py::test_the_facade_folder_is_hidden_from_the_model_menu_and_the_catalogue
 
     env:
