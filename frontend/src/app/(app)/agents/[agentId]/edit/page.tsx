@@ -118,6 +118,7 @@ function EditForm({
                   onChange={onChange}
                   mode="edit"
                   agentId={agent.agent_id}
+                  savedCategory={agent.agent_category}
                   onAgentSaved={(updated) => {
                     onSaved(updated);
                     onNotify("Saved", `${updated.name} was updated.`);
