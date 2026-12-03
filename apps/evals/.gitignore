@@ -1,0 +1,3 @@
+# The root .gitignore ignores every fixtures/ folder. Evals' fixtures are
+# synthetic test data that both tracks code against, so they are committed.
+!fixtures/

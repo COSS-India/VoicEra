@@ -1,0 +1,19 @@
+# Expectations for an example agent. Note each value's source:
+# the agent config field it comes from, or the acceptance criterion.
+schema_version: "1"
+intro_ref_secs: 15          # 1.3
+intro_tolerance_secs: 0.5   # 1.3
+prompt_cue_max_secs: 10     # 1.4
+reprompt_interval_secs: 10  # 2.1; agent config: user_online_detection_seconds
+reprompt_tolerance_secs: 2  # 2.1
+reprompt_count: 3           # 2.2; agent config: user_online_detection_repeats
+barge_in_stop_max_ms: 300   # 3.1
+thinking_pause_max_ms: 800  # 4.2
+latency_p90_max_secs: 2     # 6.1
+lookup_latency_max_secs: 4  # 6.2
+volume_spread_max_db: 3     # 8.6
+pitch_band: [140, 280]      # 16.2
+wer_margin_vs_baseline: 0.05
+filler_phrases:             # 6.2; agent config: hold_messages
+  - "Ek kshan thamba"
+  - "Please hold on"

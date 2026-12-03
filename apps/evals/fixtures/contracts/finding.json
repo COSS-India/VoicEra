@@ -1,0 +1,16 @@
+{
+  "schema_version": "1",
+  "finding_id": "fnd_001",
+  "source": "scorer",
+  "instance": "staging",
+  "call_id": "call_789",
+  "check": "user_barge_in_yield_ms",
+  "description": null,
+  "t": 12.4,
+  "turn": 2,
+  "value": 640.0,
+  "threshold": 300.0,
+  "reported_by": null,
+  "reported_at": "2026-12-02T10:20:00Z",
+  "run_id": "run_001"
+}

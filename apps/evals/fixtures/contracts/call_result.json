@@ -1,0 +1,51 @@
+{
+  "schema_version": "1",
+  "run_id": "run_001",
+  "call_id": "call_789",
+  "scenario_id": "barge_in_valid_interruption",
+  "condition": null,
+  "repeat": 1,
+  "attempt": 1,
+  "status": "completed",
+  "invalid_reason": null,
+  "verdict": "fail",
+  "excluded_turns": [],
+  "bundle_uri": "s3://voicera-evals/org_123/run_001/call_789/",
+  "results": [
+    {
+      "scorer_id": "user_barge_in_yield_ms",
+      "scorer_version": 1,
+      "value": 640.0,
+      "unit": "ms",
+      "score": 3.5,
+      "per_turn": [
+        null,
+        640.0
+      ],
+      "verdict": "fail",
+      "gate": true,
+      "threshold": 300.0,
+      "evidence": [
+        {
+          "t": 12.4,
+          "turn": 2,
+          "note": "agent audio continued 640 ms after caller onset"
+        }
+      ],
+      "status": "ok",
+      "model": null
+    },
+    {
+      "scorer_id": "stt_processing_ms",
+      "scorer_version": 1,
+      "value": null,
+      "status": "not_available"
+    }
+  ],
+  "versions": {
+    "suite": "core@3f2a1c0",
+    "scorer_config": "1",
+    "caller_model": "gpt-5-mini",
+    "agent_snapshot": "sha256:9b1d4e"
+  }
+}

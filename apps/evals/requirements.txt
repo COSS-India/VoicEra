@@ -1,0 +1,13 @@
+# Evals-only dependencies, pinned to exact versions. Installed on top of
+# apps/runtime/requirements.txt, which already provides fastapi, uvicorn,
+# pydantic, httpx and Pipecat (the caller must run the same Pipecat as the agent).
+# Regenerate requirements.lock after changing this file (see README).
+
+# Pinned here because the runtime only asks for pydantic>=2.0.0, and the committed
+# JSON Schema files are exact Pydantic output. Same version as apps/api.
+pydantic==2.14.4
+pyyaml==6.0.4
+
+# Tests
+pytest==9.2.0
+pytest-asyncio==1.5.0

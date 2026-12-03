@@ -1,0 +1,43 @@
+{
+  "schema_version": "1",
+  "run_id": "run_001",
+  "target": {
+    "instance": "staging",
+    "ws_url": "wss://staging.example.com/agent/org_123/agent_456",
+    "api_base_url": "https://staging.example.com/api/v1",
+    "credential_ref": "staging-service-user",
+    "agent_category": "websocket"
+  },
+  "target_agent_snapshot": {
+    "agent_id": "agent_456",
+    "greeting_message": "Namaskar, how can I help?"
+  },
+  "suite": "smoke",
+  "mode": "full",
+  "started_by": "admin@example.com",
+  "status": "done",
+  "started_at": "2026-12-02T10:00:00Z",
+  "finished_at": "2026-12-02T10:40:00Z",
+  "call_ids": [
+    "call_789",
+    "call_790"
+  ],
+  "compare_to": null,
+  "summary": {
+    "calls": {
+      "completed": 2,
+      "failed": 0,
+      "invalid": 0,
+      "reruns": 0
+    },
+    "pass_rate": 0.5,
+    "pass_k": 0.0,
+    "inconclusive_rate": 0.0,
+    "intermittent": [
+      "barge_in_valid_interruption"
+    ],
+    "gates_passed": false,
+    "regressions": null,
+    "outcome": "fail"
+  }
+}
