@@ -48,9 +48,15 @@ docker compose -f docker-compose.yaml up postgres ferretdb
 ```bash
 python -m venv .venv
 source .venv/bin/activate
-pip install -r requirements.txt
+pip install -r requirements.lock
 # from repo root: cp .env.example .env  (MONGODB_HOST=localhost, MONGODB_PORT=27018)
 uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+```
+
+`requirements.txt` lists the direct dependencies at exact versions. `requirements.lock` is the full resolved set (including transitive dependencies) and is what the Docker image installs. After editing `requirements.txt`, regenerate the lock from `apps/api`:
+
+```bash
+uv pip compile requirements.txt --python-version 3.11 --universal -o requirements.lock
 ```
 
 ## Auth endpoints (`/api/v1`)

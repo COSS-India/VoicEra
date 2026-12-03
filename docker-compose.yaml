@@ -84,6 +84,7 @@ services:
       MINIO_SECRET_KEY: "${MINIO_SECRET_KEY:?MINIO_SECRET_KEY must be set (run scripts/start-application-services.sh to generate it)}"
       MINIO_BUCKET: "${MINIO_BUCKET:-voicera-calls}"
       MINIO_SECURE: "false"
+      TTS_PREVIEW_BUCKET: "${TTS_PREVIEW_BUCKET:-voicera-tts-preview}"
       CHROMA_BASE_DIR: /app/app/rag/chroma_data
       KB_EMBEDDING_API_KEY: "${KB_EMBEDDING_API_KEY:-}"
       KB_EMBEDDING_MODEL: "${KB_EMBEDDING_MODEL:-text-embedding-3-small}"
@@ -113,7 +114,7 @@ services:
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 
   minio:
-    image: minio/minio:latest
+    image: pgsty/silo:RELEASE.2026-09-16T00-00-00Z
     container_name: voicera_oss_minio
     restart: unless-stopped
     command: server /data --console-address ":9001"
@@ -141,7 +142,7 @@ services:
       start_period: 10s
 
   minio-init:
-    image: minio/mc:latest
+    image: pgsty/mc:RELEASE.2026-09-16T00-00-00Z
     container_name: voicera_oss_minio_init
     depends_on:
       minio:
@@ -150,10 +151,16 @@ services:
       MINIO_ROOT_USER: "${MINIO_ROOT_USER:-minioadmin}"
       MINIO_ROOT_PASSWORD: "${MINIO_ROOT_PASSWORD:?MINIO_ROOT_PASSWORD must be set (run scripts/start-application-services.sh to generate it)}"
       MINIO_BUCKET: "${MINIO_BUCKET:-voicera-calls}"
+      TTS_PREVIEW_BUCKET: "${TTS_PREVIEW_BUCKET:-voicera-tts-preview}"
+    # Preview expiry lives on its own bucket so a lifecycle rule can never
+    # touch call recordings in MINIO_BUCKET. `ilm import` replaces the whole
+    # lifecycle config, so re-running on every start stays idempotent.
     entrypoint: >
       /bin/sh -c "
       mc alias set local http://minio:9000 $$MINIO_ROOT_USER $$MINIO_ROOT_PASSWORD &&
-      mc mb local/$$MINIO_BUCKET --ignore-existing
+      mc mb local/$$MINIO_BUCKET --ignore-existing &&
+      mc mb local/$$TTS_PREVIEW_BUCKET --ignore-existing &&
+      echo '{\"Rules\":[{\"ID\":\"tts-preview-7d\",\"Status\":\"Enabled\",\"Expiration\":{\"Days\":7}}]}' | mc ilm import local/$$TTS_PREVIEW_BUCKET
       "
     networks:
       - app-network
@@ -273,6 +280,8 @@ services:
     environment:
       API_BASE_URL: http://api:8000/api/v1
       MINIO_ENDPOINT: minio:9000
+      # Private dir; NLTK refuses the group-writable tree under /app.
+      NLTK_DATA: /usr/local/share/nltk_data
       INTERNAL_API_KEY: "${INTERNAL_API_KEY:-}"
       MODEL_SERVER_WS_URL: ws://host.docker.internal:8100/v1/asr/ws
       # OpenAI Realtime transcription (indic_conformer, indic_transcribe).

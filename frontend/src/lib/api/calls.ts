@@ -4,6 +4,7 @@ import type {
   CallLogItem,
   CallLogListResponse,
   CallMetricsResponse,
+  CallTranslateResponse,
   OutboundCallRequest,
   OutboundCallResponse,
   WebCallRegisterRequest,
@@ -132,4 +133,17 @@ export async function getCallMetrics(callId: string): Promise<CallMetricsRespons
 /** All-time org call analytics — total calls, average duration, most-used agent. */
 export async function getOrgCallAnalytics(orgId: string): Promise<CallAnalyticsResponse> {
   return apiFetch<CallAnalyticsResponse>(`/calls/org/${encodeURIComponent(orgId)}/analytics`);
+}
+
+/** LLM-backed translation of the whole persisted transcript in one request,
+ * so each line is translated with the full conversation as context.
+ * Stateless — recomputed on every call, never cached server-side. */
+export async function translateCallTranscriptViaLlm(
+  callId: string,
+  targetLang: string,
+): Promise<CallTranslateResponse> {
+  return apiFetch<CallTranslateResponse>(
+    `/calls/${encodeURIComponent(callId)}/translate?target_lang=${encodeURIComponent(targetLang)}`,
+    { method: "POST" },
+  );
 }

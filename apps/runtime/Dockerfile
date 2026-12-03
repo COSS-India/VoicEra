@@ -16,10 +16,15 @@ COPY apps/providers apps/providers
 COPY apps/telephony apps/telephony
 
 ENV PYTHONPATH=/app
-# Bundled at build time (apps/runtime/nltk_data/) so pipeline setup never blocks
-# on a runtime download of NLTK's punkt_tab sentence tokenizer — see
-# pipecat/utils/string.py's module docstring.
-ENV NLTK_DATA=/app/apps/runtime/nltk_data
+# Private NLTK root. NLTK refuses group/world-writable data dirs, so the
+# bundled tree under /app/apps/runtime/nltk_data is not used. punkt_tab is
+# required by Pipecat sentence splitting (pipecat/utils/string.py).
+ENV NLTK_DATA=/usr/local/share/nltk_data
+RUN mkdir -p "${NLTK_DATA}" \
+    && chmod -R go-w "${NLTK_DATA}" \
+    && python -c "import nltk; nltk.download('punkt_tab', download_dir='${NLTK_DATA}')" \
+    && chmod -R go-w "${NLTK_DATA}" \
+    && python -c "import nltk; nltk.data.path.insert(0, '${NLTK_DATA}'); nltk.data.find('tokenizers/punkt_tab')"
 
 EXPOSE 7860
 

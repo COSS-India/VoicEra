@@ -297,6 +297,12 @@ export interface CallMetricsResponse {
   };
 }
 
+/** LLM-backed transcript translation result. Cached server-side beside the transcript. */
+export interface CallTranslateResponse {
+  translated_text: string;
+  target_lang: string;
+}
+
 export interface ProviderAuthResponse {
   org_id: string;
   provider: string;

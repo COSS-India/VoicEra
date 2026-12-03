@@ -23,6 +23,8 @@ interface AgentStackFieldsProps {
   sections?: StackFieldsSection[];
   allowMultipleExpanded?: boolean;
   trailing?: ReactNode;
+  /** The agent's greeting. When passed, each voice gets a play button that speaks it. */
+  welcome?: string;
 }
 
 function stackSectionsFromProps(sections: StackFieldsSection[]): StackEditorSection[] {
@@ -49,6 +51,7 @@ export function AgentStackFields({
   sections = ALL_SECTIONS,
   allowMultipleExpanded,
   trailing,
+  welcome,
 }: AgentStackFieldsProps) {
   const selectableLanguages = useMemo(() => {
     const merged = { ...catalogs.availableLanguages };
@@ -83,6 +86,7 @@ export function AgentStackFields({
             stackSections={stackSections}
             allowMultipleExpanded={allowMultipleExpanded}
             disabled={catalogs.loading || catalogs.languagesLoading}
+            welcome={welcome}
           />
       ) : null}
 
