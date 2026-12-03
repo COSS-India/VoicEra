@@ -36,6 +36,14 @@ answers 503 until the weights are loaded.
 | `--limit-mm-per-prompt.image 0` | The model accepts images; voice never sends any, so the vision encoder's memory goes to the KV cache instead. |
 | `--enable-chunked-prefill` | Keeps time-to-first-token down when many calls are in flight. |
 
+## Transformers pin
+
+The Dockerfile pins `transformers==5.14.1`. vLLM 0.27.1 ships Transformers 5.15,
+and with it Gemma 4 fails before loading weights with
+`AmbiguousGlobalPerLayerAttributeError: 'head_dim' is a per-layer attribute`
+([vllm#51744](https://github.com/vllm-project/vllm/issues/51744)). Remove the pin
+once the vLLM image includes vllm#49797.
+
 ## Not yet verified on hardware
 
 The image tag (v0.27.1, released August 2026) post-dates Gemma 4's vLLM support
