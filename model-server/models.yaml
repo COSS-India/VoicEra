@@ -265,10 +265,15 @@ llm:
     languages: [201 languages and dialects]
     notes: Not yet run on hardware -- flags are unverified against a live model.
 
-  - id: gemma
-    name: Gemma
-    status: planned
+  - id: gemma-4-26b-a4b
+    name: Gemma 4 26B A4B
+    status: ready
     runtime: vllm
+    quantization: int8           # weight-only, per the vLLM Gemma 4 recipe; ~26 GB
+    context: 8192                # capped for telephony; the model natively does 262144
+    thinking: default-off        # reasoning parser still set, in case a request enables it
+    languages: [35+ supported, pre-trained on 140+]
+    notes: Sandbox LLM candidate. Not yet run on hardware -- flags are unverified against a live model.
 
   - id: llama
     name: Llama
