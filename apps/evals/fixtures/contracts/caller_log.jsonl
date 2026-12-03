@@ -1,0 +1,10 @@
+{"type": "socket_open", "t": 0.0}
+{"type": "utterance_start", "t": 4.1, "turn": 1, "text": "Mala pudhchya teen divsancha pausacha andaj sanga."}
+{"type": "utterance_end", "t": 7.3, "turn": 1}
+{"type": "behaviour", "t": 11.8, "behaviour_id": "interrupt_second_turn", "behaviour": "interrupt", "turn": 2}
+{"type": "clear_audio_received", "t": 12.5}
+{"type": "behaviour_skipped", "t": 30.0, "behaviour_id": "ack_third_turn", "behaviour": "ack", "reason": "the agent never started a third turn"}
+{"type": "caller_error", "t": 31.2, "message": "TTS request timed out", "stage": "tts"}
+{"type": "gave_up", "t": 40.0, "turn": 4, "reason": "the agent kept repeating the same answer"}
+{"type": "socket_closed", "t": 41.0, "by": "caller"}
+{"type": "caller_rating", "t": 41.5, "rating": 3, "reason": "The agent ignored my interruption and repeated itself."}

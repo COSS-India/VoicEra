@@ -1,0 +1,225 @@
+{
+  "$defs": {
+    "BundleFiles": {
+      "additionalProperties": false,
+      "description": "Paths of the bundle's files, relative to the bundle folder.",
+      "properties": {
+        "caller_recording": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "2-channel WAV; eval calls only.",
+          "title": "Caller Recording"
+        },
+        "caller_log": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "JSONL of caller log events; eval calls only.",
+          "title": "Caller Log"
+        },
+        "platform_recording": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "``GET /calls/{id}/recording``; stereo once CP-5 is on.",
+          "title": "Platform Recording"
+        },
+        "provider_recording": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "``GET /calls/{id}/provider-recording``; the carrier's copy, telephony only.",
+          "title": "Provider Recording"
+        },
+        "call_metrics": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "``GET /calls/{id}/metrics``, as JSON.",
+          "title": "Call Metrics"
+        },
+        "transcript": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "``GET /calls/{id}/transcript``.",
+          "title": "Transcript"
+        },
+        "transcript_jsonl": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "``GET /calls/{id}/transcript?format=jsonl``; CP-12, when enabled.",
+          "title": "Transcript Jsonl"
+        },
+        "call": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "``GET /calls/{id}``, as JSON.",
+          "title": "Call"
+        }
+      },
+      "title": "BundleFiles",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Everything collected for one call: the bundle's ``manifest.json``.",
+  "properties": {
+    "schema_version": {
+      "default": "1",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "call_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The target's CallLog id; ``None`` in black-box runs.",
+      "title": "Call Id"
+    },
+    "kind": {
+      "enum": [
+        "eval",
+        "real"
+      ],
+      "title": "Kind",
+      "type": "string"
+    },
+    "instance": {
+      "title": "Instance",
+      "type": "string"
+    },
+    "mode": {
+      "enum": [
+        "full",
+        "black_box"
+      ],
+      "title": "Mode",
+      "type": "string"
+    },
+    "run_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Run Id"
+    },
+    "scenario_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Scenario Id"
+    },
+    "condition": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Condition"
+    },
+    "repeat": {
+      "anyOf": [
+        {
+          "minimum": 1,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Repeat number, from 1.",
+      "title": "Repeat"
+    },
+    "files": {
+      "$ref": "#/$defs/BundleFiles"
+    },
+    "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+    }
+  },
+  "required": [
+    "call_id",
+    "kind",
+    "instance",
+    "mode",
+    "files",
+    "created_at"
+  ],
+  "title": "CallArtifactBundle",
+  "type": "object"
+}

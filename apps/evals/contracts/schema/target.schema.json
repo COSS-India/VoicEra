@@ -1,0 +1,115 @@
+{
+  "additionalProperties": false,
+  "description": "The VoicEra instance and agent a run calls. Stored inside ``Run``, which carries\nthe schema version.",
+  "properties": {
+    "instance": {
+      "description": "Instance name, e.g. ``staging``.",
+      "title": "Instance",
+      "type": "string"
+    },
+    "ws_url": {
+      "description": "``wss://<host>/agent/{org_id}/{agent_id}``; VI: ``wss://<host>/vi/stream``.",
+      "title": "Ws Url",
+      "type": "string"
+    },
+    "agent_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Needed when ``ws_url`` does not carry it (VI).",
+      "title": "Agent Id"
+    },
+    "api_base_url": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Api Base Url"
+    },
+    "credential_ref": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Name of a stored secret (service-user login or CP-11 token), never the value.",
+      "title": "Credential Ref"
+    },
+    "agent_category": {
+      "anyOf": [
+        {
+          "enum": [
+            "telephony",
+            "websocket"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Agent Category"
+    },
+    "provider": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "``vobiz`` | ``plivo`` | ``vi`` | ``go2market``; telephony only.",
+      "title": "Provider"
+    },
+    "from_number": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Telephony: caller number sent in the start message and the registration.",
+      "title": "From Number"
+    },
+    "to_number": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Telephony: the agent's number (VI uses it to pick the agent).",
+      "title": "To Number"
+    }
+  },
+  "required": [
+    "instance",
+    "ws_url"
+  ],
+  "title": "Target",
+  "type": "object"
+}
