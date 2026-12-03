@@ -1,0 +1,318 @@
+{
+  "$defs": {
+    "Behaviour": {
+      "additionalProperties": false,
+      "description": "A planned caller action, logged as ``behaviour`` or ``behaviour_skipped``.",
+      "properties": {
+        "id": {
+          "description": "Unique within the scenario; checks list it in ``depends_on``.",
+          "title": "Id",
+          "type": "string"
+        },
+        "type": {
+          "enum": [
+            "pause",
+            "interrupt",
+            "ack",
+            "silence",
+            "clip",
+            "hangup"
+          ],
+          "title": "Type",
+          "type": "string"
+        },
+        "at": {
+          "$ref": "#/$defs/Trigger"
+        },
+        "duration_s": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Required for ``pause`` and ``silence``.",
+          "title": "Duration S"
+        },
+        "text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "What the caller says, for ``interrupt`` and ``ack``.",
+          "title": "Text"
+        },
+        "clip": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Name of a sound from the conditions catalogue. Required for ``clip``.",
+          "title": "Clip"
+        }
+      },
+      "required": [
+        "id",
+        "type",
+        "at"
+      ],
+      "title": "Behaviour",
+      "type": "object"
+    },
+    "Check": {
+      "additionalProperties": false,
+      "description": "A pass/fail rule on one grader's value, e.g.\n``{id: \"3.1\", scorer: user_barge_in_yield_ms, op: \"<=\",\nvalue: expect.barge_in_stop_max_ms}``.",
+      "properties": {
+        "id": {
+          "description": "Acceptance-criterion id from the scenario sheet, e.g. ``\"3.1\"``.",
+          "title": "Id",
+          "type": "string"
+        },
+        "scorer": {
+          "description": "Id of the grader whose value is compared.",
+          "title": "Scorer",
+          "type": "string"
+        },
+        "op": {
+          "enum": [
+            "<",
+            "<=",
+            ">",
+            ">=",
+            "==",
+            "!="
+          ],
+          "title": "Op",
+          "type": "string"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "description": "A number or boolean, or ``expect.<key>`` to read it from the expectations.",
+          "title": "Value"
+        },
+        "gate": {
+          "default": false,
+          "description": "The run fails if this check fails on any call.",
+          "title": "Gate",
+          "type": "boolean"
+        },
+        "depends_on": {
+          "description": "Ids of behaviours this check needs. If one is skipped, the check is\ninconclusive.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Depends On",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "scorer",
+        "op",
+        "value"
+      ],
+      "title": "Check",
+      "type": "object"
+    },
+    "Trigger": {
+      "additionalProperties": false,
+      "description": "When a behaviour fires, e.g. 2 s into the agent's second turn:\n``{event: agent_speech_start, turn: 2, after_s: 2}``.",
+      "properties": {
+        "event": {
+          "enum": [
+            "socket_open",
+            "agent_speech_start",
+            "agent_speech_end",
+            "utterance_start",
+            "utterance_end"
+          ],
+          "title": "Event",
+          "type": "string"
+        },
+        "turn": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Which occurrence of the event, from 1: the agent's nth turn for\n``agent_speech_*``, the caller's nth utterance for ``utterance_*``. ``None``: the\nfirst.",
+          "title": "Turn"
+        },
+        "after_s": {
+          "default": 0,
+          "description": "Delay after the event, in seconds.",
+          "minimum": 0,
+          "title": "After S",
+          "type": "number"
+        }
+      },
+      "required": [
+        "event"
+      ],
+      "title": "Trigger",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "One simulated call: the caller's persona, script and behaviours, and the checks\nthat decide pass or fail.",
+  "properties": {
+    "schema_version": {
+      "default": "1",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "id": {
+      "title": "Id",
+      "type": "string"
+    },
+    "title": {
+      "title": "Title",
+      "type": "string"
+    },
+    "layer": {
+      "enum": [
+        "orchestration",
+        "stt",
+        "tts",
+        "llm",
+        "eval",
+        "needs_triage"
+      ],
+      "title": "Layer",
+      "type": "string"
+    },
+    "language": {
+      "description": "BCP 47 code of the language the caller speaks, e.g. ``mr-IN``.",
+      "title": "Language",
+      "type": "string"
+    },
+    "persona": {
+      "description": "Who the caller is and how they speak; drives the caller's LLM.",
+      "title": "Persona",
+      "type": "string"
+    },
+    "goal": {
+      "description": "What the caller is trying to get done.",
+      "title": "Goal",
+      "type": "string"
+    },
+    "script": {
+      "description": "Lines the caller says in order. Empty: the persona speaks freely.",
+      "items": {
+        "type": "string"
+      },
+      "title": "Script",
+      "type": "array"
+    },
+    "behaviours": {
+      "items": {
+        "$ref": "#/$defs/Behaviour"
+      },
+      "title": "Behaviours",
+      "type": "array"
+    },
+    "checks": {
+      "items": {
+        "$ref": "#/$defs/Check"
+      },
+      "minItems": 1,
+      "title": "Checks",
+      "type": "array"
+    },
+    "conditions": {
+      "description": "Names from the conditions catalogue. Each one is a separate call.",
+      "items": {
+        "type": "string"
+      },
+      "title": "Conditions",
+      "type": "array"
+    },
+    "repeats": {
+      "anyOf": [
+        {
+          "minimum": 1,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "``None``: the suite's value (3 in core, 1 in smoke).",
+      "title": "Repeats"
+    },
+    "max_duration_s": {
+      "description": "The caller hangs up at this point if the call is still going, logged as\n``socket_closed`` with ``by: timeout``.",
+      "exclusiveMinimum": 0,
+      "title": "Max Duration S",
+      "type": "number"
+    },
+    "pair": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Id of the paired must-not scenario, or why there is none.",
+      "title": "Pair"
+    },
+    "origin": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Where the scenario came from, e.g. ``issue/<issue_id>`` for one exported from\nan issue.",
+      "title": "Origin"
+    }
+  },
+  "required": [
+    "id",
+    "title",
+    "layer",
+    "language",
+    "persona",
+    "goal",
+    "checks",
+    "max_duration_s"
+  ],
+  "title": "Scenario",
+  "type": "object"
+}

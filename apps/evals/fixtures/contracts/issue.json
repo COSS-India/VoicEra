@@ -1,0 +1,20 @@
+{
+  "schema_version": "1",
+  "issue_id": "iss_001",
+  "analysis_id": "ana_001",
+  "title": "Agent keeps talking after a valid interruption",
+  "signature": "user_barge_in_yield_ms|barge_in|orchestration",
+  "suspected_layer": "orchestration",
+  "confidence": 0.8,
+  "reason": "Barge-in yield over threshold on calls where caller speech was transcribed in time",
+  "finding_ids": ["fnd_001", "fnd_002", "fnd_003"],
+  "count": 3,
+  "call_ids": ["call_789", "call_790", "call_791"],
+  "intermittency": {"failed": 3, "total": 9, "rate": 0.33},
+  "status_vs_previous": "new",
+  "first_seen": "2026-12-02T10:20:00Z",
+  "last_seen": "2026-12-02T11:05:00Z",
+  "examples": [
+    {"call_id": "call_789", "t": 12.4, "clip_uri": "s3://voicera-evals/org_123/ana_001/call_789/clip_12.wav"}
+  ]
+}

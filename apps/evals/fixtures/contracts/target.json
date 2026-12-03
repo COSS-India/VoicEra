@@ -1,0 +1,8 @@
+{
+  "instance": "staging",
+  "ws_url": "wss://staging.example.com/agent/org_123/agent_456",
+  "agent_id": "agent_456",
+  "api_base_url": "https://staging.example.com/api/v1",
+  "credential_ref": "staging-service-user",
+  "agent_category": "websocket"
+}

@@ -1,0 +1,417 @@
+{
+  "$defs": {
+    "BehaviourEvent": {
+      "additionalProperties": false,
+      "description": "A planned behaviour fired.",
+      "properties": {
+        "t": {
+          "description": "Seconds from socket open.",
+          "minimum": 0,
+          "title": "T",
+          "type": "number"
+        },
+        "type": {
+          "const": "behaviour",
+          "default": "behaviour",
+          "title": "Type",
+          "type": "string"
+        },
+        "behaviour_id": {
+          "title": "Behaviour Id",
+          "type": "string"
+        },
+        "behaviour": {
+          "enum": [
+            "pause",
+            "interrupt",
+            "ack",
+            "silence",
+            "clip",
+            "hangup"
+          ],
+          "title": "Behaviour",
+          "type": "string"
+        },
+        "turn": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Turn"
+        }
+      },
+      "required": [
+        "t",
+        "behaviour_id",
+        "behaviour"
+      ],
+      "title": "BehaviourEvent",
+      "type": "object"
+    },
+    "BehaviourSkipped": {
+      "additionalProperties": false,
+      "description": "A planned behaviour's trigger never came. Checks that depend on it are inconclusive.",
+      "properties": {
+        "t": {
+          "description": "Seconds from socket open.",
+          "minimum": 0,
+          "title": "T",
+          "type": "number"
+        },
+        "type": {
+          "const": "behaviour_skipped",
+          "default": "behaviour_skipped",
+          "title": "Type",
+          "type": "string"
+        },
+        "behaviour_id": {
+          "title": "Behaviour Id",
+          "type": "string"
+        },
+        "behaviour": {
+          "enum": [
+            "pause",
+            "interrupt",
+            "ack",
+            "silence",
+            "clip",
+            "hangup"
+          ],
+          "title": "Behaviour",
+          "type": "string"
+        },
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "behaviour_id",
+        "behaviour",
+        "reason"
+      ],
+      "title": "BehaviourSkipped",
+      "type": "object"
+    },
+    "CallerError": {
+      "additionalProperties": false,
+      "description": "A fault on the caller's side. It makes the call invalid (SC-10).",
+      "properties": {
+        "t": {
+          "description": "Seconds from socket open.",
+          "minimum": 0,
+          "title": "T",
+          "type": "number"
+        },
+        "type": {
+          "const": "caller_error",
+          "default": "caller_error",
+          "title": "Type",
+          "type": "string"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        },
+        "stage": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Where it failed, e.g. ``stt``, ``llm``, ``tts``, ``transport``.",
+          "title": "Stage"
+        }
+      },
+      "required": [
+        "t",
+        "message"
+      ],
+      "title": "CallerError",
+      "type": "object"
+    },
+    "CallerRating": {
+      "additionalProperties": false,
+      "description": "The caller's own satisfaction, written after the call.",
+      "properties": {
+        "t": {
+          "description": "Seconds from socket open.",
+          "minimum": 0,
+          "title": "T",
+          "type": "number"
+        },
+        "type": {
+          "const": "caller_rating",
+          "default": "caller_rating",
+          "title": "Type",
+          "type": "string"
+        },
+        "rating": {
+          "maximum": 10,
+          "minimum": 0,
+          "title": "Rating",
+          "type": "integer"
+        },
+        "reason": {
+          "description": "One line.",
+          "title": "Reason",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "rating",
+        "reason"
+      ],
+      "title": "CallerRating",
+      "type": "object"
+    },
+    "ClearAudioReceived": {
+      "additionalProperties": false,
+      "description": "The agent told the caller to drop queued audio (it was interrupted).",
+      "properties": {
+        "t": {
+          "description": "Seconds from socket open.",
+          "minimum": 0,
+          "title": "T",
+          "type": "number"
+        },
+        "type": {
+          "const": "clear_audio_received",
+          "default": "clear_audio_received",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t"
+      ],
+      "title": "ClearAudioReceived",
+      "type": "object"
+    },
+    "GaveUp": {
+      "additionalProperties": false,
+      "description": "The persona abandoned its goal. Ground truth for the disengagement judge.",
+      "properties": {
+        "t": {
+          "description": "Seconds from socket open.",
+          "minimum": 0,
+          "title": "T",
+          "type": "number"
+        },
+        "type": {
+          "const": "gave_up",
+          "default": "gave_up",
+          "title": "Type",
+          "type": "string"
+        },
+        "turn": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Turn"
+        },
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "reason"
+      ],
+      "title": "GaveUp",
+      "type": "object"
+    },
+    "SocketClosed": {
+      "additionalProperties": false,
+      "properties": {
+        "t": {
+          "description": "Seconds from socket open.",
+          "minimum": 0,
+          "title": "T",
+          "type": "number"
+        },
+        "type": {
+          "const": "socket_closed",
+          "default": "socket_closed",
+          "title": "Type",
+          "type": "string"
+        },
+        "by": {
+          "description": "Who ended the call.",
+          "enum": [
+            "caller",
+            "agent",
+            "timeout"
+          ],
+          "title": "By",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "by"
+      ],
+      "title": "SocketClosed",
+      "type": "object"
+    },
+    "SocketOpen": {
+      "additionalProperties": false,
+      "properties": {
+        "t": {
+          "description": "Seconds from socket open.",
+          "minimum": 0,
+          "title": "T",
+          "type": "number"
+        },
+        "type": {
+          "const": "socket_open",
+          "default": "socket_open",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t"
+      ],
+      "title": "SocketOpen",
+      "type": "object"
+    },
+    "UtteranceEnd": {
+      "additionalProperties": false,
+      "description": "The exact moment the caller finished speaking. Latency and dead air count from it.",
+      "properties": {
+        "t": {
+          "description": "Seconds from socket open.",
+          "minimum": 0,
+          "title": "T",
+          "type": "number"
+        },
+        "type": {
+          "const": "utterance_end",
+          "default": "utterance_end",
+          "title": "Type",
+          "type": "string"
+        },
+        "turn": {
+          "minimum": 1,
+          "title": "Turn",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "t",
+        "turn"
+      ],
+      "title": "UtteranceEnd",
+      "type": "object"
+    },
+    "UtteranceStart": {
+      "additionalProperties": false,
+      "properties": {
+        "t": {
+          "description": "Seconds from socket open.",
+          "minimum": 0,
+          "title": "T",
+          "type": "number"
+        },
+        "type": {
+          "const": "utterance_start",
+          "default": "utterance_start",
+          "title": "Type",
+          "type": "string"
+        },
+        "turn": {
+          "minimum": 1,
+          "title": "Turn",
+          "type": "integer"
+        },
+        "text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "What the caller says: the scripted line or the persona's reply.",
+          "title": "Text"
+        }
+      },
+      "required": [
+        "t",
+        "turn"
+      ],
+      "title": "UtteranceStart",
+      "type": "object"
+    }
+  },
+  "discriminator": {
+    "mapping": {
+      "behaviour": "#/$defs/BehaviourEvent",
+      "behaviour_skipped": "#/$defs/BehaviourSkipped",
+      "caller_error": "#/$defs/CallerError",
+      "caller_rating": "#/$defs/CallerRating",
+      "clear_audio_received": "#/$defs/ClearAudioReceived",
+      "gave_up": "#/$defs/GaveUp",
+      "socket_closed": "#/$defs/SocketClosed",
+      "socket_open": "#/$defs/SocketOpen",
+      "utterance_end": "#/$defs/UtteranceEnd",
+      "utterance_start": "#/$defs/UtteranceStart"
+    },
+    "propertyName": "type"
+  },
+  "oneOf": [
+    {
+      "$ref": "#/$defs/SocketOpen"
+    },
+    {
+      "$ref": "#/$defs/UtteranceStart"
+    },
+    {
+      "$ref": "#/$defs/UtteranceEnd"
+    },
+    {
+      "$ref": "#/$defs/BehaviourEvent"
+    },
+    {
+      "$ref": "#/$defs/BehaviourSkipped"
+    },
+    {
+      "$ref": "#/$defs/ClearAudioReceived"
+    },
+    {
+      "$ref": "#/$defs/CallerError"
+    },
+    {
+      "$ref": "#/$defs/GaveUp"
+    },
+    {
+      "$ref": "#/$defs/CallerRating"
+    },
+    {
+      "$ref": "#/$defs/SocketClosed"
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "schema_version": "1",
+  "call_id": "call_789",
+  "kind": "eval",
+  "instance": "staging",
+  "mode": "full",
+  "run_id": "run_001",
+  "scenario_id": "barge_in_valid_interruption",
+  "condition": null,
+  "repeat": 1,
+  "files": {
+    "caller_recording": "caller_recording.wav",
+    "caller_log": "caller_log.jsonl",
+    "platform_recording": "platform_recording.wav",
+    "provider_recording": null,
+    "call_metrics": "call_metrics.json",
+    "transcript": "transcript.txt",
+    "transcript_jsonl": null,
+    "call": "call.json"
+  },
+  "created_at": "2026-12-02T10:15:00Z"
+}

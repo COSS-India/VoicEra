@@ -1,0 +1,332 @@
+{
+  "$defs": {
+    "Evidence": {
+      "additionalProperties": false,
+      "description": "Where in a call a result or finding comes from.",
+      "properties": {
+        "t": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Seconds from call start.",
+          "title": "T"
+        },
+        "turn": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Turn"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Note"
+        }
+      },
+      "title": "Evidence",
+      "type": "object"
+    },
+    "ScorerResult": {
+      "additionalProperties": false,
+      "description": "One grader's output on one call.\n\nVerdict rules: a check whose inputs are ``not_available`` or ``error``,\nwhose behaviour was skipped, or whose judge is not yet calibrated is\n``inconclusive``. Never ``pass`` by default.",
+      "properties": {
+        "scorer_id": {
+          "title": "Scorer Id",
+          "type": "string"
+        },
+        "scorer_version": {
+          "title": "Scorer Version",
+          "type": "integer"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Raw value; ``None`` means not available (e.g. black-box).",
+          "title": "Value"
+        },
+        "unit": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Unit"
+        },
+        "score": {
+          "anyOf": [
+            {
+              "maximum": 10,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "PRD 0–10 scale (10 = ideal); ``None`` where no mapping is defined yet.",
+          "title": "Score"
+        },
+        "per_turn": {
+          "anyOf": [
+            {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Per Turn"
+        },
+        "verdict": {
+          "anyOf": [
+            {
+              "enum": [
+                "pass",
+                "fail",
+                "inconclusive"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Scenario checks only.",
+          "title": "Verdict"
+        },
+        "gate": {
+          "default": false,
+          "description": "Copied from the scenario check.",
+          "title": "Gate",
+          "type": "boolean"
+        },
+        "threshold": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Threshold"
+        },
+        "evidence": {
+          "items": {
+            "$ref": "#/$defs/Evidence"
+          },
+          "title": "Evidence",
+          "type": "array"
+        },
+        "status": {
+          "default": "ok",
+          "enum": [
+            "ok",
+            "not_available",
+            "error"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Judge model id; judge-based results only.",
+          "title": "Model"
+        }
+      },
+      "required": [
+        "scorer_id",
+        "scorer_version",
+        "value"
+      ],
+      "title": "ScorerResult",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Everything scoring decided about one call.",
+  "properties": {
+    "schema_version": {
+      "default": "1",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "run_id": {
+      "title": "Run Id",
+      "type": "string"
+    },
+    "call_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Call Id"
+    },
+    "scenario_id": {
+      "title": "Scenario Id",
+      "type": "string"
+    },
+    "condition": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Condition"
+    },
+    "repeat": {
+      "description": "Repeat number, from 1.",
+      "minimum": 1,
+      "title": "Repeat",
+      "type": "integer"
+    },
+    "attempt": {
+      "default": 1,
+      "description": "2 or 3 after an invalid attempt was rerun.",
+      "minimum": 1,
+      "title": "Attempt",
+      "type": "integer"
+    },
+    "status": {
+      "enum": [
+        "completed",
+        "failed",
+        "invalid"
+      ],
+      "title": "Status",
+      "type": "string"
+    },
+    "invalid_reason": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "The validity check that failed (SC-10).",
+      "title": "Invalid Reason"
+    },
+    "verdict": {
+      "anyOf": [
+        {
+          "enum": [
+            "pass",
+            "fail",
+            "inconclusive"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "``fail`` if any check fails; else ``inconclusive`` if any is; else ``pass``.",
+      "title": "Verdict"
+    },
+    "excluded_turns": {
+      "description": "Caller turns left out of STT scoring because the caller misspoke.",
+      "items": {
+        "type": "integer"
+      },
+      "title": "Excluded Turns",
+      "type": "array"
+    },
+    "bundle_uri": {
+      "title": "Bundle Uri",
+      "type": "string"
+    },
+    "results": {
+      "items": {
+        "$ref": "#/$defs/ScorerResult"
+      },
+      "title": "Results",
+      "type": "array"
+    },
+    "versions": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "description": "Suite, scorer config, judge prompts, caller and judge model ids, agent snapshot hash.",
+      "title": "Versions",
+      "type": "object"
+    }
+  },
+  "required": [
+    "run_id",
+    "call_id",
+    "scenario_id",
+    "condition",
+    "repeat",
+    "status",
+    "verdict",
+    "bundle_uri",
+    "results",
+    "versions"
+  ],
+  "title": "CallResult",
+  "type": "object"
+}

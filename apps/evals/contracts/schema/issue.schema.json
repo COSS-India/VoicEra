@@ -1,0 +1,178 @@
+{
+  "$defs": {
+    "IssueExample": {
+      "additionalProperties": false,
+      "properties": {
+        "call_id": {
+          "title": "Call Id",
+          "type": "string"
+        },
+        "t": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "T"
+        },
+        "clip_uri": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Audio clip of ±5 s around ``t``.",
+          "title": "Clip Uri"
+        }
+      },
+      "required": [
+        "call_id"
+      ],
+      "title": "IssueExample",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Findings that share a cause, with the layer most likely at fault.",
+  "properties": {
+    "schema_version": {
+      "default": "1",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "issue_id": {
+      "title": "Issue Id",
+      "type": "string"
+    },
+    "analysis_id": {
+      "title": "Analysis Id",
+      "type": "string"
+    },
+    "title": {
+      "title": "Title",
+      "type": "string"
+    },
+    "signature": {
+      "description": "Stable key: check or cluster + scenario category + layer.",
+      "title": "Signature",
+      "type": "string"
+    },
+    "suspected_layer": {
+      "enum": [
+        "orchestration",
+        "stt",
+        "tts",
+        "llm",
+        "eval",
+        "needs_triage"
+      ],
+      "title": "Suspected Layer",
+      "type": "string"
+    },
+    "confidence": {
+      "maximum": 1,
+      "minimum": 0,
+      "title": "Confidence",
+      "type": "number"
+    },
+    "reason": {
+      "description": "Which attribution rule fired, and why.",
+      "title": "Reason",
+      "type": "string"
+    },
+    "finding_ids": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Finding Ids",
+      "type": "array"
+    },
+    "count": {
+      "minimum": 0,
+      "title": "Count",
+      "type": "integer"
+    },
+    "call_ids": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Call Ids",
+      "type": "array"
+    },
+    "intermittency": {
+      "anyOf": [
+        {
+          "additionalProperties": true,
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "E.g. ``{\"failed\": 3, \"total\": 9, \"rate\": 0.33}``.",
+      "title": "Intermittency"
+    },
+    "status_vs_previous": {
+      "anyOf": [
+        {
+          "enum": [
+            "new",
+            "still_failing",
+            "fixed"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Status Vs Previous"
+    },
+    "first_seen": {
+      "format": "date-time",
+      "title": "First Seen",
+      "type": "string"
+    },
+    "last_seen": {
+      "format": "date-time",
+      "title": "Last Seen",
+      "type": "string"
+    },
+    "examples": {
+      "description": "Up to 3.",
+      "items": {
+        "$ref": "#/$defs/IssueExample"
+      },
+      "maxItems": 3,
+      "title": "Examples",
+      "type": "array"
+    }
+  },
+  "required": [
+    "issue_id",
+    "analysis_id",
+    "title",
+    "signature",
+    "suspected_layer",
+    "confidence",
+    "reason",
+    "finding_ids",
+    "count",
+    "call_ids",
+    "first_seen",
+    "last_seen",
+    "examples"
+  ],
+  "title": "Issue",
+  "type": "object"
+}
