@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/Button";
 import { Spinner } from "@/components/ui/Spinner";
 import { useAuth } from "@/components/AuthProvider";
 import { createAgent, updateAgent } from "@/lib/api-client";
-import { formToAgentCreatePayload } from "@/lib/agent-mapper";
+import { formToAgentCreatePayload, isTelephonyDelivery } from "@/lib/agent-mapper";
 import { resolveSaveCatalogs } from "@/lib/language-stacks";
 import { BrowserCallSession } from "@/components/call/BrowserCallSession";
 import {
@@ -30,6 +30,10 @@ interface ReviewStepProps {
    * unmounting when the user navigates elsewhere and comes back — otherwise a
    * "create"-mode draft agent would get re-created (and 409) on every revisit. */
   agentId: string | null;
+  /** Category of the agent as last saved on the server. The runtime routes the
+   * call by this (not by unsaved form edits), so it decides whether the browser
+   * test call can work. Null until the agent exists. */
+  savedCategory: AgentApiResponse["agent_category"] | null;
   /** Called after every successful create/update, so the parent can store the id. */
   onAgentSaved: (agent: AgentApiResponse) => void;
   /** "create" mode only — moves on once the draft agent is ready. */
@@ -265,6 +269,7 @@ export function ReviewStep({
   onChange,
   mode = "create",
   agentId,
+  savedCategory,
   onAgentSaved,
   onFinish,
   onEditStep,
@@ -272,6 +277,20 @@ export function ReviewStep({
   const { session } = useAuth();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+
+  // The browser test call opens a Pipecat WebSocket to /agent/{org}/{agent}.
+  // For a telephony agent the runtime waits for a provider media-stream
+  // "start" frame the browser never sends, so the call fails. Only offer it
+  // for WebSocket agents; telephony agents are tested from the dashboard
+  // once a phone number is linked.
+  const formIsTelephony = isTelephonyDelivery(form.delivery);
+  const isTelephony = savedCategory ? savedCategory === "telephony" : formIsTelephony;
+  const deliveryUnsaved = savedCategory !== null && formIsTelephony !== (savedCategory === "telephony");
+  const telephonyName =
+    catalogs.telephonyProviders[form.delivery]?.name ||
+    Object.values(catalogs.telephonyProviders).find((p) => p.provider === form.delivery)?.name ||
+    form.delivery ||
+    "your telephony provider";
 
   async function handleSubmit() {
     setSaving(true);
@@ -328,8 +347,23 @@ export function ReviewStep({
 
       {error ? <span className="text-[12.5px] text-v-danger">{error}</span> : null}
 
+      {deliveryUnsaved ? (
+        <span className="text-[12.5px] text-v-muted">
+          You changed the delivery setting. Click Save changes to apply it before testing.
+        </span>
+      ) : null}
+
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_minmax(280px,360px)]">
-        {agentId && session?.orgId ? (
+        {isTelephony ? (
+          <div className="flex min-h-[260px] flex-col items-center justify-center gap-2 rounded-v-md border border-dashed border-v-line bg-white p-8 text-center">
+            <span className="text-sm font-semibold text-v-fg">Phone test call</span>
+            <span className="max-w-sm text-[13px] font-light text-v-muted">
+              {agentId
+                ? `This agent answers calls through ${telephonyName}, so it can't be tested in the browser. Link a phone number to it, then use Test Call on the agent's card in the dashboard.`
+                : `This agent will answer calls through ${telephonyName}. After you create it, link a phone number and use Test Call on the agent's card in the dashboard.`}
+            </span>
+          </div>
+        ) : agentId && session?.orgId ? (
           <BrowserCallSession orgId={session.orgId} agentId={agentId} agentName={form.name} />
         ) : (
           <div className="flex min-h-[260px] flex-col items-center justify-center gap-2 rounded-v-md border border-dashed border-v-line bg-white p-8 text-center">
