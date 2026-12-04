@@ -551,8 +551,10 @@ class AgentTelephonyAttachment(BaseModel):
     """Provider application attachment (null until telephony slice)."""
 
     provider: str
-    application_id: str
+    # None when the platform's shared sandbox credentials are used.
+    application_id: Optional[str] = None
     answer_url: str
+    source: Optional[str] = None
     # Optional for agents provisioned before hangup URLs were always set.
     hangup_url: Optional[str] = None
 

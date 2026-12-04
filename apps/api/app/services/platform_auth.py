@@ -7,6 +7,9 @@ there is nothing to migrate, and no tenant can read, overwrite or delete them.
 
 Org-owned credentials always win — an organisation that brings its own key is
 billed on its own account.
+
+Telephony providers are never supplied by the platform, except ``plivo`` when
+``SANDBOX_SHARED_NUMBER`` is set (sandbox calls from one shared number).
 """
 
 from __future__ import annotations
@@ -29,6 +32,13 @@ SOURCE_PLATFORM = "platform"
 
 class PlatformAuthConfigError(ValueError):
     """Raised when ``PLATFORM_PROVIDER_AUTH`` cannot be parsed or validated."""
+
+
+def _rejected_telephony_provider(provider: str) -> bool:
+    """True for telephony providers the platform may not supply (only sandbox plivo is allowed)."""
+    return telephony_level_auth(provider) is not None and not (
+        provider == "plivo" and bool(settings.SANDBOX_SHARED_NUMBER.strip())
+    )
 
 
 @lru_cache(maxsize=1)
@@ -56,14 +66,16 @@ def _credentials() -> dict[str, dict[str, Any]]:
             raise PlatformAuthConfigError(
                 f"PLATFORM_PROVIDER_AUTH[{provider!r}] must be an object of secret fields"
             )
-        if telephony_level_auth(provider) is not None:
+        if _rejected_telephony_provider(provider):
             # Rejected loudly rather than ignored: a platform telephony key
             # would let any signup provision applications on the platform's
             # account and consume its numbers, and nothing in the limits layer
-            # meters that. agent_telephony_service reads org credentials only.
+            # meters that. Only the sandbox plivo key is allowed, and
+            # agent_telephony_service never provisions or links on it.
             raise PlatformAuthConfigError(
                 f"PLATFORM_PROVIDER_AUTH[{provider!r}]: telephony providers cannot "
-                "be supplied by the platform — each organisation must connect its own"
+                "be supplied by the platform — each organisation must connect its own "
+                "(plivo is allowed only when SANDBOX_SHARED_NUMBER is set)"
             )
         try:
             # Same validation an org admin's payload gets: unknown provider,

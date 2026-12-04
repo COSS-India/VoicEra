@@ -475,10 +475,13 @@ async def test_detach_from_agent_clears_link(
 
 
 @pytest.mark.asyncio
+@patch("app.services.agent_telephony_service._require_org_source")
 @patch(
     "app.services.agent_telephony_service.load_telephony_client",
 )
-async def test_list_provider_numbers_wrapper(load_client_mock: MagicMock) -> None:
+async def test_list_provider_numbers_wrapper(
+    load_client_mock: MagicMock, _org_source_mock: MagicMock
+) -> None:
     from app.services.agent_telephony_service import list_provider_numbers
 
     client = AsyncMock()
@@ -492,10 +495,13 @@ async def test_list_provider_numbers_wrapper(load_client_mock: MagicMock) -> Non
 
 
 @pytest.mark.asyncio
+@patch("app.services.agent_telephony_service._require_org_source")
 @patch(
     "app.services.agent_telephony_service.load_telephony_client",
 )
-async def test_link_number_wrapper_raises(load_client_mock: MagicMock) -> None:
+async def test_link_number_wrapper_raises(
+    load_client_mock: MagicMock, _org_source_mock: MagicMock
+) -> None:
     from app.services.agent_telephony_service import link_number
 
     client = AsyncMock()
