@@ -86,7 +86,7 @@ Listing events with `GET /events` is not recorded; exports are.
 
 The same filters as `GET /events`, streamed as CSV, newest first.
 
-* Columns: `id`, `ts`, `type`, `outcome`, `actor_type`, `actor_id`, `actor_role`, `target_type`, `target_id`, `target_name`, `related` (`type:id (name)` entries separated by `; `), `ip`, `user_agent`, `data`.
+* Columns: `id`, `timestamp_utc` (the event's `ts`), `type`, `outcome`, `actor_type`, `actor_id`, `actor_role`, `target_type`, `target_id`, `target_name`, `related` (`type:id (name)` entries separated by `; `), `ip`, `user_agent`, `data`.
 * Capped at `EVENTLOG_EXPORT_MAX_ROWS` (default 100,000). When rows were cut, the last line is `# truncated: export is limited to N rows`.
 * Cells starting with `=`, `+`, `-`, `@`, tab, or carriage return are prefixed with `'`, so spreadsheets do not evaluate them.
 * Each export is recorded as `events.exported` before the file streams.

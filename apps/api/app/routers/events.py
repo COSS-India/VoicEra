@@ -32,9 +32,10 @@ EARLIEST = datetime(1970, 1, 1, tzinfo=timezone.utc)
 MAX_FILTER_LENGTH = 256
 # ``type:id``: room for the longest resource type plus a full-length id.
 MAX_RESOURCE_FILTER_LENGTH = MAX_FILTER_LENGTH + 64
+
 CSV_COLUMNS = (
     "id",
-    "ts",
+    "timestamp_utc",
     "type",
     "outcome",
     "actor_type",

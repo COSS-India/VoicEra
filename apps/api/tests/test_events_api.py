@@ -298,7 +298,7 @@ def test_export_streams_csv_and_records_export(
     assert tuple(header) == events_router.CSV_COLUMNS
     assert dict(zip(header, row)) == {
         "id": str(fake_store.docs[0]["_id"]),
-        "ts": "2026-11-20T09:41:12.381Z",
+        "timestamp_utc": "2026-11-20T09:41:12.381Z",
         "type": "call.transcript.viewed",
         "outcome": "success",
         "actor_type": "user",
