@@ -11,7 +11,7 @@ from typing import Any
 from urllib.parse import urlencode
 
 from app.config import settings
-from app.services import auth_service
+from app.services import auth_service, platform_auth
 from apps.telephony.registry import build_config, create_client, registered_providers
 
 logger = logging.getLogger(__name__)
@@ -102,9 +102,8 @@ def get_provider_dial_credentials(org_id: str, provider: str) -> dict[str, Any]:
     settings fields the provider model exposes), then forces ``base_url``
     from the registered config.
     """
-    config = _build_config(org_id, provider)
-    stored = auth_service.get_provider_auth(org_id, provider) or {}
-    auth = dict(stored.get("auth") or {})
+    config, _ = _build_config(org_id, provider)
+    auth = dict(_resolve_auth(org_id, _require_provider(provider))[0])
     for key, value in _nonempty_config_fields(config).items():
         auth.setdefault(key, value)
     result: dict[str, Any] = {
@@ -116,19 +115,20 @@ def get_provider_dial_credentials(org_id: str, provider: str) -> dict[str, Any]:
     return result
 
 
-def _build_config(org_id: str, provider: str):
-    provider = _require_provider(provider)
-
-    # Org credentials only — no platform fallback. A platform telephony key
-    # would let any signup provision applications on the platform's account.
-    stored = auth_service.get_provider_auth(org_id, provider)
-    if not stored or not stored.get("auth"):
+def _resolve_auth(org_id: str, provider: str) -> tuple[dict[str, Any], str]:
+    """Org credentials first, then the sandbox platform key (plivo only)."""
+    resolved = platform_auth.resolve(org_id, provider)
+    if resolved is None:
         raise AgentTelephonyError(
             f"Telephony credentials for provider '{provider}' are not configured "
             f"for this organisation. Configure them via POST /auth."
         )
+    return resolved
 
-    auth = stored["auth"]
+
+def _build_config(org_id: str, provider: str):
+    provider = _require_provider(provider)
+    auth, source = _resolve_auth(org_id, provider)
 
     # Pass all stored secret fields so provider-specific secrets reach
     # build_config without vendor branches here.
@@ -150,12 +150,24 @@ def _build_config(org_id: str, provider: str):
             f"Incomplete telephony credentials for provider '{provider}' "
             f"(auth_id and auth_token required)."
         )
-    return config
+    return config, source
+
+
+def credential_source(org_id: str, provider: str) -> str:
+    """``"org"`` or ``"platform"`` — whose credentials this org's calls use."""
+    return _build_config(org_id, provider)[1]
+
+
+def _require_org_source(org_id: str, provider: str) -> None:
+    if credential_source(org_id, provider) == platform_auth.SOURCE_PLATFORM:
+        raise AgentTelephonyError(
+            "Phone numbers are managed by the sandbox", status_code=409
+        )
 
 
 def load_telephony_client(org_id: str, provider: str):
     """Return a configured telephony client for ``provider``."""
-    config = _build_config(org_id, provider)
+    config, _ = _build_config(org_id, provider)
     return create_client(config)
 
 
@@ -196,6 +208,16 @@ async def provision_application(
     """
     provider = _require_provider(provider)
     answer_url, hangup_url = build_answer_urls(org_id, agent_id)
+    _, source = _resolve_auth(org_id, provider)
+    if source == platform_auth.SOURCE_PLATFORM:
+        # Shared sandbox account: nothing is created on it.
+        return {
+            "provider": provider,
+            "application_id": None,
+            "answer_url": answer_url,
+            "hangup_url": hangup_url,
+            "source": source,
+        }
     client = load_telephony_client(org_id, provider)
     result = await client.create_application(agent_id, answer_url)
     _raise_on_fail(result, "application creation")
@@ -208,6 +230,7 @@ async def provision_application(
     attachment = _attachment_from_result(
         provider, org_id, agent_id, str(application_id)
     )
+    attachment["source"] = source
     if result.get("answer_url"):
         attachment["answer_url"] = str(result["answer_url"])
     if "hangup_url" in result:
@@ -269,6 +292,7 @@ async def rename_application(
 async def list_provider_numbers(org_id: str, provider: str) -> list[str]:
     """List phone numbers on the org's provider account."""
     provider = _require_provider(provider)
+    _require_org_source(org_id, provider)
     client = load_telephony_client(org_id, provider)
     result = await client.list_numbers()
     _raise_on_fail(result, "list numbers")
@@ -290,6 +314,7 @@ async def link_number(
     to a websocket (ignored by providers that only need application binding).
     """
     provider = _require_provider(provider)
+    _require_org_source(org_id, provider)
     client = load_telephony_client(org_id, provider)
     result = await client.link_number(
         phone_number,
@@ -302,6 +327,7 @@ async def link_number(
 async def unlink_number(org_id: str, provider: str, phone_number: str) -> None:
     """Unbind a phone number from its provider application."""
     provider = _require_provider(provider)
+    _require_org_source(org_id, provider)
     client = load_telephony_client(org_id, provider)
     result = await client.unlink_number(phone_number)
     _raise_on_fail(result, "unlink number")

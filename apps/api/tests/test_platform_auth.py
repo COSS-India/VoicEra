@@ -124,3 +124,61 @@ def test_validate_config_accepts_a_good_blob(monkeypatch):
     _set_env(monkeypatch, json.dumps({"openai": {"api_key": "platform-key"}}))
     platform_auth.validate_config()
     assert platform_auth.providers() == frozenset({"openai"})
+
+
+_PLIVO = {"plivo": {"auth_id": "id", "auth_token": "tok"}}
+
+
+def test_plivo_rejected_without_shared_number(monkeypatch):
+    monkeypatch.setattr(platform_auth.settings, "SANDBOX_SHARED_NUMBER", "")
+    _set_env(monkeypatch, json.dumps(_PLIVO))
+    with pytest.raises(PlatformAuthConfigError):
+        platform_auth.validate_config()
+
+
+def test_plivo_accepted_with_shared_number(monkeypatch):
+    monkeypatch.setattr(platform_auth.settings, "SANDBOX_SHARED_NUMBER", "+14155550123")
+    _set_env(monkeypatch, json.dumps(_PLIVO))
+    with patch(
+        "app.services.platform_auth.auth_service.get_provider_auth",
+        side_effect=_stored(None),
+    ):
+        resolved = platform_auth.resolve("org-1", "plivo")
+    assert resolved == ({"auth_id": "id", "auth_token": "tok"}, "platform")
+
+
+def test_other_telephony_provider_still_rejected_with_shared_number(monkeypatch):
+    monkeypatch.setattr(platform_auth.settings, "SANDBOX_SHARED_NUMBER", "+14155550123")
+    _set_env(
+        monkeypatch,
+        json.dumps({"go2market": {"auth_id": "id", "auth_token": "tok"}}),
+    )
+    with pytest.raises(PlatformAuthConfigError):
+        platform_auth.validate_config()
+
+
+def test_org_plivo_credentials_win_over_platform(monkeypatch):
+    monkeypatch.setattr(platform_auth.settings, "SANDBOX_SHARED_NUMBER", "+14155550123")
+    _set_env(monkeypatch, json.dumps(_PLIVO))
+    org_auth = {"auth_id": "org-id", "auth_token": "org-tok"}
+    with patch(
+        "app.services.platform_auth.auth_service.get_provider_auth",
+        side_effect=_stored(org_auth),
+    ):
+        assert platform_auth.resolve("org-1", "plivo") == (org_auth, "org")
+
+
+@pytest.mark.parametrize("value", ["12345", "+0123456789", "+1415"])
+def test_invalid_shared_number_fails_settings(value):
+    from app.config import Settings
+
+    with pytest.raises(Exception):
+        Settings(SANDBOX_SHARED_NUMBER=value)
+
+
+def test_valid_shared_number_is_stripped():
+    from app.config import Settings
+
+    assert Settings(SANDBOX_SHARED_NUMBER=" +14155550123 ").SANDBOX_SHARED_NUMBER == (
+        "+14155550123"
+    )

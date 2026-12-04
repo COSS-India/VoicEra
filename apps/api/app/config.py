@@ -2,6 +2,7 @@
 
 import ipaddress
 import logging
+import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -62,8 +63,13 @@ class Settings(BaseSettings):
             "JSON map of provider id → secret fields, used when an organisation "
             'has not connected that provider itself, e.g. {"deepgram":{"api_key":"…"}}. '
             "Empty disables platform credentials entirely. Telephony providers are "
-            "never resolved from here — see docs/developer/sandbox-onboarding-plan.md."
+            'never resolved from here, except "plivo" when SANDBOX_SHARED_NUMBER is set '
+            "— see docs/developer/sandbox-onboarding-plan.md."
         ),
+    )
+    SANDBOX_SHARED_NUMBER: str = Field(
+        default="",
+        description="E.164 caller ID for platform (sandbox) telephony. Empty = sandbox telephony off.",
     )
     SANDBOX_SEED_AGENTS: bool = Field(
         default=False,
@@ -191,6 +197,16 @@ class Settings(BaseSettings):
         if isinstance(value, str):
             return value.strip().lower() in {"1", "true", "yes", "on"}
         return False
+
+    @field_validator("SANDBOX_SHARED_NUMBER")
+    @classmethod
+    def _validate_shared_number(cls, value: str) -> str:
+        value = value.strip()
+        if value and not re.fullmatch(r"\+[1-9]\d{7,14}", value):
+            raise ValueError(
+                f"SANDBOX_SHARED_NUMBER must be E.164 (e.g. +14155550123), got {value!r}"
+            )
+        return value
 
     @field_validator("RATE_LIMIT_IP_ALLOWLIST")
     @classmethod

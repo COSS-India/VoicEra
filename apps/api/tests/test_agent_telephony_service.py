@@ -13,9 +13,13 @@ from app.services import agent_service
 from app.services.agent_telephony_service import (
     AgentTelephonyError,
     build_answer_urls,
+    credential_source,
     get_provider_dial_credentials,
+    link_number,
+    list_provider_numbers,
     load_telephony_client,
     provision_application,
+    unlink_number,
 )
 from app.services.agent_service import AgentNotFoundError
 
@@ -57,11 +61,16 @@ def test_build_answer_urls_missing_config(settings_mock: MagicMock) -> None:
 
 
 @pytest.mark.asyncio
+@patch(
+    "app.services.agent_telephony_service._resolve_auth",
+    return_value=({"auth_id": "a", "auth_token": "t"}, "org"),
+)
 @patch("app.services.agent_telephony_service.load_telephony_client")
 @patch("app.services.agent_telephony_service.build_answer_urls")
 async def test_provision_application_success(
     build_urls_mock: MagicMock,
     load_client_mock: MagicMock,
+    _resolve_mock: MagicMock,
 ) -> None:
     build_urls_mock.return_value = (
         "https://voice.example.com/answer?agent_id=x&org_id=org-1",
@@ -78,6 +87,7 @@ async def test_provision_application_success(
     assert attachment["provider"] == "vobiz"
     assert attachment["application_id"] == "app-99"
     assert attachment["hangup_url"] == attachment["answer_url"]
+    assert attachment["source"] == "org"
     client.create_application.assert_awaited_once_with(
         "agent-x",
         "https://voice.example.com/answer?agent_id=x&org_id=org-1",
@@ -200,3 +210,86 @@ def test_vi_client_default_from_number_from_auth(
     }
     client = load_telephony_client("org-1", "vi")
     assert client.default_from_number() == "+919769554706"
+
+
+_PLIVO_AUTH = {"auth_id": "plat-id", "auth_token": "plat-tok"}
+
+
+def _plivo_registered() -> None:
+    import apps.telephony.providers.plivo.config  # noqa: F401
+
+
+def _as_platform():
+    return patch(
+        "app.services.agent_telephony_service.platform_auth.resolve",
+        return_value=(dict(_PLIVO_AUTH), "platform"),
+    )
+
+
+@pytest.mark.asyncio
+@patch("app.services.agent_telephony_service.create_client")
+@patch(
+    "app.services.agent_telephony_service.settings.VOICE_SERVER_BASE_URL",
+    "https://voice.example.com",
+)
+async def test_provision_application_platform_makes_no_provider_call(
+    create_client_mock: MagicMock,
+) -> None:
+    _plivo_registered()
+    with _as_platform():
+        attachment = await provision_application("org-1", "plivo", "agent-x")
+    create_client_mock.assert_not_called()
+    assert attachment["application_id"] is None
+    assert attachment["source"] == "platform"
+    assert attachment["answer_url"].startswith("https://voice.example.com/answer?")
+
+
+@pytest.mark.asyncio
+@patch("app.services.agent_telephony_service.create_client")
+@pytest.mark.parametrize(
+    "call",
+    [
+        lambda: link_number("org-1", "plivo", "+1555", "app-1"),
+        lambda: unlink_number("org-1", "plivo", "+1555"),
+        lambda: list_provider_numbers("org-1", "plivo"),
+    ],
+    ids=["link", "unlink", "list"],
+)
+async def test_number_operations_refused_on_platform_source(
+    create_client_mock: MagicMock,
+    call,
+) -> None:
+    _plivo_registered()
+    with _as_platform(), pytest.raises(AgentTelephonyError) as exc:
+        await call()
+    assert exc.value.status_code == 409
+    create_client_mock.assert_not_called()
+
+
+def test_get_provider_dial_credentials_uses_platform_auth() -> None:
+    _plivo_registered()
+    with _as_platform():
+        creds = get_provider_dial_credentials("org-1", "plivo")
+    assert creds["auth_id"] == "plat-id"
+    assert creds["auth_token"] == "plat-tok"
+
+
+def test_credential_source_reports_platform_and_org() -> None:
+    _plivo_registered()
+    with _as_platform():
+        assert credential_source("org-1", "plivo") == "platform"
+    with patch(
+        "app.services.agent_telephony_service.platform_auth.resolve",
+        return_value=(dict(_PLIVO_AUTH), "org"),
+    ):
+        assert credential_source("org-1", "plivo") == "org"
+
+
+def test_no_credentials_anywhere_raises_not_configured() -> None:
+    _plivo_registered()
+    with patch(
+        "app.services.agent_telephony_service.platform_auth.resolve",
+        return_value=None,
+    ):
+        with pytest.raises(AgentTelephonyError, match="not configured"):
+            load_telephony_client("org-1", "plivo")
