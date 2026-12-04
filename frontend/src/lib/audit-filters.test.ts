@@ -1,9 +1,21 @@
-import { afterEach, describe, expect, it } from "vitest";
-import { auditDateRangeError, auditRangeBounds } from "@/lib/audit-filters";
+import { describe, expect, it } from "vitest";
+import { auditDateRangeError, auditRangeBounds, earliestAuditFrom, latestAuditTo } from "@/lib/audit-filters";
 
 // Midday local time on 3 Dec 2026.
 const NOW = new Date(2026, 11, 3, 12, 0, 0);
 const TOO_LONG = "The date range can't be longer than 366 days.";
+
+/** Runs `fn` with the process time zone set to `tz`, then restores it. */
+function inTimeZone(tz: string, fn: () => void) {
+  const original = process.env.TZ;
+  process.env.TZ = tz;
+  try {
+    fn();
+  } finally {
+    if (original === undefined) delete process.env.TZ;
+    else process.env.TZ = original;
+  }
+}
 
 describe("auditDateRangeError", () => {
   it("accepts empty and valid ranges", () => {
@@ -42,17 +54,34 @@ describe("auditDateRangeError", () => {
     expect(auditDateRangeError("", "1970-01-15", NOW)).toBe(message);
   });
 
-  describe("across a DST change", () => {
-    const originalTz = process.env.TZ;
-    afterEach(() => {
-      process.env.TZ = originalTz;
-    });
-
-    it("measures real elapsed time, as the API does", () => {
-      process.env.TZ = "Europe/Berlin";
+  it("measures real elapsed time across a DST change, as the API does", () => {
+    inTimeZone("Europe/Berlin", () => {
       // 365 calendar days, but CEST -> CET adds an hour: 366d 0h59m elapsed.
       expect(auditDateRangeError("2024-10-26", "2025-10-26", NOW)).toBe(TOO_LONG);
     });
+  });
+});
+
+describe("latestAuditTo / earliestAuditFrom", () => {
+  it("allow 365 calendar days between From and To", () => {
+    expect(latestAuditTo("2024-01-01", NOW)).toBe("2024-12-31");
+    expect(earliestAuditFrom("2024-12-31", NOW)).toBe("2024-01-01");
+  });
+
+  it("never offer a To date after today", () => {
+    expect(latestAuditTo("2026-06-01", NOW)).toBe("2026-12-03");
+  });
+
+  it("give up a day when a DST change makes 365 days too long", () => {
+    inTimeZone("Europe/Berlin", () => {
+      expect(latestAuditTo("2024-10-26", NOW)).toBe("2025-10-25");
+      expect(earliestAuditFrom("2025-10-26", NOW)).toBe("2024-10-27");
+    });
+  });
+
+  it("return nothing for an empty or invalid date", () => {
+    expect(latestAuditTo("", NOW)).toBe("");
+    expect(earliestAuditFrom("10000-01-01", NOW)).toBe("");
   });
 });
 
