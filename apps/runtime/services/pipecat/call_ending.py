@@ -7,24 +7,62 @@ from typing import Any
 from loguru import logger
 from pipecat.adapters.schemas.function_schema import FunctionSchema
 from pipecat.adapters.schemas.tools_schema import ToolsSchema
-from pipecat.frames.frames import EndWorkerFrame, FunctionCallResultProperties
+from pipecat.frames.frames import EndWorkerFrame, Frame, FunctionCallResultProperties, LLMContextFrame
 from pipecat.processors.aggregators.llm_context import LLMContext, NOT_GIVEN
-from pipecat.processors.frame_processor import FrameDirection
+from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
 from pipecat.services.llm_service import FunctionCallParams
 
 
-async def end_conversation(params: FunctionCallParams) -> None:
-    """End the conversation and shut down the bot.
+class CallEndingGate(FrameProcessor):
+    """Sits just before the model; once the call is ending, no request reaches it.
 
-    Call this when the user says goodbye or the task is complete.
+    Ending is graceful, so the goodbye already queued still plays. But speech
+    the caller makes around the goodbye can still be transcribed while the
+    call closes, start a new turn and send the model a request: Blue Dots'
+    bridge answered one as a fresh session, the reply was spoken, and the
+    close never completed (2026-12-07). Only model requests are dropped.
     """
-    # No model run after this result: the call is ending, and a follow-up
-    # request was answered as a fresh turn and spoken before the line closed
-    # (Blue Dots bridge, 2026-12-07).
-    await params.result_callback(
-        {"status": "ended"}, properties=FunctionCallResultProperties(run_llm=False)
-    )
-    await params.llm.push_frame(EndWorkerFrame(), FrameDirection.DOWNSTREAM)
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._closing = False
+
+    @property
+    def closing(self) -> bool:
+        return self._closing
+
+    def close(self) -> None:
+        self._closing = True
+
+    async def process_frame(self, frame: Frame, direction: FrameDirection) -> None:
+        await super().process_frame(frame, direction)
+        if self._closing and direction == FrameDirection.DOWNSTREAM and isinstance(frame, LLMContextFrame):
+            logger.info("Call ending: dropped a model request made after end_conversation")
+            return
+        await self.push_frame(frame, direction)
+
+
+def _make_end_conversation(gate: CallEndingGate | None):
+    # The docstring below is the tool description the model sees: keep it as is.
+    async def end_conversation(params: FunctionCallParams) -> None:
+        """End the conversation and shut down the bot.
+
+        Call this when the user says goodbye or the task is complete.
+        """
+        if gate is not None:
+            gate.close()
+        # No model run after this result: the call is ending, and a follow-up
+        # request was answered as a fresh turn and spoken before the line
+        # closed (Blue Dots bridge, 2026-12-07).
+        await params.result_callback(
+            {"status": "ended"}, properties=FunctionCallResultProperties(run_llm=False)
+        )
+        await params.llm.push_frame(EndWorkerFrame(), FrameDirection.DOWNSTREAM)
+
+    return end_conversation
+
+
+end_conversation = _make_end_conversation(None)
 
 
 def _call_ending_enabled(behaviour: dict[str, Any]) -> bool:
@@ -59,10 +97,15 @@ def configure_call_ending(
     *,
     context: LLMContext,
     agent_id: str | None = None,
-) -> None:
-    """Register end_conversation on the LLM context when call ending is enabled."""
-    if not _call_ending_enabled(behaviour):
-        return
+) -> CallEndingGate | None:
+    """Register end_conversation on the LLM context when call ending is enabled.
 
-    _append_tools(context, [end_conversation])
+    Returns the gate to place just before the model, or None when disabled.
+    """
+    if not _call_ending_enabled(behaviour):
+        return None
+
+    gate = CallEndingGate()
+    _append_tools(context, [_make_end_conversation(gate)])
     logger.info("Graceful LLM call ending enabled agent_id={}", agent_id)
+    return gate

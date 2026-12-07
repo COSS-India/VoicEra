@@ -137,7 +137,7 @@ def build_pipeline_components(
         context=context,
         aggregators=(user_aggregator, assistant_aggregator),
     )
-    configure_call_ending(
+    call_ending_gate = configure_call_ending(
         behaviour,
         context=context,
         agent_id=agent.get("agent_id"),
@@ -158,7 +158,8 @@ def build_pipeline_components(
     ]
     if kb_context_processor is not None:
         pipeline_processors.append(kb_context_processor)
-    tail: list[Any] = [llm, tts]
+    # The gate goes just before the model: once the call is ending, no request reaches it.
+    tail: list[Any] = ([call_ending_gate] if call_ending_gate is not None else []) + [llm, tts]
     if capture_tts_before_transport:
         # Record at TTS native rate before transport resamples for the wire.
         tail.extend([audiobuffer, transport.output()])
