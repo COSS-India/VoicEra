@@ -42,14 +42,14 @@ Every flag in the Dockerfile is there for a reason:
 | --- | --- |
 | Catalogue id | `gemma-4-26b-a4b` |
 | Name | Gemma 4 26B A4B |
-| Status | `ready` — run on an H200 NVL on 2026-12-03: ~35 GB reserved, streaming and tool calls verified |
+| Status | `ready` — run on an H200 NVL: streaming and tool calls verified; at 0.35 the KV cache holds 90,663 tokens (~11 requests at 8k context) |
 | Runtime | vLLM `v0.27.1`, with `transformers==5.14.1` pinned in the Dockerfile ([vllm#51744](https://github.com/vllm-project/vllm/issues/51744)) |
 | HuggingFace model | `google/gemma-4-26B-A4B-it` |
 | Architecture | mixture of experts: 25.2B parameters, ~3.8B active per token |
-| Quantization | int8 weight-only, set in the Dockerfile, ~26 GB of weights |
+| Quantization | int8 weight-only, set in the Dockerfile; weights plus overhead ~30 GiB |
 | Context | 8192, capped for telephony; the model natively does 262,144 |
 | Thinking | off unless a request enables it; the `gemma4` reasoning parser is set anyway |
-| Limits | `llm/gemma-4-26b-a4b/slot.env`: `VLLM_GPU_MEMORY_UTILIZATION=0.25`, `VLLM_MAX_NUM_SEQS=50` |
+| Limits | `llm/gemma-4-26b-a4b/slot.env`: `VLLM_GPU_MEMORY_UTILIZATION=0.35`, `VLLM_MAX_NUM_SEQS=50`. At 0.25 the KV cache held only 24,152 tokens (~3 requests at 8k) |
 | Provider | `apps/providers/local/gemma4`, listed in the LLM dropdown only while the slot is served |
 
 The flags and the reasons for each are in `llm/gemma-4-26b-a4b/README.md`. Without a system prompt the model can answer in markdown, so agents using it need a prompt that asks for plain spoken text.

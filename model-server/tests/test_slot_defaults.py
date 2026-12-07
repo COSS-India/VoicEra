@@ -105,7 +105,7 @@ def test_every_slot_env_sets_only_vllm_keys(model):
 
 
 def test_gemma_ships_limits_it_can_start_with():
-    """The reason slot.env exists: 0.10 cannot hold Gemma's ~26 GB of weights."""
+    """0.10 cannot hold the weights; 0.25 left ~3 requests of KV cache. 0.35 was measured."""
     text = (ROOT / "llm" / "gemma-4-26b-a4b" / "slot.env").read_text(encoding="utf-8")
     fraction = float(re.search(r"^VLLM_GPU_MEMORY_UTILIZATION=([\d.]+)", text, re.M).group(1))
-    assert fraction >= 0.25
+    assert fraction >= 0.35
