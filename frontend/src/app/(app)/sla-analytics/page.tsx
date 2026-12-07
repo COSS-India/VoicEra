@@ -1,29 +1,25 @@
 "use client";
 
-import { Suspense } from "react";
-import { useSearchParams } from "next/navigation";
-import { SlaAnalytics } from "@/components/dashboard/SlaAnalytics";
-import { useToast } from "@/components/ui/useToast";
+import { Suspense, useEffect } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 
-function SlaAnalyticsPageInner() {
-  const { notify, toastNode } = useToast();
+function SlaAnalyticsRedirect() {
+  const router = useRouter();
   const searchParams = useSearchParams();
-  const campaignId = searchParams.get("campaign");
 
-  return (
-    <>
-      <SlaAnalytics onNotify={notify} initialCampaignId={campaignId} />
-      {toastNode}
-    </>
-  );
+  useEffect(() => {
+    const params = new URLSearchParams(searchParams.toString());
+    params.set("view", "sla");
+    router.replace(`/telemetry?${params.toString()}`);
+  }, [router, searchParams]);
+
+  return null;
 }
 
 export default function SlaAnalyticsPage() {
   return (
-    <main className="flex w-full flex-col gap-6">
-      <Suspense fallback={null}>
-        <SlaAnalyticsPageInner />
-      </Suspense>
-    </main>
+    <Suspense fallback={null}>
+      <SlaAnalyticsRedirect />
+    </Suspense>
   );
 }

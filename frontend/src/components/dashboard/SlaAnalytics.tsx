@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { ClipboardCheck } from "lucide-react";
 import { SlaOverviewTab } from "@/components/dashboard/sla/SlaOverviewTab";
 import { SlaPerformanceTab } from "@/components/dashboard/sla/SlaPerformanceTab";
 import { Button } from "@/components/ui/Button";
@@ -73,38 +72,32 @@ export function SlaAnalytics({ initialCampaignId, onNotify }: Props) {
 
   return (
     <div className="flex w-full flex-col gap-6">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="flex flex-col gap-1">
-          <h1 className="flex items-center gap-2 text-[22px] font-extrabold tracking-[-.4px] text-v-fg">
-            <ClipboardCheck className="size-5 shrink-0 text-v-accent" strokeWidth={1.8} />
-            SLA analytics
-          </h1>
-          <p className="text-sm text-v-muted">
-            Campaign health overview and agreed targets versus actuals.
-          </p>
-        </div>
-
-        <div className="inline-flex rounded-v-md border border-v-line bg-v-soft p-1">
-          {(
-            [
-              { id: "overview", label: "Overview" },
-              { id: "performance", label: "Performance" },
-            ] as const
-          ).map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setTab(item.id)}
-              className={`cursor-pointer rounded-v-sm px-3.5 py-1.5 text-[13px] font-medium transition-colors ${
-                tab === item.id
-                  ? "bg-v-panel text-v-fg shadow-[var(--v-shadow-card)]"
-                  : "text-v-muted hover:text-v-fg"
-              }`}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
+      <div
+        role="tablist"
+        aria-label="SLA section"
+        className="inline-flex self-start rounded-v-md border border-v-line bg-v-soft p-1"
+      >
+        {(
+          [
+            { id: "overview", label: "Overview" },
+            { id: "performance", label: "Performance" },
+          ] as const
+        ).map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            role="tab"
+            aria-selected={tab === item.id}
+            onClick={() => setTab(item.id)}
+            className={`cursor-pointer rounded-v-sm px-3.5 py-1.5 text-[13px] font-medium transition-colors ${
+              tab === item.id
+                ? "bg-v-panel text-v-fg shadow-[var(--v-shadow-card)]"
+                : "text-v-muted hover:text-v-fg"
+            }`}
+          >
+            {item.label}
+          </button>
+        ))}
       </div>
 
       <div className="flex flex-col gap-3 rounded-v-md border border-v-line bg-v-soft/40 p-4">
