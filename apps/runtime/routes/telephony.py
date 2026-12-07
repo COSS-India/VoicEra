@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from datetime import datetime, timezone
+from typing import Any
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, Request
@@ -14,6 +15,7 @@ from apps.runtime.constants import telephony_sample_rate, voice_server_ws_base
 from apps.runtime.services.agent_routing import (
     AgentRoutingError,
     agent_category,
+    platform_call_provider,
     telephony_provider,
 )
 from apps.runtime.services.backend import BackendError, backend_client
@@ -67,6 +69,22 @@ def _websocket_url_for_agent(
     if call_id:
         return f"{base}?{urlencode({'call_id': call_id})}"
     return base
+
+
+async def _answer_provider(
+    agent: dict[str, Any],
+    agent_id: str,
+    org_id: str,
+    call_id: str | None,
+) -> str:
+    """Provider for an answered call; non-telephony agents only on platform calls."""
+    if agent_category(agent) == "telephony":
+        return telephony_provider(agent)
+    call_log = await backend_client.get_call(call_id, org_id) if call_id else None
+    provider = platform_call_provider(call_log)
+    if provider and str((call_log or {}).get("agent_id")) == agent_id:
+        return provider
+    raise AgentRoutingError("Agent is not a telephony agent")
 
 
 @router.api_route("/answer", methods=["GET", "POST"])
@@ -144,12 +162,7 @@ async def telephony_answer(request: Request) -> Response:
 
     try:
         agent = await backend_client.get_agent(agent_id, org_id)
-        if agent_category(agent) != "telephony":
-            return PlainTextResponse(
-                "Agent is not a telephony agent",
-                status_code=400,
-            )
-        provider = telephony_provider(agent)
+        provider = await _answer_provider(agent, agent_id, org_id, call_id)
 
         if not call_id:
             sid = webhook.provider_call_sid

@@ -11,6 +11,7 @@ from loguru import logger
 from apps.runtime.services.agent_routing import (
     AgentRoutingError,
     agent_category,
+    platform_call_provider,
     telephony_provider,
 )
 from apps.runtime.services.backend import BackendError, backend_client
@@ -33,6 +34,37 @@ async def _close_if_denied(websocket: WebSocket, exc: BackendError) -> bool:
     logger.warning("Call admission denied — closing: {}", exc)
     await websocket.close(code=1013, reason="Call limit reached")
     return True
+
+
+async def _prefetch_call_log(call_id: str | None, org_id: str) -> dict[str, Any] | None:
+    if not call_id:
+        return None
+    try:
+        return await backend_client.get_call(call_id, org_id)
+    except BackendError:
+        return None
+
+
+def _platform_log(call_log: dict[str, Any] | None, agent_id: str) -> dict[str, Any] | None:
+    """The CallLog if it is a live sandbox platform call for this agent."""
+    if (
+        platform_call_provider(call_log)
+        and str((call_log or {}).get("agent_id") or "") == agent_id
+        and not (call_log or {}).get("end_time_utc")
+    ):
+        return call_log
+    return None
+
+
+async def _mark_platform_in_progress(
+    call_log: dict[str, Any] | None, call_id: str | None, org_id: str
+) -> None:
+    if not call_id or not (call_log or {}).get("platform_telephony"):
+        return
+    try:
+        await backend_client.update_call(call_id, org_id, {"status": "in_progress"})
+    except BackendError as exc:
+        logger.warning("Platform call in_progress failed call_id={}: {}", call_id, exc)
 
 
 @router.websocket("/agent/{org_id}/{agent_id}")
@@ -60,11 +92,18 @@ async def agent_websocket(websocket: WebSocket, org_id: str, agent_id: str) -> N
             (agent.get("telephony") or {}).get("provider"),
         )
 
-        if category == "websocket":
+        prefetched = (
+            await _prefetch_call_log(call_id, org_id) if category == "websocket" else None
+        )
+        platform_log = _platform_log(prefetched, agent_id)
+
+        if category == "websocket" and platform_log is None:
             call_log: dict[str, Any] | None = None
             if call_id:
                 try:
-                    call_log = await backend_client.get_call(call_id, org_id)
+                    call_log = prefetched or await backend_client.get_call(
+                        call_id, org_id
+                    )
                     if str(call_log.get("call_type") or "") != "web":
                         logger.warning(
                             "Ignoring call_id={} — expected call_type=web, got {}",
@@ -142,7 +181,7 @@ async def agent_websocket(websocket: WebSocket, org_id: str, agent_id: str) -> N
             )
             return
 
-        provider = telephony_provider(agent)
+        provider = platform_call_provider(platform_log) or telephony_provider(agent)
 
         try:
             data = await recv_media_stream_start(websocket)
@@ -225,8 +264,8 @@ async def agent_websocket(websocket: WebSocket, org_id: str, agent_id: str) -> N
                     exc,
                 )
 
-        call_log: dict[str, Any] | None = None
-        if call_id:
+        call_log = platform_log
+        if call_id and call_log is None:
             try:
                 call_log = await backend_client.get_call(call_id, org_id)
                 logger.info(
@@ -244,6 +283,7 @@ async def agent_websocket(websocket: WebSocket, org_id: str, agent_id: str) -> N
                 )
 
         custom_variables = resolve_custom_variables(agent, call_log)
+        await _mark_platform_in_progress(call_log, call_id, org_id)
 
         await run_telephony_bot(
             websocket,

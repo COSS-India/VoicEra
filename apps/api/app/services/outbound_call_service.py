@@ -8,7 +8,13 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any
 
-from app.services import agent_service, call_log_service, phone_number_service
+from app.config import settings
+from app.services import (
+    agent_service,
+    call_log_service,
+    phone_number_service,
+    platform_auth,
+)
 from app.services.agent_service import AgentNotFoundError
 from app.services.agent_telephony_service import (
     AgentTelephonyError,
@@ -69,6 +75,26 @@ def _require_telephony_agent(agent: dict[str, Any]) -> str:
             status_code=422,
         )
     return provider
+
+
+def _platform_plivo(org_id: str, provider: str) -> bool:
+    if provider != "plivo" or not settings.SANDBOX_SHARED_NUMBER:
+        return False
+    resolved = platform_auth.resolve(org_id, "plivo")
+    return resolved is not None and resolved[1] == platform_auth.SOURCE_PLATFORM
+
+
+def call_route(org_id: str, agent: dict[str, Any]) -> tuple[str, bool]:
+    """Return ``(provider, platform)`` for an outbound call, or raise 422."""
+    if str(agent.get("agent_category") or "") == "telephony":
+        provider = _require_telephony_agent(agent)
+        return provider, _platform_plivo(org_id, provider)
+    if _platform_plivo(org_id, "plivo"):
+        return "plivo", True
+    raise OutboundCallError(
+        "Outbound calls require a telephony agent",
+        status_code=422,
+    )
 
 
 def _resolve_from_number(
@@ -145,11 +171,16 @@ async def initiate_outbound_call(
     except AgentNotFoundError as exc:
         raise OutboundCallError(str(exc), status_code=404) from exc
 
-    provider = _require_telephony_agent(agent)
+    provider, platform = call_route(org_id, agent)
     normalized_to = _normalize_phone(to_number, field="to_number")
-    normalized_from = _resolve_from_number(
-        org_id, agent_id, agent, from_number, provider=provider
-    )
+    if platform:
+        normalized_from = _normalize_phone(
+            settings.SANDBOX_SHARED_NUMBER, field="from_number"
+        )
+    else:
+        normalized_from = _resolve_from_number(
+            org_id, agent_id, agent, from_number, provider=provider
+        )
     variables = dict(custom_variables or {})
     defer_log = defers_call_log_to_stream(provider)
 
@@ -169,6 +200,7 @@ async def initiate_outbound_call(
             "from_number": normalized_from,
             "to_number": normalized_to,
             "telephony_provider": provider,
+            "platform_telephony": platform,
             "custom_variables": variables,
             "created_at": now,
             "updated_at": now,
@@ -220,7 +252,7 @@ async def initiate_outbound_call(
         raise OutboundCallError(message, status_code=502)
 
     provider_call_sid = provider_call_sid_from_result(result)
-    dial_dni = result.get("dni")
+    dial_dni = None if platform else result.get("dni")
     if dial_dni is not None and str(dial_dni).strip():
         normalized_from = format_e164_for_call_log(str(dial_dni))
 

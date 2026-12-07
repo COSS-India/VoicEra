@@ -844,6 +844,7 @@ class CallLogResponse(BaseModel):
     campaign_name: Optional[str] = None
     queued_run_id: Optional[str] = None
     end_reason: Optional[str] = None
+    platform_telephony: bool = False
 
 
 class CallLogListResponse(BaseModel):

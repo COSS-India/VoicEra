@@ -734,3 +734,84 @@ def test_get_call_org_isolation(_calls_db: MagicMock) -> None:
     client = _make_client(_other_org_admin)
     response = client.get("/api/v1/calls/call-abc-123")
     assert response.status_code == 404
+
+
+_SHARED = "+14155550100"
+_PLIVO_CREDS = {"auth_id": "pid", "auth_token": "ptok", "base_url": "https://api.plivo.com"}
+
+
+def _post_outbound(agent: dict[str, Any], *, shared: str, source: str | None, **body: Any):
+    """POST /calls/outbound with plivo mocked; returns (response, dial_mock)."""
+    _AGENT_STORE[("org-1", "agent-1")] = agent
+    resolved = None if source is None else ({"auth_id": "pid"}, source)
+    dial = AsyncMock(return_value={"status": "success", "call_uuid": "plivo-sid-1"})
+    with (
+        _patch_db("app.services.call_log_service.get_database"),
+        _patch_db("app.services.agent_service.get_database"),
+        _patch_db("app.services.phone_number_service.get_database"),
+        patch("app.services.outbound_call_service.get_provider_dial_credentials", return_value=dict(_PLIVO_CREDS)),
+        patch("app.services.outbound_call_service.initiate_outbound", dial),
+        patch("app.services.outbound_call_service.settings.SANDBOX_SHARED_NUMBER", shared),
+        patch("app.services.outbound_call_service.platform_auth.resolve", return_value=resolved),
+    ):
+        response = _make_client().post(
+            "/api/v1/calls/outbound",
+            json={"agent_id": "agent-1", "to_number": "+14155551234", **body},
+        )
+    return response, dial
+
+
+_PLIVO_TEL = {"provider": "plivo", "application_id": "a", "answer_url": "https://v/answer"}
+
+
+def test_platform_telephony_agent_uses_shared_number() -> None:
+    response, dial = _post_outbound(
+        _telephony_agent(telephony=_PLIVO_TEL),
+        shared=_SHARED,
+        source="platform",
+        from_number="+19998887777",
+    )
+    assert response.status_code == 201
+    assert dial.await_args.kwargs["from_number"] == _SHARED
+    assert response.json()["from_number"] == _SHARED
+    assert next(iter(_CALL_STORE.values()))["platform_telephony"] is True
+
+
+def test_org_source_telephony_agent_unchanged() -> None:
+    response, dial = _post_outbound(
+        _telephony_agent(telephony=_PLIVO_TEL),
+        shared=_SHARED,
+        source="org",
+        from_number="+19998887777",
+    )
+    assert response.status_code == 201
+    assert dial.await_args.kwargs["from_number"] == "+19998887777"
+    assert next(iter(_CALL_STORE.values()))["platform_telephony"] is False
+
+
+def test_websocket_agent_allowed_on_platform_call() -> None:
+    response, dial = _post_outbound(
+        _telephony_agent(agent_category="websocket", telephony=None, linked_phone_number=None),
+        shared=_SHARED,
+        source="platform",
+    )
+    assert response.status_code == 201
+    assert dial.await_args.args[0] == "plivo"
+    assert dial.await_args.kwargs["from_number"] == _SHARED
+    stored = next(iter(_CALL_STORE.values()))
+    assert stored["platform_telephony"] is True
+    assert stored["telephony_provider"] == "plivo"
+
+
+@pytest.mark.parametrize(
+    ("shared", "source"), [(_SHARED, "org"), ("", "platform"), (_SHARED, None)]
+)
+def test_websocket_agent_rejected_off_platform(shared: str, source: str | None) -> None:
+    response, dial = _post_outbound(
+        _telephony_agent(agent_category="websocket", telephony=None, linked_phone_number=None),
+        shared=shared,
+        source=source,
+    )
+    assert response.status_code == 422
+    assert "telephony agent" in response.json()["detail"]
+    dial.assert_not_awaited()

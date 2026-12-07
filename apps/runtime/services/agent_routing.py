@@ -28,3 +28,10 @@ def telephony_provider(agent: dict[str, Any]) -> str:
     if not provider:
         raise AgentRoutingError("Agent has no telephony provider configured")
     return provider
+
+
+def platform_call_provider(call_log: dict[str, Any] | None) -> str | None:
+    """Return the provider of a sandbox platform call, else None."""
+    if not call_log or not call_log.get("platform_telephony"):
+        return None
+    return str(call_log.get("telephony_provider") or "").strip().lower() or None
