@@ -52,7 +52,7 @@ Blue Dots' conversation runs in AI DPG's Agent Core, which produces no `call_out
 | `call_answered` | `"Yes"`: every computed call was picked up (Blue Dots count a picked-up call as answered, whether or not the seeker spoke) |
 | `call_engaged` | `"Yes"` when jobs were offered (`fetch_jobs` succeeded and `jobs_shown` is `"Yes"`) or the caller spoke three or more times; else `"No"` |
 | `drop_reason` | `"Under 18"` when Signals refused the profile with `U18_NOT_ALLOWED` |
-| `user_intent` | `"Job Application"` when the caller applied; `"Job Search"` for an engaged caller looking for work whom the model left at `"NA"` or `"General"` |
+| `user_intent` | `"Job Application"` when the caller applied; `"Job Search"` when the caller said they want work or heard jobs and the model left `"NA"` or `"General"`; `"General"` for an engaged caller the model left at `"NA"` |
 | `applied_to_job`, `applications_count` | Successful `apply_job` calls; `jobs_applied` is cut to that many, `[]` when none |
 | `jobs_failed_to_apply` | `[]` when no `apply_job` failed |
 | `ready_for_interview` | `"NA"` when no application was attempted |

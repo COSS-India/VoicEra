@@ -405,8 +405,14 @@ def test_user_intent_follows_applications_and_interest():
     looking = schema.normalise({"user_intent": "NA", "jobs_interest": "Yes"})
     out, _ = schema.apply_facts(looking, _facts_for(caller_turns=3))
     assert out["user_intent"] == "Job Search"
-    # Not engaged: the model's "NA" stands (spec 5: NA for no engagement).
+    # Said they want work on a short call: still a job search (campaign 1: 6 of 13 such callers were "NA").
     out, _ = schema.apply_facts(dict(looking), _facts_for(caller_turns=1))
+    assert out["user_intent"] == "Job Search"
+    # Engaged, no clear intent: "General" (spec 5); not engaged: "NA" stands.
+    unclear = schema.normalise({"user_intent": "NA", "jobs_interest": "Unclear"})
+    out, _ = schema.apply_facts(dict(unclear), _facts_for(caller_turns=3))
+    assert out["user_intent"] == "General"
+    out, _ = schema.apply_facts(dict(unclear), _facts_for(caller_turns=2))
     assert out["user_intent"] == "NA"
     # A profile-only caller keeps "Profile Update".
     profile = schema.normalise({"user_intent": "Profile Update", "jobs_interest": "Yes"})

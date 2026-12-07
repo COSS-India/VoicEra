@@ -292,13 +292,15 @@ def apply_facts(output: dict[str, Any], facts: CallFacts) -> tuple[dict[str, Any
     if applied:
         force("preference_mismatch_reason", NA, "caller applied")
 
-    # Intent (spec 5): applying settles it; an engaged caller looking for work is
-    # at least searching, whatever the model judged.
+    # Intent (spec 5): applying settles it; a caller who said they want work, or
+    # heard jobs, is at least searching however short the call (campaign 1
+    # review); an engaged caller left at "NA" is "General".
     if applied:
         force("user_intent", "Job Application", "caller applied")
-    elif engaged and out.get("user_intent") in (NA, "General") and (
-            jobs_heard or out.get("jobs_interest") == "Yes"):
-        force("user_intent", "Job Search", "engaged caller looking for work")
+    elif out.get("user_intent") in (NA, "General") and (jobs_heard or out.get("jobs_interest") == "Yes"):
+        force("user_intent", "Job Search", "caller looking for work")
+    elif engaged and out.get("user_intent") == NA:
+        force("user_intent", "General", "engaged caller with no clear intent")
     return out, sources
 
 
