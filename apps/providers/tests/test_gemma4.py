@@ -21,9 +21,14 @@ def test_gemma4_is_a_registered_local_llm():
     assert schema["provider_type"] == ProviderType.LOCAL
 
 
-def test_gemma4_needs_no_credentials():
+def test_gemma4_is_usable_only_while_its_slot_is_deployed(monkeypatch):
+    """No credentials: availability follows the model-server's slot list."""
     load_providers()
-    assert availability.auth_source("gemma4", set(), set()) == "local"
+    assert availability.LOCAL_GATEWAY_MODELS["gemma4"] == "gemma-4-26b-a4b"
+    monkeypatch.setattr(availability, "_deployed_ids", lambda: frozenset({"gemma-4-26b-a4b"}))
+    assert availability.is_authenticated("gemma4", set()) is True
+    monkeypatch.setattr(availability, "_deployed_ids", lambda: frozenset())
+    assert availability.is_authenticated("gemma4", set()) is False
 
 
 def test_model_id_matches_the_slot_served_name():
