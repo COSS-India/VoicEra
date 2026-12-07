@@ -269,11 +269,11 @@ llm:
     name: Gemma 4 26B A4B
     status: ready
     runtime: vllm
-    quantization: int8           # weight-only, per the vLLM Gemma 4 recipe; ~26 GB
+    quantization: int8           # weight-only, per the vLLM Gemma 4 recipe; ~30 GiB with overhead
     context: 8192                # capped for telephony; the model natively does 262144
     thinking: default-off        # reasoning parser still set, in case a request enables it
     languages: [35+ supported, pre-trained on 140+]
-    notes: Sandbox LLM candidate. Not yet run on hardware -- flags are unverified against a live model.
+    notes: Running on the sandbox (H200 NVL, GPU 1) -- at 0.35 the KV cache holds 90,663 tokens (~11 requests at 8k); streaming and tool calls work.
 
   - id: llama
     name: Llama

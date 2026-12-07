@@ -14,9 +14,9 @@ limits, so the values in the Dockerfile do not apply unless they are set here.
 ```
 COMPOSE_PROFILES=...,llm        # add llm to whatever already runs
 LLM_MODEL=gemma-4-26b-a4b
-LLM_GPU_DEVICE_IDS=1            # GPU 0 has about 21 GB free; this needs about 36 GB
+LLM_GPU_DEVICE_IDS=1            # GPU 0 lacks room; this needs about 50 GB
 VLLM_MAX_NUM_SEQS=50
-VLLM_GPU_MEMORY_UTILIZATION=0.25
+VLLM_GPU_MEMORY_UTILIZATION=0.35
 VLLM_MAX_MODEL_LEN=8192
 ```
 
@@ -29,7 +29,7 @@ answers 503 until the weights are loaded.
 | flag | why |
 |---|---|
 | `--served-model-name gemma-4-26b-a4b` | vLLM rejects any request whose `model` is not this name. It matches the folder, `models.yaml` and the provider's `GATEWAY_MODEL_ID`. |
-| `--quantization int8_per_channel_weight_only` | Set in the Dockerfile because compose does not pass `VLLM_QUANTIZATION` into the container. The vLLM Gemma 4 recipe recommends int8 weight-only for this model; 4-bit hurts its small expert dimensions. Weights drop from about 50 GB (bf16) to about 26 GB (estimate). |
+| `--quantization int8_per_channel_weight_only` | Set in the Dockerfile because compose does not pass `VLLM_QUANTIZATION` into the container. The vLLM Gemma 4 recipe recommends int8 weight-only for this model; 4-bit hurts its small expert dimensions. Weights plus vLLM overhead measured ~30 GiB on an H200. |
 | `--enable-auto-tool-choice --tool-call-parser gemma4` | Without them, requests that carry tools fail or return plain text. |
 | `--chat-template .../tool_chat_template_gemma4.jinja` | The tool-calling template from the vLLM recipe. If vLLM fails at start because the file is missing, the path inside the image has moved. |
 | `--reasoning-parser gemma4` | Thinking is off unless a request turns it on. The parser keeps any chain of thought out of TTS if it ever does. Also required by `tests/test_llm_wiring.py`. |
@@ -44,9 +44,17 @@ and with it Gemma 4 fails before loading weights with
 ([vllm#51744](https://github.com/vllm-project/vllm/issues/51744)). Remove the pin
 once the vLLM image includes vllm#49797.
 
-## Not yet verified on hardware
+## Verified on hardware
 
-The image tag (v0.27.1, released August 2026) post-dates Gemma 4's vLLM support
-(April 2026), but none of these flags has been run against this checkpoint here.
-The first start should confirm: the memory figure in `nvidia-smi`, that
-`/v1/models` lists `gemma-4-26b-a4b`, a streamed reply, and a tool call.
+Running on the sandbox (H200 NVL, GPU 1) since 3 December 2026:
+
+- `/v1/models` lists `gemma-4-26b-a4b`; a Hindi reply, a streamed reply and a
+  `get_weather` tool call all worked.
+- At 0.25 the KV cache was only 5.1 GiB (24,152 tokens, ~3 requests at 8k
+  context). Raised to 0.35 on 7 December it holds 90,663 tokens (~11 requests at
+  8k, roughly 30 calls of ~3k tokens). The KV cache, not `VLLM_MAX_NUM_SEQS`, is
+  what limits concurrent calls: past it, requests queue and replies slow down.
+
+Without a system prompt the model answered in markdown (bold text, plus a
+transliteration and an English translation). Agents need a system prompt that
+asks for plain spoken text, or TTS may read the formatting aloud.

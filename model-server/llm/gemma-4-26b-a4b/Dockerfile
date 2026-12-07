@@ -17,13 +17,13 @@ RUN python3 -m pip install --no-cache-dir 'transformers==5.14.1'
 #
 # MAX_NUM_SEQS and GPU_MEMORY_UTILIZATION below are documentation only:
 # compose.model-server.yml always passes its own values (defaults 20 and 0.10),
-# so set VLLM_MAX_NUM_SEQS=50 and VLLM_GPU_MEMORY_UTILIZATION=0.25 in .env.
+# so set VLLM_MAX_NUM_SEQS=50 and VLLM_GPU_MEMORY_UTILIZATION=0.35 in .env.
 ENV MODEL_ID=google/gemma-4-26B-A4B-it \
     SERVED_NAME=gemma-4-26b-a4b \
     PORT=8003 \
     MAX_MODEL_LEN=8192 \
     MAX_NUM_SEQS=50 \
-    GPU_MEMORY_UTILIZATION=0.25
+    GPU_MEMORY_UTILIZATION=0.35
 
 # Quantisation is set here, not in .env: compose does not pass
 # VLLM_QUANTIZATION into the container, so an .env value never reaches vLLM.
