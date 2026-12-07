@@ -22,6 +22,10 @@ class PipelineConfig:
     @property
     def user_idle_timeout(self) -> float:
         if self.online_detection_enabled:
+            # The silence hang-up stays a hard limit while prompts are on, so the
+            # idle event must fire by then (see UserOnlineDetectionHandler).
+            if self.user_silence_hangup_seconds > 0:
+                return min(self.online_detection_seconds, self.user_silence_hangup_seconds)
             return self.online_detection_seconds
         return self.user_silence_hangup_seconds
 

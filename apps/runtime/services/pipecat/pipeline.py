@@ -52,6 +52,9 @@ async def run_pipeline(
             max_repeats=config.online_detection_repeats,
             idle_message=config.online_detection_message,
             closing_message=config.online_detection_closing_message,
+            prompt_after_seconds=config.online_detection_seconds,
+            hangup_seconds=config.user_silence_hangup_seconds,
+            interval_seconds=config.user_idle_timeout,
         )
 
     components = build_pipeline_components(
