@@ -190,5 +190,33 @@ def test_validate_rejects_legacy_nested_model_language(legacy_id: str):
             },
         }
     )
-    with pytest.raises(AgentConfigValidationError, match="BCP 47"):
+    with pytest.raises(AgentConfigValidationError, match="legacy"):
         validate_agent_config(config)
+
+
+def test_validate_accepts_vendor_wire_code_in_nested_language():
+    """Wizard stores vendor codes (e.g. Sarvam hi-IN) in stt/tts language fields."""
+    config = AgentConfigPayload.model_validate(
+        {
+            "prompts": {"system_prompt": "x", "greeting_message": "Hello"},
+            "language": {"primary": "hi", "secondary": []},
+            "models": {
+                "hi": {
+                    "stt_config": {
+                        "provider": "openai",
+                        "model": "gpt-4o-transcribe",
+                        "language": "hi-IN",
+                    },
+                    "tts_config": {
+                        "provider": "openai",
+                        "model": "gpt-4o-mini-tts",
+                        "voice": "alloy",
+                        "language": "hi-IN",
+                    },
+                    "llm_config": {"provider": "openai", "model": "gpt-4o-mini"},
+                }
+            },
+        }
+    )
+    validated = validate_agent_config(config)
+    assert validated.models["hi"].tts_config["language"] == "hi-IN"

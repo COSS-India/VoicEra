@@ -16,10 +16,13 @@ from apps.providers.schema import (
 )
 
 from app.models.schemas import AgentConfigPayload, AgentKnowledgeBase, AgentModels
+from app.services.language_code_migration import LANGUAGE_RENAMES
 
 KB_TOOL_LLM_PROVIDERS = frozenset({"openai", "groq", "azure_openai", "anthropic"})
 # Discriminator / display fields from provider config classes — not agent settings.
 _PERSISTED_OMIT = frozenset({"kind", "name"})
+# Nested stt/tts language may be a vendor wire code (e.g. Sarvam ``hi-IN``).
+# Only reject retired VoicEra ids there; top-level keys still require LANGUAGES.
 
 
 class AgentConfigValidationError(ValueError):
@@ -56,10 +59,11 @@ def validate_persisted_model_config(kind: Kind, data: dict[str, Any]) -> dict[st
 
     if "language" in data and data["language"] is not None:
         lang = str(data["language"]).strip()
-        if lang and lang not in LANGUAGES:
+        if lang in LANGUAGE_RENAMES:
+            canonical = LANGUAGE_RENAMES[lang]
             raise AgentConfigValidationError(
-                f"{kind.value}_config.language {lang!r} is not a valid BCP 47 "
-                "language id"
+                f"{kind.value}_config.language {lang!r} is a legacy id; "
+                f"use {canonical!r} (or the vendor wire code for this model)"
             )
 
     try:
