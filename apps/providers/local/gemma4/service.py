@@ -7,9 +7,8 @@ from ...registry import llm_settings, register_llm
 from .catalog import GATEWAY_MODEL_ID, PLACEHOLDER_API_KEY, resolve_base_url
 from .config import Gemma4LLMConfig
 
-# Local providers are always selectable: availability does not probe the
-# model-server. So Gemma shows in the LLM dropdown whether or not the slot is
-# running, and its calls fail while the slot is down. Deploy the slot first.
+# Shown as authenticated only while the model-server lists the slot, so the
+# dropdown shows Gemma as "(Not configured)" whenever the slot is down.
 register_local("gemma4", GATEWAY_MODEL_ID)
 
 
