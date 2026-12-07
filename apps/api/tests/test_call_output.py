@@ -370,8 +370,96 @@ async def test_provider_silent_call_needs_no_llm(bd_settings, monkeypatch):
     async with _client_for(_fixture_rows()) as client:
         result = await bd_provider.BlueDotsCallOutputProvider().compute(
             _call(), {}, client=client, now=datetime(2026, 11, 17, 13, 5, tzinfo=timezone.utc))
-    assert result.output == schema.unanswered_output("Ravi")
+    # Picked up but silent: answered, with no model call (campaign 1 review, 2026-12-02).
+    assert result.output == schema.answered_silent_output("Ravi")
+    assert result.output["call_answered"] == "Yes" and result.output["call_engaged"] == "No"
     assert result.signals["llm_model"] is None
+
+
+def _facts_for(**kw):
+    return schema.CallFacts(seeker_name="Ravi", **kw)
+
+
+def test_engaged_when_jobs_were_offered_or_three_caller_turns():
+    """Campaign 1: call_engaged was "No" in 20 of 24 conversations, including 2 that heard jobs."""
+    heard = schema.normalise({"jobs_shown": "Yes", "call_engaged": "No"})
+    out, why = schema.apply_facts(heard, _facts_for(caller_turns=2, calls={"fetch_jobs": 1}, successes={"fetch_jobs": 1}))
+    assert out["call_engaged"] == "Yes" and why["call_engaged"] == "jobs were offered"
+    out, _ = schema.apply_facts(schema.normalise({"call_engaged": "No"}), _facts_for(caller_turns=3))
+    assert out["call_engaged"] == "Yes"
+    # fetch_jobs ran but the model says no job was read out: two turns are not enough.
+    unheard = schema.normalise({"jobs_shown": "No", "call_engaged": "Yes"})
+    out, _ = schema.apply_facts(unheard, _facts_for(caller_turns=2, calls={"fetch_jobs": 1}, successes={"fetch_jobs": 1}))
+    assert out["call_engaged"] == "No"
+
+
+def test_answered_is_yes_for_every_computed_call():
+    out, why = schema.apply_facts(schema.normalise({"call_answered": "No"}), _facts_for(caller_turns=1))
+    assert out["call_answered"] == "Yes" and why["call_answered"] == "call was answered"
+
+
+def test_user_intent_follows_applications_and_interest():
+    applied = {"calls": {"apply_job": 1}, "successes": {"apply_job": 1}}
+    out, _ = schema.apply_facts(schema.normalise({"user_intent": "Job Search"}), _facts_for(caller_turns=5, **applied))
+    assert out["user_intent"] == "Job Application"
+    looking = schema.normalise({"user_intent": "NA", "jobs_interest": "Yes"})
+    out, _ = schema.apply_facts(looking, _facts_for(caller_turns=3))
+    assert out["user_intent"] == "Job Search"
+    # Not engaged: the model's "NA" stands (spec 5: NA for no engagement).
+    out, _ = schema.apply_facts(dict(looking), _facts_for(caller_turns=1))
+    assert out["user_intent"] == "NA"
+    # A profile-only caller keeps "Profile Update".
+    profile = schema.normalise({"user_intent": "Profile Update", "jobs_interest": "Yes"})
+    out, _ = schema.apply_facts(profile, _facts_for(caller_turns=4))
+    assert out["user_intent"] == "Profile Update"
+
+
+def _u18_rows(session: str) -> list[dict[str, Any]]:
+    """fetch_profile refused as under 18, logged as on the box (call 54729e22, 2026-12-02)."""
+    body = '{"error":"U18_NOT_ALLOWED","message":"under-18 users cannot be onboarded via this API; use the portal"}'
+    rows = [
+        _gateway_line(session, "fetch_profile", 1, body="rest_api_request tool=fetch_profile method=GET",
+                      level="DEBUG", status="pending", params={}),
+        _gateway_line(session, "fetch_profile", 2, body=f"rest_api_response tool=fetch_profile status=400 body={body}",
+                      level="DEBUG", status="received", status_code="400"),
+        _gateway_line(session, "fetch_profile", 3, body="rest_api_http_error tool=fetch_profile status=400 ids={}",
+                      level="WARN", status="failure", error="http_error: 400"),
+    ]
+    for i, row in enumerate(rows):
+        line = json.loads(row["line"]); line["traceid"] = "trace-u18"
+        if i == 1:  # the response body sits in its own attribute, as AI DPG logs it
+            line["attributes"]["body"] = body
+        row["line"] = json.dumps(line)
+    return rows
+
+
+@pytest.mark.asyncio
+async def test_under_18_refusal_is_the_drop_reason(bd_settings, monkeypatch):
+    """Campaign 1: none of the under-18 calls recorded it; Signals refused them with U18_NOT_ALLOWED."""
+    _with_llm(monkeypatch)
+    reply = json.dumps({"drop_reason": "Said not looking", "user_intent": "NA"})
+    async with _client_for(_u18_rows(SAMPLE_SESSION), reply) as client:
+        result = await bd_provider.BlueDotsCallOutputProvider().compute(
+            _call(), {}, client=client, now=datetime(2026, 11, 17, 13, 5, tzinfo=timezone.utc))
+    assert result.output["drop_reason"] == "Under 18"
+    assert result.signals["sources"]["drop_reason"] == "profile refused as under 18 (U18_NOT_ALLOWED)"
+
+
+@pytest.mark.asyncio
+async def test_under_18_silent_call_needs_no_llm(bd_settings, monkeypatch):
+    monkeypatch.setattr(bd_provider, "_load_transcript", lambda call: [{"speaker": "agent", "text": "ನಮಸ್ಕಾರ"}])
+    async with _client_for(_u18_rows(SAMPLE_SESSION)) as client:
+        result = await bd_provider.BlueDotsCallOutputProvider().compute(
+            _call(), {}, client=client, now=datetime(2026, 11, 17, 13, 5, tzinfo=timezone.utc))
+    assert result.output["drop_reason"] == "Under 18" and result.output["call_answered"] == "Yes"
+    assert result.signals["llm_model"] is None
+
+
+def test_other_fetch_profile_failures_are_not_under_18():
+    from app.services.call_output.bluedots.signals import CallSignals, ToolCall
+    other = ToolCall(ts_ns=1, trace_id="a", tool="fetch_profile", ok=False, error="http_error: 404",
+                     result='{"error":"NOT_FOUND"}')
+    assert not bd_provider.refused_as_under_18(CallSignals(tools=[other]))
 
 
 @pytest.mark.asyncio

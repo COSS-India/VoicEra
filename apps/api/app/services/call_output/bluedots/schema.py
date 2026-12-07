@@ -206,6 +206,8 @@ class CallFacts:
     # Whether the job list the bot was given is available (it is not until
     # AI DPG logs tool results).
     job_list_known: bool = False
+    # Signals refused the caller's profile as under 18 (U18_NOT_ALLOWED).
+    under_18: bool = False
 
     def called(self, tool: str) -> bool:
         return self.calls.get(tool, 0) > 0
@@ -236,9 +238,16 @@ def apply_facts(output: dict[str, Any], facts: CallFacts) -> tuple[dict[str, Any
         out[name] = value
 
     force("seeker_name", facts.seeker_name or "Unknown", "contact list (input)")
-    force("call_answered", "Yes" if facts.caller_turns else "No", "caller turns in transcript")
-    if facts.caller_turns < 3:
-        force("call_engaged", "No", "fewer than three caller turns")
+    # Only answered calls get here. Blue Dots count a picked-up call as answered
+    # (campaign 1 review, 2026-12-02), not only one where the seeker spoke.
+    force("call_answered", "Yes", "call was answered")
+    jobs_heard = bool(facts.ok("fetch_jobs")) and out.get("jobs_shown") == "Yes"
+    engaged = facts.caller_turns >= 3 or jobs_heard
+    force("call_engaged", "Yes" if engaged else "No",
+          "jobs were offered" if jobs_heard else "three or more caller turns" if engaged
+          else "fewer than three caller turns and no jobs offered")
+    if facts.under_18:
+        force("drop_reason", "Under 18", "profile refused as under 18 (U18_NOT_ALLOWED)")
 
     # Applications: apply_job tool outcomes are the truth (spec 8-11).
     applied = facts.ok("apply_job")
@@ -282,7 +291,24 @@ def apply_facts(output: dict[str, Any], facts: CallFacts) -> tuple[dict[str, Any
     # Spec: preference_mismatch_reason is NA whenever the caller applied.
     if applied:
         force("preference_mismatch_reason", NA, "caller applied")
+
+    # Intent (spec 5): applying settles it; an engaged caller looking for work is
+    # at least searching, whatever the model judged.
+    if applied:
+        force("user_intent", "Job Application", "caller applied")
+    elif engaged and out.get("user_intent") in (NA, "General") and (
+            jobs_heard or out.get("jobs_interest") == "Yes"):
+        force("user_intent", "Job Search", "engaged caller looking for work")
     return out, sources
+
+
+def answered_silent_output(seeker_name: str = "Unknown", *, under_18: bool = False) -> dict[str, Any]:
+    """The output for a call that was picked up but where the seeker never spoke."""
+    out = unanswered_output(seeker_name)
+    out["call_answered"] = "Yes"
+    if under_18:
+        out["drop_reason"] = "Under 18"
+    return out
 
 
 def unanswered_output(seeker_name: str = "Unknown") -> dict[str, Any]:

@@ -56,7 +56,19 @@ def call_facts(call: dict[str, Any], signals: CallSignals, turns: list[dict[str,
         facts.calls[tool_call.tool] = facts.calls.get(tool_call.tool, 0) + 1
         bucket = facts.successes if tool_call.ok else facts.failures
         bucket[tool_call.tool] = bucket.get(tool_call.tool, 0) + 1
+    facts.under_18 = refused_as_under_18(signals)
     return facts
+
+
+# Signals' answer when a number belongs to someone under 18 (box, 2026-12-02).
+UNDER_18_ERROR = "U18_NOT_ALLOWED"
+
+
+def refused_as_under_18(signals: CallSignals) -> bool:
+    return any(
+        t.tool == "fetch_profile" and not t.ok and UNDER_18_ERROR in f"{t.result or ''} {t.error or ''}"
+        for t in signals.tools
+    )
 
 
 def _tool_for_model(call: Any) -> dict[str, Any]:
@@ -205,8 +217,9 @@ class BlueDotsCallOutputProvider:
         }
 
         if not facts.caller_turns:
-            output = unanswered_output(call)
-            meta["sources"] = {"*": "no caller speech in the transcript"}
+            # Picked up, but the seeker never spoke: no model call needed.
+            output = schema.answered_silent_output(schema.seeker_name_from(call), under_18=facts.under_18)
+            meta["sources"] = {"*": "answered, no caller speech in the transcript"}
             return CallOutputResult(output=output, signals=meta)
 
         if extractor is None:

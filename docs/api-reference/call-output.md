@@ -49,8 +49,10 @@ Blue Dots' conversation runs in AI DPG's Agent Core, which produces no `call_out
 | Field | Rule |
 | --- | --- |
 | `seeker_name` | `contact_name` from the contact list, else `"Unknown"` |
-| `call_answered` | `"Yes"` when the caller said anything in the transcript |
-| `call_engaged` | `"No"` with fewer than three caller turns |
+| `call_answered` | `"Yes"`: every computed call was picked up (Blue Dots count a picked-up call as answered, whether or not the seeker spoke) |
+| `call_engaged` | `"Yes"` when jobs were offered (`fetch_jobs` succeeded and `jobs_shown` is `"Yes"`) or the caller spoke three or more times; else `"No"` |
+| `drop_reason` | `"Under 18"` when Signals refused the profile with `U18_NOT_ALLOWED` |
+| `user_intent` | `"Job Application"` when the caller applied; `"Job Search"` for an engaged caller looking for work whom the model left at `"NA"` or `"General"` |
 | `applied_to_job`, `applications_count` | Successful `apply_job` calls; `jobs_applied` is cut to that many, `[]` when none |
 | `jobs_failed_to_apply` | `[]` when no `apply_job` failed |
 | `ready_for_interview` | `"NA"` when no application was attempted |
@@ -62,7 +64,7 @@ Blue Dots' conversation runs in AI DPG's Agent Core, which produces no `call_out
 | `service_*` | `"NA"` when `services_pitched` is not `"Yes"` |
 | `preference_mismatch_reason` | `"NA"` when the caller applied |
 
-A call where the caller never spoke gets the unanswered output without a model call (`call_answered` `"No"`, `primary_topic` `"No engagement"`, everything else empty). Unanswered calls (`skipped`) get the same output.
+A call that was picked up but where the caller never spoke gets the unanswered output with `call_answered` `"Yes"`, without a model call (`primary_topic` `"No engagement"`, everything else empty; `drop_reason` `"Under 18"` when Signals refused the profile). Unanswered calls (`skipped`) get the unanswered output, with `call_answered` `"No"`.
 
 <Warning>
 Job objects are filled from what was said on the call, so `job_id` is `"NA"` except for an applied job, whose `job_id` comes from the `apply_job` arguments (logged only while AI DPG logs at DEBUG). Any `job_id` the model returns that is not an `apply_job` call's `job_id` is reset to `"NA"`. `input_location_had_jobs` stays `"NA"`.
