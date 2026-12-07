@@ -12,7 +12,12 @@ from app.services.campaign.circuit_breaker import circuit_breaker
 logger = logging.getLogger(__name__)
 
 RETRYABLE = frozenset({"busy", "no_answer", "voicemail", "failed"})
-FAILURE_RESPONSES = frozenset({"busy", "no_answer", "voicemail", "failed", "cancelled"})
+# The circuit breaker guards against calls that cannot connect at all (a
+# telephony or setup fault). A busy or unanswered number is the person, not a
+# fault, so it is left out: otherwise retries, which are mostly busy and
+# unanswered numbers, pause a healthy campaign (campaign 1, 2026-12-02).
+CONNECT_FAILURES = frozenset({"failed"})
+UNANSWERED = frozenset({"busy", "no_answer", "voicemail", "cancelled"})
 
 
 async def handle_call_terminal(
@@ -27,15 +32,16 @@ async def handle_call_terminal(
         return
 
     response = str(call_response or "").strip().lower()
-    is_failure = response in FAILURE_RESPONSES
-    await circuit_breaker.record_and_evaluate(
-        campaign_id,
-        is_failure=is_failure,
-        call_id=call_id if is_failure else None,
-        reason=response if is_failure else None,
-    )
+    if response not in UNANSWERED:
+        is_failure = response in CONNECT_FAILURES
+        await circuit_breaker.record_and_evaluate(
+            campaign_id,
+            is_failure=is_failure,
+            call_id=call_id if is_failure else None,
+            reason=response if is_failure else None,
+        )
 
-    if not is_failure or response not in RETRYABLE or not queued_run_id:
+    if response not in RETRYABLE or not queued_run_id:
         return
 
     campaign = repo.get_campaign_by_id(campaign_id)

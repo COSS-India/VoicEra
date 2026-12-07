@@ -83,6 +83,8 @@ Bearer. `201`.
 | `circuit_breaker.window_seconds` | int | `300` | `60`–`3600` |
 | `circuit_breaker.min_calls_in_window` | int | `5` | `1`–`100` |
 
+The circuit breaker counts a call that could not connect (`failed`) as a failure and an answered call as a success. Busy, unanswered, voicemail and cancelled calls are left out, so retrying unreachable numbers does not pause a campaign.
+
 `retry_config`, `schedule_config`, and `circuit_breaker` are all optional. Omitting `retry_config` applies `DEFAULT_CAMPAIGN_RETRY_CONFIG` from `apps/api/app/constants/campaign.py`; omitting the other two leaves them absent from `orchestrator_metadata` entirely.
 
 Returns `CampaignResponse`: `campaign_id`, `org_id`, `name`, `agent_id`, `source_type`, `source_id`, `state`, `total_rows`, `processed_rows`, `failed_rows`, `rate_limit_per_second`, `retry_config`, `orchestrator_metadata`, `from_number`, `created_by`, and the five timestamps.
