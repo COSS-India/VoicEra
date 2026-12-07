@@ -152,6 +152,8 @@ export function AuditLog() {
 
   const [types, setTypes] = useState<AuditEventType[]>([]);
   const [agents, setAgents] = useState<AgentApiResponse[]>([]);
+  /** False until the agent list has loaded (or failed); the Agent filter stays disabled until then. */
+  const [agentsReady, setAgentsReady] = useState(false);
   /** Incremented on each filter change to discard stale "Load more" responses. */
   const generation = useRef(0);
   const [applied, setApplied] = useState<Filters>(DEFAULT_FILTERS);
@@ -190,8 +192,9 @@ export function AuditLog() {
     listAgents()
       .then(setAgents)
       .catch(() => {
-        /* Non-fatal: the agent filter is hidden; events still show recorded names. */
-      });
+        /* Non-fatal: the agent filter offers only "All agents"; events still show recorded names. */
+      })
+      .finally(() => setAgentsReady(true));
   }, [isAdmin]);
 
   useEffect(() => {
@@ -337,25 +340,25 @@ export function AuditLog() {
               </Select>
             </div>
 
-            {agents.length > 0 ? (
-              <div className="flex shrink-0 items-center gap-2">
-                <span className={filterLabelClass}>Agent</span>
-                <Select
-                  size="sm"
-                  aria-label="Agent"
-                  className="!h-9 !py-0 w-[11rem]"
-                  value={applied.agent}
-                  onChange={(e) => apply({ ...applied, agent: e.target.value })}
-                >
-                  <option value="">All agents</option>
-                  {agents.map((a) => (
-                    <option key={a.agent_id} value={a.agent_id}>
-                      {a.name}
-                    </option>
-                  ))}
-                </Select>
-              </div>
-            ) : null}
+            {/* Always rendered so the bar doesn't jump when the agent list arrives; disabled until then. */}
+            <div className="flex shrink-0 items-center gap-2">
+              <span className={filterLabelClass}>Agent</span>
+              <Select
+                size="sm"
+                aria-label="Agent"
+                className="!h-9 !py-0 w-[11rem]"
+                value={applied.agent}
+                disabled={!agentsReady || agents.length === 0}
+                onChange={(e) => apply({ ...applied, agent: e.target.value })}
+              >
+                <option value="">All agents</option>
+                {agents.map((a) => (
+                  <option key={a.agent_id} value={a.agent_id}>
+                    {a.name}
+                  </option>
+                ))}
+              </Select>
+            </div>
 
             <form
               className="flex shrink-0 items-center gap-2"
