@@ -80,12 +80,13 @@ If `call_status` says nothing useful, `hangup_cause` is tried: `USER_BUSY` or `B
 | `custom_variables` | `dict` | Per-call overrides; `{}` for inbound. See [Voice pipeline](voice-pipeline). |
 | `created_at`, `updated_at` | `str \| null` | ISO 8601 UTC. |
 | `start_time_utc`, `end_time_utc` | `str \| null` | `end_time_utc` is set once and never overwritten. |
-| `duration` | `float \| null` | Seconds, computed on the first `end_time_utc` patch. |
+| `answered_at_utc` | `str \| null` | When the call was answered; set once. |
+| `duration` | `float \| null` | Seconds from answer, computed on the first `end_time_utc` patch. |
 | `recording_url`, `transcript_url` | `str \| null` | See [Artifacts in MinIO](#artifacts-in-minio). |
 | `error_message` | `str \| null` | Provider or validation failure text. |
 | `campaign_id`, `queued_run_id` | `str \| null` | Set for campaign-dispatched calls. |
 
-`duration` is computed by `_compute_duration_seconds()` from `start_time_utc` and `end_time_utc`, floored at `0.0`, and skipped if either timestamp will not parse. Because `end_time_utc` is write-once, so is the duration derived from it.
+`duration` is computed by `_compute_duration_seconds()` from `answered_at_utc` (else `start_time_utc`) and `end_time_utc`, so ringing is not counted, floored at `0.0`, and skipped if either timestamp will not parse. Because `end_time_utc` is write-once, so is the duration derived from it.
 
 Outbound phone numbers are validated against `^\+?[0-9]{7,15}$` after stripping spaces and hyphens, and get a leading `+` if they lack one. Anything else is a `422`.
 

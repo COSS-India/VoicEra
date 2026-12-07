@@ -109,6 +109,10 @@ def patch_call_log(org_id: str, call_id: str, patch: dict[str, Any]) -> dict[str
         patch.pop("call_response", None)
         patch.pop("status", None)
 
+    # The answer time is set once, by whoever reports it first.
+    if patch.get("answered_at_utc") is not None and doc.get("answered_at_utc"):
+        patch.pop("answered_at_utc", None)
+
     end_time_utc = patch.get("end_time_utc")
     if end_time_utc is not None:
         if _has_end_time(doc):
@@ -116,7 +120,10 @@ def patch_call_log(org_id: str, call_id: str, patch: dict[str, Any]) -> dict[str
             patch.pop("end_time_utc", None)
             patch.pop("duration", None)
         elif patch.get("duration") is None:
-            computed = _compute_duration_seconds(doc.get("start_time_utc"), str(end_time_utc))
+            # Duration counts from the answer, as the provider bills it, not from
+            # when we dialled: ringing is not part of the call (campaign 1, 2026-12-02).
+            since = patch.get("answered_at_utc") or doc.get("answered_at_utc") or doc.get("start_time_utc")
+            computed = _compute_duration_seconds(since, str(end_time_utc))
             if computed is not None:
                 patch["duration"] = computed
 

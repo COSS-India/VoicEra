@@ -109,7 +109,7 @@ The body is then Raya's flat post-call webhook, matching real Raya bodies Blue D
 | `enhanced_recording_url` | Always `null` |
 | `outcome` | `"Completed"` when answered, otherwise `"Failure"` |
 | `call_start_time`, `call_end_time`, `created_at` | ISO 8601 UTC with milliseconds, e.g. `2026-11-20T14:40:42.670Z` |
-| `call_duration` | Whole seconds; `0` on `Failure` |
+| `call_duration` | Whole seconds from answer to hang-up (ringing excluded); `0` on `Failure` |
 | `agent_id`, `agent_args` | Agent ID and the call's `custom_variables` |
 | `timezone` | `null` |
 | `call_output` | The call's `call_output`; `null` on `Failure` |

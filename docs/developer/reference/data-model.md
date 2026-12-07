@@ -156,15 +156,16 @@ One document per call, inbound, outbound, or browser.
 | `provider_call_sid` | string or null | Provider's own call identifier. Sparse index. |
 | `custom_variables` | object | Per-call variables merged over the agent's defaults. |
 | `created_at`, `updated_at` | string | UTC ISO 8601. |
-| `start_time_utc`, `end_time_utc` | string or null | Call boundaries. |
-| `duration` | float or null | Seconds. Computed from the two timestamps when `end_time_utc` is patched in. |
+| `start_time_utc`, `end_time_utc` | string or null | Call boundaries: when the call was placed, and when it ended. |
+| `answered_at_utc` | string or null | When the call was answered (the media stream started). Set once. |
+| `duration` | float or null | Seconds from answer (or from `start_time_utc` when there is no answer time) to `end_time_utc`, computed when `end_time_utc` is patched in. |
 | `recording_url` | string or null | MinIO object. Served through `GET /api/v1/calls/{call_id}/recording`. |
 | `transcript_url` | string or null | MinIO object. Served through `GET /api/v1/calls/{call_id}/transcript`. |
 | `error_message` | string or null | Failure detail. |
 | `campaign_id` | string or null | Set when the call came from a campaign. |
 | `queued_run_id` | string or null | The `QueuedRuns` document that produced this call. |
 
-`duration` is derived, not supplied. When a patch sets `end_time_utc` and does not carry a `duration`, `apps/api/app/services/call_log_service.py` computes it from `start_time_utc` and `end_time_utc` and clamps it to zero or above. A patch with no `end_time_utc` has any `duration` stripped out.
+`duration` is derived, not supplied. When a patch sets `end_time_utc` and does not carry a `duration`, `apps/api/app/services/call_log_service.py` computes it from `answered_at_utc` (else `start_time_utc`) and `end_time_utc` and clamps it to zero or above. A patch with no `end_time_utc` has any `duration` stripped out.
 
 `CallLogResponse` in `apps/api/app/models/schemas.py` declares `recording_url` and `transcript_url` twice each. Pydantic keeps the last declaration, so the behaviour is identical to declaring them once — but the duplication is real in the source and is not a documentation error.
 

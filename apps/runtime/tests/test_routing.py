@@ -166,3 +166,29 @@ def test_telephony_agent_missing_provider_closes_socket(
         pass
 
     run_telephony_bot_mock.assert_not_awaited()
+
+
+@patch("apps.runtime.routes.agent.run_telephony_bot", new_callable=AsyncMock)
+@patch("apps.runtime.routes.agent.backend_client.update_call", new_callable=AsyncMock)
+@patch("apps.runtime.routes.agent.backend_client.get_call", new_callable=AsyncMock)
+@patch("apps.runtime.routes.agent.backend_client.get_agent", new_callable=AsyncMock)
+def test_telephony_stream_start_records_the_answer_time(
+    get_agent_mock: AsyncMock,
+    get_call_mock: AsyncMock,
+    update_call_mock: AsyncMock,
+    run_telephony_bot_mock: AsyncMock,
+    client: TestClient,
+) -> None:
+    """The media stream starts at answer: the call's duration counts from here, not the dial."""
+    get_agent_mock.return_value = _telephony_agent(provider="vobiz")
+    get_call_mock.return_value = {"call_id": "call-9", "call_type": "outbound", "custom_variables": {}}
+
+    with client.websocket_connect("/agent/org-1/agent-1?call_id=call-9") as websocket:
+        websocket.send_json({"event": "start", "start": {"callSid": "call-123", "streamSid": "stream-456"}})
+        websocket.close()
+
+    run_telephony_bot_mock.assert_awaited_once()
+    update_call_mock.assert_awaited_once()
+    call_id, org_id, patch_body = update_call_mock.await_args.args
+    assert (call_id, org_id) == ("call-9", "org-1")
+    assert set(patch_body) == {"answered_at_utc"}

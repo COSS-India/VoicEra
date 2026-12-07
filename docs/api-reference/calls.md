@@ -73,7 +73,7 @@ Bearer. Both take the same partial body and return the same `CallLogResponse`. T
 
 Every field is optional, but an empty body returns `400 No fields to update` — only fields you actually set are applied.
 
-`duration` is derived, never sent. When a patch carries `end_time_utc`, the service computes the duration from `start_time_utc` and clamps it at zero; a patch without `end_time_utc` has any `duration` stripped. The `minio://` URIs you write are rewritten in the response to the two proxy routes below.
+`duration` is derived, never sent. When a patch carries `end_time_utc`, the service computes the duration from `answered_at_utc` (when the call was answered; the runtime sets it once when a phone call's media stream starts), falling back to `start_time_utc` (when the call was placed), and clamps it at zero. Ringing is therefore not counted; a patch without `end_time_utc` has any `duration` stripped. The `minio://` URIs you write are rewritten in the response to the two proxy routes below.
 
 ## `GET /calls/{call_id}/recording` and `GET /calls/{call_id}/transcript`
 

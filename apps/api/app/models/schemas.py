@@ -827,6 +827,9 @@ class CallLogUpdateRequest(BaseModel):
 
     transcript_url: Optional[str] = None
     recording_url: Optional[str] = None
+    answered_at_utc: Optional[str] = Field(
+        default=None, description="When the call was answered; set once. Duration counts from here."
+    )
     end_time_utc: Optional[str] = None
     status: Optional[CallLogStatus] = None
     call_response: Optional[CallResponse] = None
@@ -871,6 +874,7 @@ class CallLogResponse(BaseModel):
     created_at: Optional[str] = None
     updated_at: Optional[str] = None
     start_time_utc: Optional[str] = None
+    answered_at_utc: Optional[str] = None
     end_time_utc: Optional[str] = None
     duration: Optional[float] = None
     recording_url: Optional[str] = None

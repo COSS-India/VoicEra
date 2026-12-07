@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
+
 import json
 import os
 from typing import Any
@@ -239,6 +241,16 @@ async def agent_websocket(websocket: WebSocket, org_id: str, agent_id: str) -> N
                     org_id,
                     exc,
                 )
+
+        if call_id:
+            # The media stream starts when the call is answered: record that, so
+            # the call's duration excludes ringing (campaign 1, 2026-12-02).
+            try:
+                await backend_client.update_call(
+                    call_id, org_id, {"answered_at_utc": datetime.now(timezone.utc).isoformat()}
+                )
+            except BackendError as exc:
+                logger.warning("Answer time not recorded call_id={}: {}", call_id, exc)
 
         custom_variables = resolve_custom_variables(agent, call_log)
 

@@ -70,6 +70,7 @@ _PAYLOAD_FIELDS = (
     "campaign_name",
     "queued_run_id",
     "start_time_utc",
+    "answered_at_utc",
     "end_time_utc",
     "duration",
     "error_message",

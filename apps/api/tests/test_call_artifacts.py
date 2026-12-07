@@ -270,3 +270,36 @@ def test_get_call_recording_missing_object(
     client = _make_client()
     response = client.get("/api/v1/calls/call-abc-123/recording")
     assert response.status_code == 404
+
+
+@_patch_db("app.services.call_log_service.get_database")
+def test_duration_counts_from_the_answer_not_the_dial(_calls_db: MagicMock) -> None:
+    """Campaign 1: our 16 s call was 7 s answered; the other 9 s were ringing."""
+    _CALL_STORE["call-abc-123"] = _sample_call_doc(status="in_progress", call_response="pending")
+    client = _make_client()
+
+    answered = client.patch("/api/v1/calls/call-abc-123", json={"answered_at_utc": "2026-01-01T00:00:09+00:00"})
+    assert answered.status_code == 200
+    assert answered.json()["answered_at_utc"] == "2026-01-01T00:00:09+00:00"
+
+    # A later answer report does not move it.
+    client.patch("/api/v1/calls/call-abc-123", json={"answered_at_utc": "2026-01-01T00:00:12+00:00"})
+    assert _CALL_STORE["call-abc-123"]["answered_at_utc"] == "2026-01-01T00:00:09+00:00"
+
+    ended = client.patch(
+        "/api/v1/calls/call-abc-123",
+        json={"end_time_utc": "2026-01-01T00:00:16+00:00", "status": "completed", "call_response": "answered"},
+    )
+    body = ended.json()
+    assert body["duration"] == 7.0
+    assert body["start_time_utc"] == "2026-01-01T00:00:00+00:00"  # still when we dialled
+
+
+@_patch_db("app.services.call_log_service.get_database")
+def test_duration_without_an_answer_time_counts_from_the_dial(_calls_db: MagicMock) -> None:
+    _CALL_STORE["call-abc-123"] = _sample_call_doc(status="in_progress")
+    client = _make_client()
+    body = client.patch(
+        "/api/v1/calls/call-abc-123", json={"end_time_utc": "2026-01-01T00:00:30+00:00", "status": "completed"}
+    ).json()
+    assert body["duration"] == 30.0
