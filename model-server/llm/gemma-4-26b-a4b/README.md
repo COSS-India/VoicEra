@@ -8,13 +8,19 @@ while the model-server lists this slot at `GET /v1/models`, and as
 
 ## Running it
 
-Set these in `model-server/.env`. Compose passes its own defaults for the vLLM
-limits, so the values in the Dockerfile do not apply unless they are set here.
+Choose it in `scripts/start-model-server.sh`. The script writes this folder's
+`slot.env` into `model-server/.env` (0.25 GPU memory, 50 sequences, 8192
+context), because Compose's own defaults of 0.10 and 20 cannot hold the model.
+An exported `VLLM_*` variable overrides it, and a re-run keeps your `.env` values.
+
+Pick a GPU with about 36 GB free (0.25 of an H200), with `GPU_DEVICE_IDS` or
+`LLM_GPU_DEVICE_IDS`.
+
+Starting it by hand instead, set the same values in `model-server/.env`:
 
 ```
 COMPOSE_PROFILES=...,llm        # add llm to whatever already runs
 LLM_MODEL=gemma-4-26b-a4b
-LLM_GPU_DEVICE_IDS=<gpu>        # a GPU with about 36 GB free (0.25 of an H200)
 VLLM_MAX_NUM_SEQS=50
 VLLM_GPU_MEMORY_UTILIZATION=0.25
 VLLM_MAX_MODEL_LEN=8192
