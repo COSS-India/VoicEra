@@ -41,6 +41,10 @@ async def run_pipeline(
         for member in llm.services:
             if hasattr(member, "set_call_id"):
                 member.set_call_id(call_id)
+    contact = custom_variables or {}
+    for member in llm.services:
+        if hasattr(member, "set_contact"):
+            member.set_contact(contact_name=contact.get("contact_name"), location=contact.get("location"))
     system_prompt, greeting = prompts(agent, custom_variables=custom_variables)
     behaviour = (agent.get("config") or {}).get("behaviour") or {}
     config = pipeline_config_from_behaviour(behaviour)

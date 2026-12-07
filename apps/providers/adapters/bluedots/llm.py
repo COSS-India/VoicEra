@@ -46,3 +46,19 @@ class BlueDotsLLMService(OpenAILLMService):
         metadata["call_id"] = call_id or ""
         if call_id:
             logger.info("BlueDots metadata.call_id set to {}", call_id)
+
+    def set_contact(self, *, contact_name: str | None = None, location: str | None = None) -> None:
+        """Add the contact's name and location (campaign CSV values) to ``metadata``.
+
+        Only values the call has are sent, so a call without them sends exactly
+        what it sent before. The values are not logged.
+        """
+        metadata = self._settings.extra.setdefault("metadata", {})
+        sent = []
+        for key, value in (("contact_name", contact_name), ("location", location)):
+            value = str(value or "").strip()
+            if value:
+                metadata[key] = value
+                sent.append(key)
+        if sent:
+            logger.info("BlueDots metadata carries {}", ", ".join(sent))

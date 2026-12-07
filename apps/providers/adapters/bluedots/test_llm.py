@@ -204,3 +204,32 @@ def test_set_call_id_strips_whitespace():
     service.set_call_id("  8d60bef5-aea7-4891-878e-ce1a8cbc03e3  ")
     params = service.build_chat_completion_params({"messages": [_SYSTEM]})
     assert params["metadata"]["call_id"] == "8d60bef5-aea7-4891-878e-ce1a8cbc03e3"
+
+
+# ---------------------------------------------------------------------------
+# contact metadata (campaign 1 review, 2026-12-02: the CSV name and location
+# never reached AI DPG)
+# ---------------------------------------------------------------------------
+
+
+def test_contact_name_and_location_ride_the_metadata():
+    pytest.importorskip("pipecat")
+    service = create_llm(_config(caller_phone="919900112233"))
+    service.set_call_id("call-1")
+    service.set_contact(contact_name="Ravi Kumar", location="Hubli")
+    params = service.build_chat_completion_params({"messages": [_SYSTEM]})
+    assert params["metadata"] == {
+        "caller_phone": "919900112233",
+        "call_id": "call-1",
+        "contact_name": "Ravi Kumar",
+        "location": "Hubli",
+    }
+
+
+def test_a_call_without_contact_values_sends_what_it_sent_before():
+    pytest.importorskip("pipecat")
+    service = create_llm(_config(caller_phone="919900112233"))
+    service.set_call_id("call-1")
+    service.set_contact(contact_name="  ", location=None)
+    params = service.build_chat_completion_params({"messages": [_SYSTEM]})
+    assert params["metadata"] == {"caller_phone": "919900112233", "call_id": "call-1"}
