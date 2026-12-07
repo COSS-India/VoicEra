@@ -273,7 +273,7 @@ llm:
     context: 8192                # capped for telephony; the model natively does 262144
     thinking: default-off        # reasoning parser still set, in case a request enables it
     languages: [35+ supported, pre-trained on 140+]
-    notes: Sandbox LLM candidate. Not yet run on hardware -- flags are unverified against a live model.
+    notes: Verified on an H200 NVL (2026-12-03) -- ~35 GB at 0.25, streaming and tool calls work. Needs the Transformers pin in its Dockerfile.
 
   - id: llama
     name: Llama

@@ -1,12 +1,12 @@
 # Gemma 4 26B A4B
 
-Fills the LLM slot for the sandbox. Like `llm/qwen3.5-4b`, there is no code
-here: the Dockerfile is the whole implementation. The matching VoicEra provider
-is `apps/providers/local/gemma4`. Local providers are always selectable in the
-LLM dropdown, whether or not this slot is running, so start and verify the slot
-before the provider code reaches the sandbox.
+Fills the LLM slot. Like `llm/qwen3.5-4b`, there is no code here: the
+Dockerfile is the whole implementation. The matching VoicEra provider is
+`apps/providers/local/gemma4`. It shows as selectable in the LLM dropdown only
+while the model-server lists this slot at `GET /v1/models`, and as
+"(Not configured)" otherwise.
 
-## Running it on ace-h200
+## Running it
 
 Set these in `model-server/.env`. Compose passes its own defaults for the vLLM
 limits, so the values in the Dockerfile do not apply unless they are set here.
@@ -14,7 +14,7 @@ limits, so the values in the Dockerfile do not apply unless they are set here.
 ```
 COMPOSE_PROFILES=...,llm        # add llm to whatever already runs
 LLM_MODEL=gemma-4-26b-a4b
-LLM_GPU_DEVICE_IDS=1            # GPU 0 has about 21 GB free; this needs about 36 GB
+LLM_GPU_DEVICE_IDS=<gpu>        # a GPU with about 36 GB free (0.25 of an H200)
 VLLM_MAX_NUM_SEQS=50
 VLLM_GPU_MEMORY_UTILIZATION=0.25
 VLLM_MAX_MODEL_LEN=8192
@@ -44,9 +44,15 @@ and with it Gemma 4 fails before loading weights with
 ([vllm#51744](https://github.com/vllm-project/vllm/issues/51744)). Remove the pin
 once the vLLM image includes vllm#49797.
 
-## Not yet verified on hardware
+## Verified on hardware
 
-The image tag (v0.27.1, released August 2026) post-dates Gemma 4's vLLM support
-(April 2026), but none of these flags has been run against this checkpoint here.
-The first start should confirm: the memory figure in `nvidia-smi`, that
-`/v1/models` lists `gemma-4-26b-a4b`, a streamed reply, and a tool call.
+Run on an H200 NVL on 3 December 2026 with the settings above and the
+Transformers pin:
+
+- The slot reserved about 35 GB (0.25 of the card), as configured.
+- `/v1/models` listed `gemma-4-26b-a4b`.
+- A Hindi reply, a streamed reply and a `get_weather` tool call all worked.
+
+Without a system prompt the model answered in markdown (bold text, plus a
+transliteration and an English translation). Agents need a system prompt that
+asks for plain spoken text, or TTS may read the formatting aloud.
