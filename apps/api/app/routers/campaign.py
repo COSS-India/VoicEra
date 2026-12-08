@@ -51,6 +51,7 @@ from app.services.campaign.runner import campaign_runner_service
 from app.services.campaign.source_sync_factory import get_sync_service
 from app.services.campaign.status_processor import handle_call_terminal
 from app.services import phone_number_service, sandbox_telephony
+from app.services.campaign import sandbox_campaigns
 from app.services.outbound_call_service import uses_platform_telephony
 from app.storage.minio_client import MinIOStorage
 
@@ -238,23 +239,29 @@ def _platform_agent(org_id: str, agent_id: str) -> dict[str, Any]:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
-def _require_no_other_running_campaign(org_id: str, campaign_id: str) -> None:
+def _already_running_error() -> HTTPException:
     """One running sandbox campaign per org (SANDBOX_MAX_ACTIVE_CAMPAIGNS)."""
-    running = [
-        c
-        for c in repo.list_campaigns(org_id)
-        if c.get("platform_telephony")
-        and c.get("state") in ("running", "syncing")
-        and str(c.get("campaign_id")) != campaign_id
-    ]
-    if len(running) >= int(settings.SANDBOX_MAX_ACTIVE_CAMPAIGNS):
+    return HTTPException(
+        status_code=status.HTTP_409_CONFLICT,
+        detail={
+            "code": "CAMPAIGN_ALREADY_RUNNING",
+            "message": "Another sandbox campaign is already running. Pause or finish it first.",
+        },
+    )
+
+
+async def _start_sandbox_campaign(
+    org_id: str, campaign_id: str, start: Any
+) -> None:
+    try:
+        await sandbox_campaigns.guarded_start(org_id, campaign_id, start)
+    except sandbox_campaigns.CampaignAlreadyRunning as exc:
+        raise _already_running_error() from exc
+    except sandbox_campaigns.CampaignLockUnavailable as exc:
         raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail={
-                "code": "CAMPAIGN_ALREADY_RUNNING",
-                "message": "Another sandbox campaign is already running. Pause or finish it first.",
-            },
-        )
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Campaign service is temporarily unavailable. Try again shortly.",
+        ) from exc
 
 
 def _validate_max_concurrency(org_id: str, agent_id: str, max_concurrency: int) -> None:
@@ -452,14 +459,17 @@ async def start_campaign(
     try:
         campaign = repo.get_campaign_for_org(org_id, campaign_id)
         if campaign.get("platform_telephony"):
-            _require_no_other_running_campaign(org_id, campaign_id)
-        await campaign_runner_service.start_campaign(campaign_id)
+            await _start_sandbox_campaign(
+                org_id,
+                campaign_id,
+                lambda: campaign_runner_service.start_campaign(campaign_id),
+            )
+        else:
+            await campaign_runner_service.start_campaign(campaign_id)
     except CampaignNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    if campaign.get("platform_telephony"):
-        await sandbox_telephony.campaign_started(campaign_id)
     return {"status": "started", "campaign_id": campaign_id}
 
 
@@ -489,15 +499,18 @@ async def resume_campaign(
     try:
         campaign = repo.get_campaign_for_org(org_id, campaign_id)
         if campaign.get("platform_telephony"):
-            _require_no_other_running_campaign(org_id, campaign_id)
-        await campaign_runner_service.resume_campaign(campaign_id)
+
+            async def _resume() -> None:
+                await campaign_runner_service.resume_campaign(campaign_id)
+                repo.update_campaign(campaign_id, paused_reason=None, resume_after=None)
+
+            await _start_sandbox_campaign(org_id, campaign_id, _resume)
+        else:
+            await campaign_runner_service.resume_campaign(campaign_id)
     except CampaignNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    if campaign.get("platform_telephony"):
-        repo.update_campaign(campaign_id, paused_reason=None)
-        await sandbox_telephony.campaign_started(campaign_id)
     return {"status": "resumed", "campaign_id": campaign_id}
 
 
@@ -886,6 +899,20 @@ async def redial_campaign(
     metadata = dict(parent.get("orchestrator_metadata") or {})
     metadata["parent_campaign_id"] = campaign_id
 
+    # A redial of a sandbox campaign stays a sandbox campaign: same shared
+    # number, line pool, fair share and one-running-campaign rule (BE-7).
+    platform = bool(parent.get("platform_telephony"))
+    from_number = parent.get("from_number")
+    if platform:
+        if not sandbox_telephony.enabled():
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Sandbox telephony is off; this campaign cannot be redialled.",
+            )
+        from_number = settings.SANDBOX_SHARED_NUMBER
+        metadata["max_concurrency"] = settings.SANDBOX_CAMPAIGN_MAX_PER
+        _enforce_row_cap(len(candidates))
+
     child = repo.create_campaign(
         {
             "org_id": org_id,
@@ -897,7 +924,8 @@ async def redial_campaign(
             "rate_limit_per_second": parent.get("rate_limit_per_second", 1),
             "retry_config": parent.get("retry_config"),
             "orchestrator_metadata": metadata,
-            "from_number": parent.get("from_number"),
+            "from_number": from_number,
+            "platform_telephony": platform,
             "created_by": current_user.get("email"),
         }
     )

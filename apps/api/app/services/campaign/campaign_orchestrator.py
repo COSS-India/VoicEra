@@ -14,6 +14,7 @@ from app.config import settings
 from app.constants.campaign import CAMPAIGN_EVENTS_CHANNEL
 from app.services import sandbox_telephony
 from app.services.campaign import campaign_repository as repo
+from app.services.campaign import sandbox_campaigns
 from app.services.campaign.campaign_event_protocol import (
     BatchCompletedEvent,
     BatchFailedEvent,
@@ -237,6 +238,13 @@ class CampaignOrchestrator:
             await asyncio.sleep(self.completion_check_interval)
 
     async def _check_stale_campaigns(self) -> None:
+        if settings.SANDBOX_SHARED_NUMBER:
+            # Sandbox campaigns paused for the daily phone-time limit pick up
+            # again after midnight IST (BE-7).
+            try:
+                await sandbox_campaigns.resume_due_campaigns()
+            except Exception as exc:
+                logger.error("Sandbox auto-resume failed: %s", exc)
         campaigns = await asyncio.to_thread(
             repo.get_campaigns_by_status, ["running"]
         )
