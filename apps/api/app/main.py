@@ -25,6 +25,7 @@ from app.routers import (
     organisations,
     phone_numbers,
     rag,
+    sandbox,
     users,
 )
 from app.services import agent_seed, platform_auth
@@ -106,6 +107,7 @@ app.include_router(calls.router, prefix=settings.API_V1_PREFIX)
 app.include_router(campaign.router, prefix=settings.API_V1_PREFIX)
 app.include_router(knowledge.router, prefix=settings.API_V1_PREFIX)
 app.include_router(rag.router, prefix=settings.API_V1_PREFIX)
+app.include_router(sandbox.router, prefix=settings.API_V1_PREFIX)
 
 
 @app.get("/")

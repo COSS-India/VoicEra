@@ -905,3 +905,65 @@ def test_platform_dial_failure_gives_the_lines_back() -> None:
         )
     assert response.status_code == 502
     undo.assert_awaited_once()
+
+
+# --- Sandbox endpoints (BE-6) ---
+
+
+def _sandbox_client(user_fn=_admin_user) -> TestClient:
+    from app.routers import sandbox
+
+    app = FastAPI()
+    app.include_router(sandbox.router, prefix="/api/v1")
+    app.dependency_overrides[get_current_user] = user_fn
+    return TestClient(app)
+
+
+def test_sandbox_endpoints_are_hidden_when_sandbox_telephony_is_off() -> None:
+    with patch("app.services.sandbox_telephony.settings.SANDBOX_SHARED_NUMBER", ""):
+        client = _sandbox_client()
+        assert client.get("/api/v1/sandbox/telephony/usage").status_code == 404
+        assert client.post(
+            "/api/v1/sandbox/calls/test", json={"agent_id": "a", "to_number": "9876543210"}
+        ).status_code == 404
+
+
+def test_call_me_returns_call_id_and_requires_platform() -> None:
+    initiate = AsyncMock(return_value={"call_id": "call-9"})
+    with (
+        patch("app.services.sandbox_telephony.settings.SANDBOX_SHARED_NUMBER", _SHARED),
+        patch("app.routers.sandbox.initiate_outbound_call", initiate),
+    ):
+        response = _sandbox_client().post(
+            "/api/v1/sandbox/calls/test", json={"agent_id": "agent-1", "to_number": "9876543210"}
+        )
+    assert response.status_code == 201
+    assert response.json() == {"call_id": "call-9"}
+    assert initiate.await_args.kwargs["require_platform"] is True
+
+
+def test_call_me_refusal_is_409_with_code() -> None:
+    from app.services.sandbox_telephony import SandboxCallRefused
+
+    with (
+        patch("app.services.sandbox_telephony.settings.SANDBOX_SHARED_NUMBER", _SHARED),
+        patch("app.routers.sandbox.initiate_outbound_call", AsyncMock(side_effect=SandboxCallRefused("DAILY_LIMIT"))),
+    ):
+        response = _sandbox_client().post(
+            "/api/v1/sandbox/calls/test", json={"agent_id": "agent-1", "to_number": "9876543210"}
+        )
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "DAILY_LIMIT"
+
+
+def test_usage_reports_seconds_limit_and_ist_reset() -> None:
+    with (
+        patch("app.services.sandbox_telephony.settings.SANDBOX_SHARED_NUMBER", _SHARED),
+        patch("app.routers.sandbox.sandbox_telephony.phone_time_used", AsyncMock(return_value=754.25)),
+    ):
+        response = _sandbox_client().get("/api/v1/sandbox/telephony/usage")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["used_seconds"] == 754.2 or body["used_seconds"] == 754.3
+    assert body["limit_seconds"] == 3600
+    assert body["resets_at"].endswith("18:30:00+00:00")  # midnight IST in UTC

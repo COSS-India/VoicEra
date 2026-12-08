@@ -666,6 +666,25 @@ CallResponse = Literal[
 ]
 
 
+class SandboxTestCallRequest(BaseModel):
+    """Sandbox "Call me": the agent calls this number from the shared sandbox number."""
+
+    agent_id: str
+    to_number: str = Field(..., description="Caller's Indian mobile number; +91, 0 and spaces are accepted")
+
+
+class SandboxTestCallResponse(BaseModel):
+    call_id: str
+
+
+class SandboxTelephonyUsageResponse(BaseModel):
+    """Today's sandbox phone time for the caller's organisation."""
+
+    used_seconds: float
+    limit_seconds: int
+    resets_at: str = Field(..., description="Next reset, midnight IST, as an ISO 8601 UTC timestamp")
+
+
 class OutboundCallRequest(BaseModel):
     """Initiate an outbound call to a customer number."""
 
@@ -1017,6 +1036,26 @@ class CampaignResponse(BaseModel):
     updated_at: Optional[str] = None
     started_at: Optional[str] = None
     completed_at: Optional[str] = None
+    platform_telephony: bool = Field(
+        default=False, description="Sandbox campaign dialled from the shared sandbox number"
+    )
+    paused_reason: Optional[str] = Field(
+        default=None, description="Why a sandbox campaign paused itself, e.g. DAILY_LIMIT"
+    )
+    resume_after: Optional[str] = Field(
+        default=None, description="When a DAILY_LIMIT pause can be resumed (midnight IST, ISO 8601 UTC)"
+    )
+
+
+class CampaignRowResponse(BaseModel):
+    """One number in a campaign and where it is in the queue."""
+
+    queued_run_id: str
+    phone_number: Optional[str] = None
+    state: str = Field(..., description="queued | processing | processed | failed | skipped")
+    skip_reason: Optional[str] = Field(default=None, description="Why a row was skipped, e.g. NUMBER_NOT_ALLOWED")
+    call_id: Optional[str] = None
+    retry_count: int = 0
 
 
 class CampaignCsvUploadResponse(BaseModel):
