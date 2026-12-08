@@ -25,10 +25,10 @@ pip install -r apps/runtime/requirements.txt
 ## 🔁 Workflow
 
 1. Open an issue first for anything substantial.
-2. Branch from `dev`: `git checkout -b your-change`.
+2. Branch from `staging`: `git checkout staging && git checkout -b your-change`.
 3. Make the change, with tests where behaviour changes.
 4. Run the suites (below).
-5. Open a pull request against `dev`.
+5. Open a pull request against `staging`.
 
 ## ✍️ Commit messages
 
@@ -42,13 +42,15 @@ Enhance call log patching functionality and introduce new endpoint
 
 ## 🧪 Running the tests
 
-There is no CI, so please run these yourself:
+CI (`standards.yml`) checks OpenAPI, language tags, Dockerfiles, Compose and dependencies, but does not run
+the unit tests, so please run these yourself:
 
 ```bash
 python -m pytest apps/api/tests
 python -m pytest apps/runtime/tests
 python -m pytest apps/telephony/tests
 python -m pytest apps/providers/tests
+python -m pytest apps/evals/tests
 cd model-server && python -m pytest tests   # no GPU needed
 ```
 
@@ -77,8 +79,6 @@ There are three tabs: Guides, Developer, and API Reference. Add a new page to th
 matching group in `docs.json`, or it will not appear in the sidebar.
 
 Preview locally with `npx mint dev` from the repository root.
-
-`.docs-meta/STYLE.md` is the style contract.
 
 ## 🔒 Security
 

@@ -4,7 +4,7 @@
 
 **Please do not open a public issue for a security vulnerability.**
 
-Report privately using [GitHub's private security advisory flow](https://github.com/coss-india/voicera/security/advisories/new) on this repository.
+Report privately using [GitHub's private security advisory flow](https://github.com/COSS-India/VoicEra/security/advisories/new) on this repository.
 
 Please include:
 
@@ -14,11 +14,11 @@ Please include:
 - The version, branch, or commit you tested.
 - Any suggested fix.
 
-You will receive an acknowledgement and assessment. Please allow reasonable time to respond before disclosing publicly.
+You will receive an acknowledgement and an initial assessment. Please allow reasonable time to respond before disclosing publicly.
 
 ## Supported versions
 
-The project has not cut a tagged release. Security fixes land on `dev` and flow to `main`. Watch this repository or track releases when they ship.
+Security fixes are supported on the latest tagged release and on the `main` and `staging` branches. Fixes land on `staging` and flow to `main`. Older tags are not patched. Watch this repository to track new releases.
 
 <div align="center">
 

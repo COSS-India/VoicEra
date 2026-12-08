@@ -6,7 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project intends to follow [Semantic Versioning](https://semver.org/)
 once it cuts a release.
 
-> **No tagged release yet.** Everything below is the work in progress on `dev`.
+> Everything below is the work in progress on `staging`.
 > Dates and grouping are derived from the commit history, not from a release.
 
 ## [Unreleased]
