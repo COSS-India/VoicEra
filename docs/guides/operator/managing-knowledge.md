@@ -16,7 +16,7 @@ One uploaded PDF, plus everything derived from it. Uploading creates three thing
 | Where | What | Lifetime |
 | --- | --- | --- |
 | FerretDB, `KnowledgeDocuments` | Metadata: `document_id`, `status`, `chunk_count`, `embedding_model`, `storage_key`. | Until deleted |
-| MinIO | The original PDF under the org's prefix in the `voicera-calls` bucket. | Until deleted |
+| Object storage | The original PDF under the org's prefix in the `S3_BUCKET` bucket. | Until deleted |
 | Chroma | The embedded chunks, in a per-organisation store under `CHROMA_BASE_DIR`. | Until deleted |
 
 The store directory is named by a SHA-256 hash of the `org_id`, so one organisation cannot read another's vectors. Ingest runs as a FastAPI background task, so the upload request returns immediately and the document ripens from `processing` to `ready` afterwards.

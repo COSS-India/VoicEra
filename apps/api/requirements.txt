@@ -15,7 +15,6 @@ email-validator==2.4.0
 mailtrap==3.1.1
 cryptography==50.0.2
 httpx==0.29.0
-minio==7.2.20
 chromadb==1.5.9
 openai==2.54.0
 pypdf==7.2.0

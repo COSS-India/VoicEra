@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import io
 import logging
 import posixpath
 import re
@@ -15,10 +14,9 @@ from typing import Any, Iterator, Literal, NoReturn
 from urllib.parse import unquote
 
 import redis
-import urllib3
+from botocore.exceptions import ClientError
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import StreamingResponse
-from minio.error import MinioException, S3Error
 
 from app.auth import get_current_user, verify_api_key
 from app.config import settings
@@ -84,15 +82,18 @@ from app.services.translation_service import (
     translate_transcript,
 )
 from app.services.web_call_service import WebCallError, register_web_call
-from app.storage.minio_client import MinIOStorage
+from app.storage.object_storage import (
+    STORAGE_ERRORS,
+    ObjectStorage,
+    StoredObject,
+    describe_storage_error,
+    error_code,
+    is_not_found,
+)
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/calls", tags=["calls"])
-
-# MinIO failures other than a missing object: S3/server errors and transport
-# errors (connection refused, retries exhausted) from the underlying urllib3.
-_STORAGE_ERRORS: tuple[type[Exception], ...] = (MinioException, urllib3.exceptions.HTTPError)
 
 
 def _require_active_org(current_user: dict[str, Any]) -> str:
@@ -175,49 +176,48 @@ def _artifact_content_type(object_name: str, default: str) -> str:
     return _artifact_format(object_name)[0] or default
 
 
-def _raise_404_on_missing_key(exc: S3Error, object_name: str) -> NoReturn:
-    if exc.code == "NoSuchKey":
+def _raise_404_on_missing_key(exc: ClientError, object_name: str) -> NoReturn:
+    if is_not_found(exc):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"File not found: {object_name}",
         ) from exc
     # Any other S3 error code (AccessDenied, InvalidAccessKeyId, SlowDown,
     # ...) is a storage-backend failure, not a client mistake — surface it
-    # as a clean 503 instead of letting a bare S3Error escape as an
+    # as a clean 503 instead of letting a bare ClientError escape as an
     # unhandled 500.
+    logger.error("Storage error reading %s: %s", object_name, describe_storage_error(exc))
     raise HTTPException(
         status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-        detail=f"Storage error while accessing {object_name}: {exc.code}",
+        detail=f"Storage error while accessing {object_name}: {error_code(exc)}",
     ) from exc
 
 
-def _get_object_or_404(storage: MinIOStorage, bucket_name: str, object_name: str):
+def _get_object_or_404(storage: ObjectStorage, bucket_name: str, object_name: str) -> StoredObject:
     """Fetch an object, turning a delete-after-exists-check race into the
     same 404 the existence check itself would have raised."""
     try:
-        return storage.client.get_object(bucket_name, object_name)
-    except S3Error as exc:
+        return storage.open_object(bucket_name, object_name)
+    except ClientError as exc:
         _raise_404_on_missing_key(exc, object_name)
 
 
-def _stream_minio_object(
+def _stream_object(
     bucket_name: str,
     object_name: str,
     content_type: str,
     *,
-    storage: MinIOStorage | None = None,
+    storage: ObjectStorage | None = None,
     headers: dict[str, str] | None = None,
 ) -> StreamingResponse:
-    storage = storage or MinIOStorage()
+    storage = storage or ObjectStorage()
 
     def iterator() -> Iterator[bytes]:
-        response = storage.client.get_object(bucket_name, object_name)
+        obj = storage.open_object(bucket_name, object_name)
         try:
-            for chunk in response.stream(32 * 1024):
-                yield chunk
+            yield from obj.iter_chunks(32 * 1024)
         finally:
-            response.close()
-            response.release_conn()
+            obj.close()
 
     return StreamingResponse(iterator(), media_type=content_type, headers=headers)
 
@@ -434,7 +434,7 @@ class _ArtifactError(Exception):
 
 
 def _resolve_artifact(
-    storage: MinIOStorage, call: dict[str, Any], artifact: _Artifact
+    storage: ObjectStorage, call: dict[str, Any], artifact: _Artifact
 ) -> tuple[str, str]:
     artifact_url = call.get(artifact.url_field)
     if not artifact_url:
@@ -442,7 +442,7 @@ def _resolve_artifact(
             "artifact_missing", status.HTTP_404_NOT_FOUND, artifact.missing_detail
         )
 
-    parsed = MinIOStorage.parse_minio_url(str(artifact_url))
+    parsed = ObjectStorage.parse_object_url(str(artifact_url))
     if not parsed:
         raise _ArtifactError(
             "invalid_artifact_url", status.HTTP_400_BAD_REQUEST, artifact.invalid_detail
@@ -451,8 +451,13 @@ def _resolve_artifact(
     bucket_name, object_name = parsed
     try:
         exists = storage.object_exists(bucket_name, object_name)
-    except _STORAGE_ERRORS as exc:
-        logger.exception("Artifact storage check failed for %s/%s", bucket_name, object_name)
+    except STORAGE_ERRORS as exc:
+        logger.error(
+            "Artifact storage check failed for %s/%s: %s",
+            bucket_name,
+            object_name,
+            describe_storage_error(exc),
+        )
         raise _ArtifactError(
             "storage_unavailable",
             status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -481,7 +486,7 @@ def _serve_artifact(
     artifact_name: str,
     mode: ArtifactMode,
 ) -> StreamingResponse:
-    """Authorise, record the access, then stream one call artifact from MinIO."""
+    """Authorise, record the access, then stream one call artifact from object storage."""
     org_id = _require_active_org(current_user)
     artifact = ARTIFACTS[artifact_name]
     record = partial(
@@ -500,7 +505,7 @@ def _serve_artifact(
 
     record = partial(record, related=_call_related(org_id, call))
     try:
-        storage = MinIOStorage()
+        storage = ObjectStorage()
         bucket_name, object_name = _resolve_artifact(storage, call, artifact)
     except _ArtifactError as exc:
         record(outcome="failure", data={"reason": exc.reason})
@@ -514,7 +519,7 @@ def _serve_artifact(
         else None
     )
     content_type = _artifact_content_type(object_name, artifact.default_content_type)
-    return _stream_minio_object(
+    return _stream_object(
         bucket_name, object_name, content_type, storage=storage, headers=headers
     )
 
@@ -526,7 +531,7 @@ def get_call_recording(
     mode: ArtifactMode = Query("view"),
     current_user: dict[str, Any] = Depends(get_current_user),
 ) -> StreamingResponse:
-    """Stream the system (Pipecat) call recording from MinIO."""
+    """Stream the system (Pipecat) call recording from object storage."""
     return _serve_artifact(request, current_user, call_id, "recording", mode)
 
 
@@ -537,7 +542,7 @@ def get_call_provider_recording(
     mode: ArtifactMode = Query("view"),
     current_user: dict[str, Any] = Depends(get_current_user),
 ) -> StreamingResponse:
-    """Stream the carrier / provider recording from MinIO."""
+    """Stream the carrier / provider recording from object storage."""
     return _serve_artifact(request, current_user, call_id, "provider_recording", mode)
 
 
@@ -548,7 +553,7 @@ def get_call_transcript(
     mode: ArtifactMode = Query("view"),
     current_user: dict[str, Any] = Depends(get_current_user),
 ) -> StreamingResponse:
-    """Stream the call transcript from MinIO."""
+    """Stream the call transcript from object storage."""
     return _serve_artifact(request, current_user, call_id, "transcript", mode)
 
 
@@ -568,7 +573,7 @@ def _resolve_transcript_object(org_id: str, call_id: str) -> tuple[str, str]:
             detail="Transcript not found for this call",
         )
 
-    parsed = MinIOStorage.parse_minio_url(str(transcript_url))
+    parsed = ObjectStorage.parse_object_url(str(transcript_url))
     if not parsed:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -715,15 +720,19 @@ def _release_translate_lock(lock) -> None:
         pass  # Redis blip on release — the TTL cleans up
 
 
-def _read_cached_translation(storage: MinIOStorage, bucket_name: str, key: str) -> str | None:
+def _read_cached_translation(storage: ObjectStorage, bucket_name: str, key: str) -> str | None:
     """Best-effort cache read: any failure (miss, storage/network error,
     oversized or undecodable object) is a miss, never a failed request."""
     try:
-        cached = storage.client.get_object(bucket_name, key)
-    except Exception:  # noqa: BLE001 — NoSuchKey, connection errors, etc.
+        cached = storage.open_object(bucket_name, key)
+    except Exception as exc:  # noqa: BLE001 — NoSuchKey, connection errors, etc.
+        if not is_not_found(exc):
+            logger.warning(
+                "Failed to read cached translation %s: %s", key, describe_storage_error(exc)
+            )
         return None
     try:
-        length = cached.headers.get("Content-Length")
+        length = cached.content_length
         if length is not None and int(length) > _MAX_CACHED_TRANSLATION_BYTES:
             logger.warning("Ignoring oversized cached translation %s", key)
             return None
@@ -735,23 +744,22 @@ def _read_cached_translation(storage: MinIOStorage, bucket_name: str, key: str) 
         return None
     finally:
         cached.close()
-        cached.release_conn()
 
 
-def _write_cached_translation(storage: MinIOStorage, bucket_name: str, key: str, text: str) -> None:
+def _write_cached_translation(storage: ObjectStorage, bucket_name: str, key: str, text: str) -> None:
     """Best-effort: the translation is already paid for, so a storage failure
-    is logged (type only, never content) and the result is still returned."""
+    is logged (the storage error, never the content) and the result is still returned."""
     data = text.encode("utf-8")
     if len(data) > _MAX_CACHED_TRANSLATION_BYTES:
         # Would be rejected on read anyway — don't store what can't be served.
         logger.warning("Not caching oversized translation %s (%d bytes)", key, len(data))
         return
     try:
-        storage.client.put_object(
-            bucket_name, key, io.BytesIO(data), len(data), content_type="text/plain; charset=utf-8"
+        storage.put_object(
+            key, data, bucket_name=bucket_name, content_type="text/plain; charset=utf-8"
         )
     except Exception as exc:  # noqa: BLE001
-        logger.warning("Failed to cache translation %s: %s", key, type(exc).__name__)
+        logger.warning("Failed to cache translation %s: %s", key, describe_storage_error(exc))
 
 
 @router.post("/{call_id}/translate", response_model=CallTranslateResponse)
@@ -769,7 +777,7 @@ def translate_call_transcript(
     Uncached translations are rate-limited per org (TRANSLATE_RATE_LIMIT_PER_MIN).
 
     Deliberately a SYNC route (not `async def`): it calls the sync OpenAI
-    client and sync MinIO client. FastAPI runs sync route handlers in a
+    client and sync S3 client. FastAPI runs sync route handlers in a
     worker threadpool, so a slow translation blocks one worker thread, not
     the server's single event loop. Declaring this `async def` while calling
     blocking I/O inside it would freeze the entire process for the duration
@@ -787,7 +795,7 @@ def translate_call_transcript(
     org_id = _require_active_org(current_user)
     bucket_name, object_name = _resolve_transcript_object(org_id, call_id)
 
-    storage = MinIOStorage()
+    storage = ObjectStorage()
     # Derived transcript data: same bucket and {org}/{call}/ prefix as the
     # transcript, so the same isolation applies — and any future call
     # deletion must remove the whole prefix, not just transcript.txt.
@@ -813,7 +821,7 @@ def translate_call_transcript(
 
         _enforce_translate_rate_limit(org_id)
 
-        # The semaphore wraps the MinIO fetch too, not just the LLM call: the
+        # The semaphore wraps the storage fetch too, not just the LLM call: the
         # limit exists to stop a burst of requests from starving unrelated sync
         # endpoints on FastAPI's shared threadpool (see comment above
         # _TRANSLATE_CONCURRENCY_LIMIT), and that starvation risk starts at the
@@ -833,9 +841,9 @@ def translate_call_transcript(
                 # bytes-per-char is 1-4 depending on script, so this is a generous
                 # over-estimate (assume worst case); translate_transcript's own
                 # char-count check remains the precise limit. Reading content-length
-                # off the GET response (rather than a separate stat_object call)
-                # avoids a second MinIO round trip for the common case.
-                content_length = response.headers.get("Content-Length")
+                # off the GET response (rather than a separate HEAD call)
+                # avoids a second storage round trip for the common case.
+                content_length = response.content_length
                 if content_length is not None and int(content_length) > MAX_TRANSCRIPT_CHARS * 4:
                     raise HTTPException(
                         status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
@@ -852,7 +860,6 @@ def translate_call_transcript(
                     ) from exc
             finally:
                 response.close()
-                response.release_conn()
 
             try:
                 translated_text = translate_transcript(raw_text, lang, org_id)

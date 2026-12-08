@@ -3,7 +3,7 @@ title: Docker Compose
 description: The reference Compose stack, service by service.
 ---
 
-`docker-compose.yaml` at the repository root is the reference deployment: ten containers, four volumes, one network. This page explains each part and how to change it.
+`docker-compose.yaml` at the repository root is the reference deployment: core app containers, one selected object-storage backend, volumes, and one network. Local MinIO lives in the same file under the `local-minio` profile; the other bundled backends are overlays under `deploy/storage/`, and `STORAGE_PROVIDER=s3` uses an external bucket with no storage container. This page explains each part and how to change it.
 
 <Warning>
 This stack is built for evaluation and development. It bind-mounts source, runs the API with `--reload`, allows all CORS origins, and ships default passwords. Read [Production deployment](production) before exposing it.
@@ -13,9 +13,13 @@ This stack is built for evaluation and development. It bind-mounts source, runs 
 
 ```bash
 make application-up
+# or pick a backend explicitly:
+STORAGE_PROVIDER=rustfs make application-up
+# or use an external S3 bucket:
+STORAGE_PROVIDER=s3 S3_BUCKET=my-prod-bucket make application-up
 ```
 
-Use `make application-up` rather than a bare `docker compose up`. The compose file's own header says a bare `up` against a fresh checkout "will fail or come up misconfigured" — three services declare `${SECRET_KEY:?...}` and abort without it.
+Use `make application-up` rather than a bare `docker compose up`. The start script selects `STORAGE_PROVIDER` and runs `docker-compose.yaml` with `--profile local-minio` (minio), with `deploy/storage/docker-compose.<provider>.yaml` (rustfs, seaweedfs, ceph), or on its own (s3). A bare `up` against a fresh checkout "will fail or come up misconfigured" — services declare `${SECRET_KEY:?...}` and abort without it.
 
 ## The map
 
@@ -30,20 +34,20 @@ flowchart TB
     ORCH["campaign-orchestrator"]
     FE["frontend :3000"]
     RD["redis"]
-    MN["minio :9000 :9001"]
-    INIT["minio-init<br/>runs once"]
+    OS["minio / object-storage<br/>alias: object-storage"]
+    INIT["minio-init / object-storage-init<br/>runs once"]
   end
 
   subgraph vols ["volumes — voicera_oss_*"]
     direction LR
     VPG[("ferretdb_postgres_data")]
-    VMN[("minio_data")]
+    VOS[("provider data volume")]
     VCH[("chroma_data")]
     VRD[("redis_data")]
   end
 
   PG --> VPG
-  MN --> VMN
+  OS --> VOS
   API --> VCH
   RD --> VRD
 
@@ -51,14 +55,14 @@ flowchart TB
   FE --> API
   API --> FDB
   API --> RD
-  API --> MN
+  API --> OS
   ARQ --> FDB
   ARQ --> RD
   ORCH --> FDB
   ORCH --> RD
   RT --> API
-  RT --> MN
-  INIT --> MN
+  RT --> OS
+  INIT --> OS
 ```
 
 ## Services
@@ -73,13 +77,15 @@ flowchart TB
 | `campaign-orchestrator` | `apps/api/Dockerfile` | — | `python -m app.services.campaign.campaign_orchestrator` |
 | `frontend` | `frontend/Dockerfile` | `3000:3000` | `npm run start` |
 | `redis` | `redis:7` | — | `redis-server --requirepass ...` |
-| `minio` | `minio/minio:latest` | `9000`, `9001` | `server /data --console-address ":9001"` |
-| `minio-init` | `minio/mc:latest` | — | creates the bucket, exits |
+| `minio` | `pgsty/silo` (profile `local-minio`) | S3 on host `:9000`, console `:9001` | `server /data` |
+| `minio-init` | `pgsty/mc` (profile `local-minio`) | — | creates buckets, exits |
+| `object-storage` | from `deploy/storage/docker-compose.<provider>.yaml` (rustfs, seaweedfs, ceph) | S3 on host `:9000` (mapped) | provider-specific |
+| `object-storage-init` | `mc` or provider CLI | — | creates buckets, exits |
 
 Three services build from **one image** (`apps/api/Dockerfile`) and differ only by `command`. See [Workers and orchestrator](../../developer/services/workers).
 
 <Note>
-`minio-init` exiting with code 0 is correct — it creates the bucket and stops. It is not a crash.
+`minio-init` / `object-storage-init` exiting with code 0 is correct — it creates the buckets and stops. It is not a crash.
 </Note>
 
 ## Volumes
@@ -87,7 +93,7 @@ Three services build from **one image** (`apps/api/Dockerfile`) and differ only 
 | Volume | Holds | Losing it means |
 | --- | --- | --- |
 | `voicera_oss_ferretdb_postgres_data` | All documents | Everything gone |
-| `voicera_oss_minio_data` | Recordings, transcripts, CSVs | Call artifacts gone |
+| `voicera_oss_minio_data` (or `rustfs` / `seaweedfs` / `ceph_*`) | Recordings, transcripts, CSVs | Call artifacts gone |
 | `voicera_oss_chroma_data` | RAG vectors | Re-ingest documents |
 | `voicera_oss_redis_data` | Queue, events, slots | Safe to lose; in-flight batches interrupted |
 
@@ -108,7 +114,7 @@ Each service loads `env_file: .env`, then applies its own `environment:` block �
 | `MONGODB_HOST` | `localhost` | `mongodb` |
 | `MONGODB_PORT` | `27018` | `27017` |
 | `API_BASE_URL` | `http://localhost:8000/api/v1` | `http://api:8000/api/v1` |
-| `MINIO_ENDPOINT` | `localhost:9000` | `minio:9000` |
+| `S3_ENDPOINT` | `localhost:9000` | `object-storage:9000` (empty for `STORAGE_PROVIDER=s3`) |
 
 Editing these in `.env` has no effect inside the stack. That is intended.
 
@@ -116,7 +122,7 @@ Editing these in `.env` has no effect inside the stack. That is intended.
 `DEBUG` is deliberately **not** interpolated into `environment:`. The compose file explains why: host shells often export `DEBUG=release`, which would override the boolean `False` from `.env`. It reaches containers through `env_file` only — so do not add `DEBUG: "${DEBUG}"`.
 </Note>
 
-These variables have no default and abort the run if unset: `SECRET_KEY` on `api`, `arq-worker`, and `campaign-orchestrator`, and the passwords `MONGODB_PASSWORD`, `MINIO_ROOT_PASSWORD`, `MINIO_SECRET_KEY`, and `REDIS_PASSWORD` on every service that uses them.
+These variables have no default and abort the run if unset: `SECRET_KEY` on `api`, `arq-worker`, and `campaign-orchestrator`, and the passwords `MONGODB_PASSWORD` and `REDIS_PASSWORD` on every service that uses them. The start script generates `S3_SECRET_KEY` for bundled storage providers.
 
 ## Healthchecks and start order
 
@@ -126,7 +132,7 @@ These variables have no default and abort the run if unset: `SECRET_KEY` on `api
 | `api` | waits for `ferretdb` **started**, `redis` **healthy** |
 | `arq-worker` | waits for `ferretdb` started, `redis` healthy, `api` started |
 | `campaign-orchestrator` | waits for `ferretdb` started, `redis` healthy |
-| `runtime` | waits for `api` started, `minio` **healthy** |
+| `runtime` | waits for `api` started, and for `minio` **healthy** when the `local-minio` profile is on |
 
 <Note>
 `api` waits for FerretDB only to *start*, not to be ready. On a cold first boot it can attempt a query too early and log a connection error. `restart: unless-stopped` recovers it within seconds.
@@ -140,8 +146,8 @@ Every published port reads from `.env`:
 API_HOST_PORT=8080
 RUNTIME_HOST_PORT=7870
 FERRETDB_HOST_PORT=27019
-MINIO_API_PORT=9010
-MINIO_CONSOLE_PORT=9011
+S3_API_PORT=9010
+S3_CONSOLE_PORT=9011
 ```
 
 Container-side ports do not change. See [Ports and defaults](../../developer/reference/ports-and-defaults).

@@ -1,0 +1,78 @@
+# Ceph RGW (demo) overlay. Selected via STORAGE_PROVIDER=ceph.
+# Dev/test only: single-node quay.io/ceph/demo, linux/amd64, memory-heavy.
+services:
+  object-storage:
+    image: quay.io/ceph/demo:latest-squid
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        if [ -f /var/lib/ceph/I_AM_A_DEMO ]; then
+          mkdir -p /opt/ceph-container/tmp
+          touch /opt/ceph-container/tmp/ceph-demo-user
+        fi
+        exec /opt/ceph-container/bin/demo
+    platform: linux/amd64
+    container_name: voicera_oss_ceph
+    hostname: object-storage
+    restart: unless-stopped
+    ports:
+      - "${S3_API_PORT:-${MINIO_API_PORT:-9000}}:8080"
+    environment:
+      MON_IP: 127.0.0.1
+      CEPH_PUBLIC_NETWORK: 0.0.0.0/0
+      DEMO_DAEMONS: osd,rgw
+      CEPH_DEMO_UID: voicera
+      CEPH_DEMO_ACCESS_KEY: "${S3_ACCESS_KEY:-${MINIO_ACCESS_KEY:-minioadmin}}"
+      CEPH_DEMO_SECRET_KEY: "${S3_SECRET_KEY:-${MINIO_SECRET_KEY:?S3_SECRET_KEY or MINIO_SECRET_KEY must be set}}"
+      CEPH_DEMO_BUCKET: "${S3_BUCKET:-${MINIO_BUCKET:-voicera-local-dev}}"
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    volumes:
+      - voicera_oss_ceph_etc:/etc/ceph
+      - voicera_oss_ceph_data:/var/lib/ceph
+    networks:
+      app-network:
+        aliases:
+          - object-storage
+    healthcheck:
+      test: ["CMD-SHELL", "curl -s -o /dev/null -H 'Host: object-storage' http://localhost:8080/ || exit 1"]
+      interval: 10s
+      timeout: 10s
+      retries: 30
+      start_period: 60s
+
+  object-storage-init:
+    image: pgsty/mc:RELEASE.2026-09-16T00-00-00Z
+    container_name: voicera_oss_object_storage_init
+    depends_on:
+      object-storage:
+        condition: service_healthy
+    environment:
+      S3_ACCESS_KEY: "${S3_ACCESS_KEY:-${MINIO_ACCESS_KEY:-minioadmin}}"
+      S3_SECRET_KEY: "${S3_SECRET_KEY:-${MINIO_SECRET_KEY:?S3_SECRET_KEY or MINIO_SECRET_KEY must be set}}"
+      S3_BUCKET: "${S3_BUCKET:-${MINIO_BUCKET:-voicera-local-dev}}"
+      TTS_PREVIEW_BUCKET: "${TTS_PREVIEW_BUCKET:-voicera-tts-preview}"
+    # Demo image creates CEPH_DEMO_BUCKET; also ensure the TTS preview bucket.
+    entrypoint: >
+      /bin/sh -c "
+      mc alias set local http://object-storage:8080 $$S3_ACCESS_KEY $$S3_SECRET_KEY &&
+      mc mb local/$$S3_BUCKET --ignore-existing &&
+      mc mb local/$$TTS_PREVIEW_BUCKET --ignore-existing &&
+      (echo '{\"Rules\":[{\"ID\":\"tts-preview-7d\",\"Status\":\"Enabled\",\"Expiration\":{\"Days\":7}}]}' | mc ilm import local/$$TTS_PREVIEW_BUCKET) || true
+      "
+    networks:
+      - app-network
+
+  runtime:
+    depends_on:
+      object-storage:
+        condition: service_healthy
+
+volumes:
+  voicera_oss_ceph_etc:
+    driver: local
+  voicera_oss_ceph_data:
+    driver: local

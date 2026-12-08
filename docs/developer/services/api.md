@@ -122,7 +122,7 @@ Omit `agent_id` on attach to import a number into inventory only, with no provid
 | `rag` | `/rag` | `POST /retrieve` |
 | `languages` | — | `GET /languages` |
 
-The recording and transcript routes are authenticated proxies over MinIO — the runtime stores a `minio://` URI and clients never talk to MinIO directly. See [Calls and call artifacts](../../guides/concepts/calls) and the full [REST API reference](../../api-reference/overview).
+The recording and transcript routes are authenticated proxies over object storage — the runtime stores an `s3://` URI (older rows `minio://`) and clients never talk to the bucket directly. See [Calls and call artifacts](../../guides/concepts/calls) and the full [REST API reference](../../api-reference/overview).
 
 ## Service layer
 
@@ -151,7 +151,7 @@ Three stores, each with a different job.
 | Store | Client | Holds |
 | --- | --- | --- |
 | FerretDB | `pymongo` via `app/database.py` | Every document. Collections include `Organizations`, `Users`, `Memberships`, `ProviderAuth`, `Agents`, `PhoneNumbers`. |
-| MinIO | `minio` SDK via `app/storage/minio_client.py` | Call recordings, transcripts, knowledge PDFs. Bucket `MINIO_BUCKET`, default `voicera-calls`. Cached voice-preview clips live in a separate bucket, `TTS_PREVIEW_BUCKET` (default `voicera-tts-preview`), with a 7-day expiry. |
+| Object storage (S3) | `boto3` via `app/storage/object_storage.py` | Call recordings, transcripts, campaign CSVs, knowledge PDFs. Bucket `S3_BUCKET` (fallback `MINIO_BUCKET`), default `voicera-local-dev`. Cached voice-preview clips live in a separate bucket, `TTS_PREVIEW_BUCKET` (default `voicera-tts-preview`), with a 7-day expiry. |
 | Chroma | `chromadb`, on-disk | Per-organisation vector store under `CHROMA_BASE_DIR`, `/app/app/rag/chroma_data` in Docker. |
 
 `app/database.py` builds the connection URI from `MONGODB_HOST`, `MONGODB_PORT`, `MONGODB_USER`, `MONGODB_PASSWORD`, and `MONGODB_DATABASE`. `MONGODB_AUTH_SOURCE` and `MONGODB_AUTH_MECHANISM` default to empty strings because FerretDB authenticates with PostgreSQL users over SCRAM-SHA-256. Connections use `serverSelectionTimeoutMS=5000`.

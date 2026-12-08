@@ -45,12 +45,56 @@ VoicEra is an open infrastructure layer that puts those choices back with the op
 git clone https://github.com/COSS-India/VoicEra.git
 cd VoicEra
 
-./scripts/start-application-services.sh $(ARGS)
+make application-up
 ```
 
-`./scripts/start-application-services.sh $(ARGS)` creates the environment, generates required secrets, and starts the stack.
+`make application-up` (wraps `./scripts/start-application-services.sh`) creates `.env` from `.env.example` if needed, generates blank secrets, selects object storage, and starts the stack. Prefer it over a bare `docker compose up` — Compose aborts without `SECRET_KEY` and related passwords.
 
-> **Security:** Do not deploy to any internet-facing environment before rotating all secrets in `.env`. On a fresh clone the script generates `SECRET_KEY`, `INTERNAL_API_KEY`, `PROVIDER_AUTH_ENCRYPTION_KEY`, and the MongoDB, MinIO, and Redis passwords automatically — but only for values left blank, so never copy a `.env` from another install. Installs created before these were blanked in `.env.example` must rotate them; see [Environment variables](docs/developer/reference/environment-variables.md).
+When `STORAGE_PROVIDER` is unset, the start script prompts:
+
+| Provider | What runs |
+|---|---|
+| `minio` (default) | Local MinIO via Compose profile `local-minio` |
+| `rustfs` / `seaweedfs` / `ceph` | Bundled overlay under `deploy/storage/` |
+| `s3` | External bucket (e.g. AWS S3); no storage container |
+
+Override without the menu: `STORAGE_PROVIDER=minio make application-up`.
+
+> **Security:** Do not deploy to any internet-facing environment before rotating all secrets in `.env`. On a fresh clone the script generates `SECRET_KEY`, `INTERNAL_API_KEY`, `PROVIDER_AUTH_ENCRYPTION_KEY`, and the MongoDB, object storage, and Redis passwords automatically — but only for values left blank, so never copy a `.env` from another install. Installs created before these were blanked in `.env.example` must rotate them; see [Environment variables](docs/developer/reference/environment-variables.md).
+
+### Object storage
+
+The API and runtime talk to S3 through **boto3** (`S3_*` env vars; each falls back to the older `MINIO_*` name). Two buckets matter:
+
+| Variable | Holds | Default |
+|---|---|---|
+| `S3_BUCKET` | Call recordings, transcripts, campaign CSVs, knowledge-base PDFs | `voicera-local-dev` |
+| `TTS_PREVIEW_BUCKET` | Short voice-preview WAV cache from the agent builder | `voicera-tts-preview` |
+
+Keep them as **separate** buckets. Preview setup applies a **7-day expiry** to `TTS_PREVIEW_BUCKET`; pointing it at `S3_BUCKET` would eventually delete call artifacts.
+
+**Local (`minio`):** leave the defaults. Init creates both buckets and the preview lifecycle rule.
+
+**AWS / external (`s3`):** set at least:
+
+```bash
+STORAGE_PROVIDER=s3
+S3_BUCKET=<your-unique-bucket>
+TTS_PREVIEW_BUCKET=<your-unique-preview-bucket>
+S3_REGION=<bucket-region>
+S3_ENDPOINT=                    # empty for AWS
+S3_SECURE=true
+S3_ACCESS_KEY=<iam-access-key>  # or leave both keys empty to use an IAM role
+S3_SECRET_KEY=<iam-secret>
+```
+
+Then create and verify both buckets (preview gets the 7-day rule):
+
+```bash
+make s3-setup-bucket
+# buckets already exist:  make s3-setup-bucket ARGS=--verify-only
+# skip preview bucket:    make s3-setup-bucket ARGS=--no-tts
+```
 
 Once running:
 
@@ -60,15 +104,16 @@ Once running:
 | API | `http://localhost:8000` |
 | OpenAPI | `http://localhost:8000/docs` |
 | Runtime | `http://localhost:7860` |
-| MinIO | `http://localhost:9001` |
+| MinIO console (`STORAGE_PROVIDER=minio`) | `http://localhost:9001` |
 | FerretDB | `http://localhost:27018` |
 
-```bash
-./scripts/stop-application-services.sh $(ARGS)
+There is no seeded admin — sign up in the dashboard (or via the API), then add STT / LLM / TTS / telephony credentials under **Integrations**.
 
+```bash
+make application-down
 ```
 
-See the [documentation](https://voicera.mintlify.app/docs/guides) for production deployment and configuration.
+See the [documentation](https://voicera.mintlify.app/docs/guides) for production deployment and configuration, including [object storage env vars](docs/developer/reference/environment-variables.md) and [production S3 setup](docs/guides/deployment/production.md).
 
 You bring the models and telephony account. VoicEra connects them into a deployable system.
 
@@ -86,7 +131,7 @@ flowchart LR
   A --> R
 
   A --> DB[("FerretDB<br/>PostgreSQL")]
-  A --> S[("MinIO<br/>Media & artifacts")]
+  A --> S[("S3 object storage<br/>Media & artifacts")]
   A --> Q[("Redis")]
   Q --> W["Workers"]
 
@@ -100,7 +145,7 @@ The platform separates **control plane** from **real-time execution**:
 - **Runtime** — live call audio and model interaction.
 - **Dashboard** — operator interface.
 - **Workers** — asynchronous jobs and campaign execution.
-- **Storage** — self-hosted database, object storage, and queue.
+- **Storage** — FerretDB/Postgres, S3-compatible object storage (local MinIO or external/AWS), and Redis.
 - **Providers** — interchangeable AI and telephony integrations.
 
 [Read the architecture guide →](https://voicera.mintlify.app/docs/guides/concepts/architecture)

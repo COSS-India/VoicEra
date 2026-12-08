@@ -35,7 +35,7 @@ VoicEra/
 | Path | Role |
 | --- | --- |
 | `docs.json` | Mintlify site config: tabs (Guides, Developer, API Reference), groups, and redirects. |
-| `docker-compose.yaml` | Ten services: `postgres`, `ferretdb`, `api`, `arq-worker`, `campaign-orchestrator`, `runtime`, `frontend`, `redis`, `minio`, `minio-init`. Container and volume names are prefixed `voicera_oss_`; the network is `app-network`. |
+| `docker-compose.yaml` | Core services: `postgres`, `ferretdb`, `api`, `arq-worker`, `campaign-orchestrator`, `runtime`, `frontend`, `redis`. Object storage comes from `deploy/storage/docker-compose.<STORAGE_PROVIDER>.yaml` (`object-storage` + init). Container and volume names are prefixed `voicera_oss_`; the network is `app-network`. |
 | `.env.example` | The one environment template. Copy it to `.env` at the root. See [Environment variables](../reference/environment-variables). |
 | `scripts/start-application-services.sh` | Creates a root `.env` if one doesn't exist, generating `SECRET_KEY`, `INTERNAL_API_KEY`, and `PROVIDER_AUTH_ENCRYPTION_KEY` if missing, then starts the stack. Run it via `make application-up` rather than calling it directly or using a bare `docker compose up`. |
 | `scripts/stop-application-services.sh` | Stops the stack. |

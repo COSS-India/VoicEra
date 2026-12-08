@@ -1,0 +1,58 @@
+# SeaweedFS S3 gateway overlay. Selected via STORAGE_PROVIDER=seaweedfs.
+services:
+  object-storage:
+    image: chrislusf/seaweedfs:4.06
+    container_name: voicera_oss_seaweedfs
+    restart: unless-stopped
+    # weed mini: master + volume + filer + S3 on one process (local/dev).
+    command: ["mini", "-dir=/data", "-ip.bind=0.0.0.0"]
+    ports:
+      - "${S3_API_PORT:-${MINIO_API_PORT:-9000}}:8333"
+    environment:
+      AWS_ACCESS_KEY_ID: "${S3_ACCESS_KEY:-${MINIO_ACCESS_KEY:-minioadmin}}"
+      AWS_SECRET_ACCESS_KEY: "${S3_SECRET_KEY:-${MINIO_SECRET_KEY:?S3_SECRET_KEY or MINIO_SECRET_KEY must be set}}"
+      S3_BUCKET: "${S3_BUCKET:-${MINIO_BUCKET:-voicera-local-dev}},${TTS_PREVIEW_BUCKET:-voicera-tts-preview}"
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    volumes:
+      - voicera_oss_seaweedfs_data:/data
+    networks:
+      app-network:
+        aliases:
+          - object-storage
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:9333/cluster/status || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+
+  object-storage-init:
+    image: chrislusf/seaweedfs:4.06
+    container_name: voicera_oss_object_storage_init
+    depends_on:
+      object-storage:
+        condition: service_healthy
+    environment:
+      S3_BUCKET: "${S3_BUCKET:-${MINIO_BUCKET:-voicera-local-dev}}"
+      TTS_PREVIEW_BUCKET: "${TTS_PREVIEW_BUCKET:-voicera-tts-preview}"
+    # weed mini already creates S3_BUCKET; this is idempotent insurance.
+    entrypoint: >
+      /bin/sh -c "
+      echo \"s3.bucket.create -name $$S3_BUCKET\" | weed shell -master=object-storage:9333 || true;
+      echo \"s3.bucket.create -name $$TTS_PREVIEW_BUCKET\" | weed shell -master=object-storage:9333 || true
+      "
+    networks:
+      - app-network
+
+  runtime:
+    depends_on:
+      object-storage:
+        condition: service_healthy
+
+volumes:
+  voicera_oss_seaweedfs_data:
+    driver: local

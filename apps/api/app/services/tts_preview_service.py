@@ -11,7 +11,6 @@ import asyncio
 import hashlib
 import json
 import logging
-import os
 import re
 import time
 from dataclasses import dataclass
@@ -19,10 +18,7 @@ from enum import Enum
 from typing import Any
 
 import httpx
-import certifi
 import redis.asyncio as aioredis
-import urllib3
-from minio.error import S3Error
 from pydantic import BaseModel, ValidationError
 
 from apps.providers.availability import is_authenticated
@@ -42,7 +38,7 @@ from app.services.agent_config_validation import (
     AgentConfigValidationError,
     validate_persisted_model_config,
 )
-from app.storage.minio_client import MinIOStorage
+from app.storage.object_storage import ObjectStorage, describe_storage_error, is_not_found
 
 logger = logging.getLogger(__name__)
 
@@ -56,7 +52,7 @@ PREVIEW_MEDIA_TYPE = "audio/wav"
 # rate, param mapping) so stale clips stop hitting; the bucket's 7-day
 # lifecycle rule cleans up the orphans.
 _CACHE_VERSION = 1
-# Well under TTS_PREVIEW_TIMEOUT_S: the MinIO client's own default is 300 s,
+# Well under TTS_PREVIEW_TIMEOUT_S: the S3 client's own default is 60 s,
 # and a cache that's slower than synthesis is worse than no cache.
 _CACHE_TIMEOUT_S = 2.0
 _CACHE_CONNECT_TIMEOUT_S = 1.0
@@ -96,25 +92,22 @@ class TtsPreviewError(Exception):
 
 
 _redis_client: aioredis.Redis | None = None
-_storage: MinIOStorage | None = None
+_storage: ObjectStorage | None = None
 
 
-def _get_storage() -> MinIOStorage:
-    """Lazily create one shared MinIO client so connections are reused.
+def _get_storage() -> ObjectStorage:
+    """Lazily create one shared S3 client so connections are reused.
 
     Socket-level timeouts and no retries: ``asyncio.timeout`` in the cache
     helpers only stops the wait, not the ``to_thread`` worker, so without
-    these a hung MinIO would pile up threads in the pool the whole API shares.
+    these a hung store would pile up threads in the pool the whole API shares.
     """
     global _storage
     if _storage is None:
-        _storage = MinIOStorage(
-            http_client=urllib3.PoolManager(
-                timeout=urllib3.Timeout(connect=_CACHE_CONNECT_TIMEOUT_S, read=_CACHE_TIMEOUT_S),
-                retries=urllib3.Retry(total=0),
-                cert_reqs="CERT_REQUIRED",
-                ca_certs=os.environ.get("SSL_CERT_FILE") or certifi.where(),
-            )
+        _storage = ObjectStorage(
+            connect_timeout=_CACHE_CONNECT_TIMEOUT_S,
+            read_timeout=_CACHE_TIMEOUT_S,
+            max_attempts=1,
         )
     return _storage
 
@@ -189,7 +182,7 @@ class _PreviewLog:
 
 
 def build_cache_key(org_id: str, blob: dict[str, Any], text: str) -> str:
-    """Return the MinIO object key for a preview clip.
+    """Return the object key for a preview clip.
 
     ``blob`` must be the secret-free validated config. The org id prefixes
     the key so one org can never be served another org's cached clip.
@@ -204,17 +197,19 @@ def build_cache_key(org_id: str, blob: dict[str, Any], text: str) -> str:
 
 
 async def get_cached(key: str) -> bytes | None:
-    """Return cached audio, or ``None`` on a miss or any MinIO failure."""
+    """Return cached audio, or ``None`` on a miss or any storage failure."""
     try:
         async with asyncio.timeout(_CACHE_TIMEOUT_S):
             return await _get_storage().get_object_bytes(
                 key, bucket_name=settings.TTS_PREVIEW_BUCKET
             )
-    except S3Error as exc:
-        if exc.code != "NoSuchKey":
-            logger.warning("tts_preview cache_get_failed code=%s", exc.code)
-    except Exception:  # noqa: BLE001 - best effort: any storage failure is a miss
-        logger.warning("tts_preview cache_get_failed", exc_info=True)
+    except Exception as exc:  # noqa: BLE001 - best effort: any storage failure is a miss
+        if not is_not_found(exc):
+            logger.warning(
+                "tts_preview cache_get_failed bucket=%s error=%s",
+                settings.TTS_PREVIEW_BUCKET,
+                describe_storage_error(exc),
+            )
     return None
 
 
@@ -225,8 +220,12 @@ async def put_cached(key: str, audio: bytes) -> None:
             await _get_storage().put_object_bytes(
                 key, audio, bucket_name=settings.TTS_PREVIEW_BUCKET, content_type=PREVIEW_MEDIA_TYPE
             )
-    except Exception:  # noqa: BLE001 - best effort: a failed put must never fail the preview
-        logger.warning("tts_preview cache_put_failed", exc_info=True)
+    except Exception as exc:  # noqa: BLE001 - best effort: a failed put must never fail the preview
+        logger.warning(
+            "tts_preview cache_put_failed bucket=%s error=%s",
+            settings.TTS_PREVIEW_BUCKET,
+            describe_storage_error(exc),
+        )
 
 
 def strip_placeholders(text: str) -> str:

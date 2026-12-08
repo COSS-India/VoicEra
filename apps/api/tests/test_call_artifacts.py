@@ -1,4 +1,4 @@
-"""Call artifact PATCH and MinIO proxy route tests."""
+"""Call artifact PATCH and object-storage proxy route tests."""
 
 from __future__ import annotations
 
@@ -6,15 +6,14 @@ from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
-import urllib3
+from botocore.exceptions import ClientError, EndpointConnectionError
 from pymongo.errors import PyMongoError
 from app.auth import BOT_SERVICE_EMAIL, get_current_user, verify_api_key
 from app.services.eventlog import store
 from app.routers import calls
-from app.storage.minio_client import MinIOStorage
+from app.storage.object_storage import ObjectStorage
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from minio.error import S3Error
 
 _CALL_STORE: dict[str, dict[str, Any]] = {}
 
@@ -260,7 +259,7 @@ def test_patch_call_org_isolation(_calls_db: MagicMock) -> None:
 
 
 @_patch_db("app.services.call_log_service.get_database")
-@patch("app.routers.calls.MinIOStorage")
+@patch("app.routers.calls.ObjectStorage")
 def test_get_call_recording_proxies_minio(
     storage_cls: MagicMock,
     _calls_db: MagicMock,
@@ -270,11 +269,11 @@ def test_get_call_recording_proxies_minio(
     )
     storage = storage_cls.return_value
     storage.object_exists.return_value = True
-    storage_cls.parse_minio_url = MinIOStorage.parse_minio_url
+    storage_cls.parse_object_url = ObjectStorage.parse_object_url
 
     response_obj = MagicMock()
-    response_obj.stream.return_value = [b"RIFF", b"WAVE"]
-    storage.client.get_object.return_value = response_obj
+    response_obj.iter_chunks.return_value = [b"RIFF", b"WAVE"]
+    storage.open_object.return_value = response_obj
 
     client = _make_client()
     response = client.get("/api/v1/calls/call-abc-123/recording")
@@ -288,7 +287,27 @@ def test_get_call_recording_proxies_minio(
 
 
 @_patch_db("app.services.call_log_service.get_database")
-@patch("app.routers.calls.MinIOStorage")
+@patch("app.routers.calls.ObjectStorage")
+def test_get_call_recording_serves_s3_url(
+    storage_cls: MagicMock,
+    _calls_db: MagicMock,
+) -> None:
+    _CALL_STORE["call-abc-123"] = _sample_call_doc(
+        recording_url="s3://voicera-local-dev/org-1/call-abc-123/recording.wav",
+    )
+    storage = _serve(storage_cls, body=b"RIFFWAVE")
+
+    response = _make_client().get("/api/v1/calls/call-abc-123/recording")
+
+    assert response.status_code == 200
+    assert response.content == b"RIFFWAVE"
+    storage.open_object.assert_called_once_with(
+        "voicera-local-dev", "org-1/call-abc-123/recording.wav"
+    )
+
+
+@_patch_db("app.services.call_log_service.get_database")
+@patch("app.routers.calls.ObjectStorage")
 def test_get_call_recording_missing_object(
     storage_cls: MagicMock,
     _calls_db: MagicMock,
@@ -297,14 +316,14 @@ def test_get_call_recording_missing_object(
         recording_url="minio://voicera-calls/org-1/call-abc-123/recording.wav",
     )
     storage_cls.return_value.object_exists.return_value = False
-    storage_cls.parse_minio_url = MinIOStorage.parse_minio_url
+    storage_cls.parse_object_url = ObjectStorage.parse_object_url
     client = _make_client()
     response = client.get("/api/v1/calls/call-abc-123/recording")
     assert response.status_code == 404
 
 
 @_patch_db("app.services.call_log_service.get_database")
-@patch("app.routers.calls.MinIOStorage")
+@patch("app.routers.calls.ObjectStorage")
 def test_get_call_provider_recording_proxies_minio(
     storage_cls: MagicMock,
     _calls_db: MagicMock,
@@ -316,11 +335,11 @@ def test_get_call_provider_recording_proxies_minio(
     )
     storage = storage_cls.return_value
     storage.object_exists.return_value = True
-    storage_cls.parse_minio_url = MinIOStorage.parse_minio_url
+    storage_cls.parse_object_url = ObjectStorage.parse_object_url
 
     response_obj = MagicMock()
-    response_obj.stream.return_value = [b"PROV", b"REC"]
-    storage.client.get_object.return_value = response_obj
+    response_obj.iter_chunks.return_value = [b"PROV", b"REC"]
+    storage.open_object.return_value = response_obj
 
     client = _make_client()
     response = client.get("/api/v1/calls/call-abc-123/provider-recording")
@@ -374,10 +393,10 @@ _ARTIFACT_URLS = {
 def _serve(storage_cls: MagicMock, body: bytes = b"DATA") -> MagicMock:
     storage = storage_cls.return_value
     storage.object_exists.return_value = True
-    storage_cls.parse_minio_url = MinIOStorage.parse_minio_url
+    storage_cls.parse_object_url = ObjectStorage.parse_object_url
     response_obj = MagicMock()
-    response_obj.stream.return_value = [body]
-    storage.client.get_object.return_value = response_obj
+    response_obj.iter_chunks.return_value = [body]
+    storage.open_object.return_value = response_obj
     return storage
 
 
@@ -404,7 +423,7 @@ def _store_call_with_all_artifacts(call_id: str = "call-abc-123") -> None:
     ],
 )
 @_patch_db("app.services.call_log_service.get_database")
-@patch("app.routers.calls.MinIOStorage")
+@patch("app.routers.calls.ObjectStorage")
 def test_artifact_access_is_recorded(
     storage_cls: MagicMock,
     _calls_db: MagicMock,
@@ -435,7 +454,7 @@ def test_artifact_access_is_recorded(
 
 
 @_patch_db("app.services.call_log_service.get_database")
-@patch("app.routers.calls.MinIOStorage")
+@patch("app.routers.calls.ObjectStorage")
 def test_bot_access_is_recorded_as_service(
     storage_cls: MagicMock, _calls_db: MagicMock, events: list[dict[str, Any]]
 ) -> None:
@@ -460,7 +479,7 @@ def test_invalid_mode_is_rejected(events: list[dict[str, Any]]) -> None:
         (None, True, 404, None, "call_not_found"),
         ({}, True, 404, "Recording not found for this call", "artifact_missing"),
         (
-            {"recording_url": "s3://bucket/key.wav"},
+            {"recording_url": "https://bucket/key.wav"},
             True,
             400,
             "Invalid recording URL on call log",
@@ -476,7 +495,7 @@ def test_invalid_mode_is_rejected(events: list[dict[str, Any]]) -> None:
     ],
 )
 @_patch_db("app.services.call_log_service.get_database")
-@patch("app.routers.calls.MinIOStorage")
+@patch("app.routers.calls.ObjectStorage")
 def test_artifact_failures_are_recorded(
     storage_cls: MagicMock,
     _calls_db: MagicMock,
@@ -490,7 +509,7 @@ def test_artifact_failures_are_recorded(
     if doc is not None:
         _CALL_STORE["call-abc-123"] = _sample_call_doc(**doc)
     storage_cls.return_value.object_exists.return_value = exists
-    storage_cls.parse_minio_url = MinIOStorage.parse_minio_url
+    storage_cls.parse_object_url = ObjectStorage.parse_object_url
 
     response = _make_client().get("/api/v1/calls/call-abc-123/recording?mode=download")
 
@@ -508,12 +527,12 @@ def test_artifact_failures_are_recorded(
 @pytest.mark.parametrize(
     "error",
     [
-        S3Error("AccessDenied", "denied", "/r", "req", "host", None),
-        urllib3.exceptions.MaxRetryError(None, "/r", "connection refused"),
+        ClientError({"Error": {"Code": "AccessDenied", "Message": "denied"}}, "HeadObject"),
+        EndpointConnectionError(endpoint_url="http://object-storage:9000"),
     ],
 )
 @_patch_db("app.services.call_log_service.get_database")
-@patch("app.routers.calls.MinIOStorage")
+@patch("app.routers.calls.ObjectStorage")
 def test_storage_failure_is_recorded_and_returns_503(
     storage_cls: MagicMock,
     _calls_db: MagicMock,
@@ -522,7 +541,7 @@ def test_storage_failure_is_recorded_and_returns_503(
 ) -> None:
     _store_call_with_all_artifacts()
     storage_cls.return_value.object_exists.side_effect = error
-    storage_cls.parse_minio_url = MinIOStorage.parse_minio_url
+    storage_cls.parse_object_url = ObjectStorage.parse_object_url
 
     response = _make_client().get("/api/v1/calls/call-abc-123/transcript")
 
@@ -535,7 +554,7 @@ def test_storage_failure_is_recorded_and_returns_503(
 
 
 @_patch_db("app.services.call_log_service.get_database")
-@patch("app.routers.calls.MinIOStorage")
+@patch("app.routers.calls.ObjectStorage")
 def test_other_org_call_is_recorded_as_not_found_in_callers_org(
     storage_cls: MagicMock, _calls_db: MagicMock, events: list[dict[str, Any]]
 ) -> None:
@@ -567,7 +586,7 @@ def test_missing_org_is_rejected_before_any_event(events: list[dict[str, Any]]) 
     ],
 )
 @_patch_db("app.services.call_log_service.get_database")
-@patch("app.routers.calls.MinIOStorage")
+@patch("app.routers.calls.ObjectStorage")
 def test_download_sets_content_disposition(
     storage_cls: MagicMock,
     _calls_db: MagicMock,
@@ -590,7 +609,7 @@ def test_download_sets_content_disposition(
 
 
 @_patch_db("app.services.call_log_service.get_database")
-@patch("app.routers.calls.MinIOStorage")
+@patch("app.routers.calls.ObjectStorage")
 def test_download_filename_is_sanitised_from_stored_call_id(
     storage_cls: MagicMock, _calls_db: MagicMock
 ) -> None:
@@ -612,7 +631,7 @@ def test_download_filename_is_sanitised_from_stored_call_id(
 
 
 @_patch_db("app.services.call_log_service.get_database")
-@patch("app.routers.calls.MinIOStorage")
+@patch("app.routers.calls.ObjectStorage")
 def test_event_log_failure_does_not_break_playback(
     storage_cls: MagicMock, _calls_db: MagicMock
 ) -> None:
@@ -627,7 +646,7 @@ def test_event_log_failure_does_not_break_playback(
 
 
 @_patch_db("app.services.call_log_service.get_database")
-@patch("app.routers.calls.MinIOStorage")
+@patch("app.routers.calls.ObjectStorage")
 def test_deleted_agent_is_named_from_the_call_log(
     storage_cls: MagicMock,
     _calls_db: MagicMock,
@@ -645,7 +664,7 @@ def test_deleted_agent_is_named_from_the_call_log(
 
 
 @_patch_db("app.services.call_log_service.get_database")
-@patch("app.routers.calls.MinIOStorage")
+@patch("app.routers.calls.ObjectStorage")
 def test_campaign_call_relates_agent_and_campaign(
     storage_cls: MagicMock, _calls_db: MagicMock, events: list[dict[str, Any]]
 ) -> None:
@@ -668,7 +687,7 @@ def test_campaign_call_relates_agent_and_campaign(
 
 
 @_patch_db("app.services.call_log_service.get_database")
-@patch("app.routers.calls.MinIOStorage")
+@patch("app.routers.calls.ObjectStorage")
 def test_failed_agent_name_lookup_still_serves_and_records(
     storage_cls: MagicMock, _calls_db: MagicMock, events: list[dict[str, Any]]
 ) -> None:

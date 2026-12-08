@@ -116,24 +116,24 @@ How these fit together during a live call — frame flow, interruption, VAD, and
 For **telephony** calls, `services/storage/` uploads two objects at call end, keyed by `call_id`:
 
 ```text
-voicera-calls/{org_id}/{call_id}/transcript.txt
-voicera-calls/{org_id}/{call_id}/recording.wav
+$S3_BUCKET/{org_id}/{call_id}/transcript.txt
+$S3_BUCKET/{org_id}/{call_id}/recording.wav
 ```
 
-`transcript.py` buffers Pipecat turn messages during the call; `object_storage.py` writes to MinIO; `call_artifacts.py` then PATCHes the CallLog with a `minio://bucket/key` URI on `transcript_url` or `recording_url`:
+`transcript.py` buffers Pipecat turn messages during the call; `object_storage.py` writes to S3-compatible object storage with boto3; `call_artifacts.py` then PATCHes the CallLog with an `s3://bucket/key` URI on `transcript_url` or `recording_url`:
 
 ```http
 PATCH /api/v1/calls/{call_id}
 ```
 
-Both `org_id` and `call_id` are sanitised into the object key — any character outside `[A-Za-z0-9-_]` becomes `_`. Clients fetch artifacts through the authenticated API proxy, never from MinIO directly:
+Both `org_id` and `call_id` are sanitised into the object key — any character outside `[A-Za-z0-9-_]` becomes `_`. Clients fetch artifacts through the authenticated API proxy, never from object storage directly:
 
 ```text
 GET /api/v1/calls/{call_id}/recording
 GET /api/v1/calls/{call_id}/transcript
 ```
 
-Raw objects are browsable in the MinIO console at `http://localhost:9001`.
+Raw objects are browsable in the MinIO/RustFS console at `http://localhost:9001` when that provider is selected.
 
 ## Environment
 
@@ -145,9 +145,9 @@ Raw objects are browsable in the MinIO console at `http://localhost:9001`.
 | `API_BASE_URL` | `http://localhost:8000/api/v1` | VoicEra API for agents + auth |
 | `INTERNAL_API_KEY` | — | Bot JWT minting for runtime → API |
 
-MinIO access is read straight from the environment by `object_storage.py`: `MINIO_ENDPOINT` (default `localhost:9000`), `MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY`, `MINIO_SECURE`, and `MINIO_BUCKET` (default `voicera-calls`). `RUNTIME_HOST` and `RUNTIME_PORT` control the bind address when the module is run directly.
+Object-storage access is read from the environment by `object_storage.py`: `S3_ENDPOINT` (empty means AWS S3), `S3_ACCESS_KEY` / `S3_SECRET_KEY`, `S3_SECURE`, `S3_REGION`, `S3_ENCRYPTION`, and `S3_BUCKET` (default `voicera-local-dev`). Each `S3_*` variable falls back to its `MINIO_*` name for existing deployments. `RUNTIME_HOST` and `RUNTIME_PORT` control the bind address when the module is run directly.
 
-All variables live in the repository root `.env`. Inside Compose, `API_BASE_URL` and `MINIO_ENDPOINT` are overridden for in-network service discovery — `http://api:8000/api/v1` and `minio:9000`. Full list in [Environment variables](../reference/environment-variables).
+All variables live in the repository root `.env`. Inside Compose, `API_BASE_URL` and `S3_ENDPOINT` are overridden for in-network service discovery — `http://api:8000/api/v1` and `object-storage:<port>`. Full list in [Environment variables](../reference/environment-variables).
 
 <Warning>
 Telephony providers must reach your public answer and WebSocket URLs, so `VOICE_SERVER_BASE_URL` has to be a routable HTTPS host, not `localhost`. The API uses the same variable when it provisions telephony agents. See [Public voice URLs](../../guides/deployment/public-voice-urls).

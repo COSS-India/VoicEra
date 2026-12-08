@@ -16,8 +16,8 @@ Everything VoicEra stores — call recordings, transcripts, knowledge-base docum
 | Variable | Ships as | Protects |
 | --- | --- | --- |
 | `MONGODB_PASSWORD` | formerly `admin123` | The database, **and** the PostgreSQL superuser |
-| `MINIO_ROOT_PASSWORD` / `MINIO_SECRET_KEY` | formerly `minioadmin123` | Recordings and transcripts |
-| `MINIO_ROOT_USER` / `MINIO_ACCESS_KEY` | `minioadmin` | Same |
+| `S3_SECRET_KEY` (local MinIO root password) | formerly `minioadmin123` | Recordings and transcripts |
+| `S3_ACCESS_KEY` (local MinIO root user) | `minioadmin` | Same |
 | `REDIS_PASSWORD` | formerly `redissecret` | Job queue, campaign events, concurrency slots |
 
 <Warning>
@@ -40,7 +40,7 @@ Everything VoicEra stores — call recordings, transcripts, knowledge-base docum
 </Warning>
 
 <Warning>
-`MINIO_KMS_SECRET_KEY` cannot be rotated or removed. MinIO also encrypts its own configuration and IAM data with it, even if `MINIO_ENCRYPTION` was never enabled. If the key is changed or removed, MinIO cannot load its configuration and encrypted recordings and transcripts cannot be read until the original key is restored. If the key is lost, they are unrecoverable. Back it up alongside the database, never with the MinIO volume backup.
+`MINIO_KMS_SECRET_KEY` cannot be rotated or removed. MinIO also encrypts its own configuration and IAM data with it, even if `S3_ENCRYPTION` was never enabled. If the key is changed or removed, MinIO cannot load its configuration and encrypted recordings and transcripts cannot be read until the original key is restored. If the key is lost, they are unrecoverable. Back it up alongside the database, never with the MinIO volume backup.
 </Warning>
 
 <Warning>
@@ -162,9 +162,11 @@ You hold call recordings, transcripts, and contact lists. That is regulated data
 
 ## Encryption at rest
 
-Set `MINIO_ENCRYPTION=sse-s3` to have MinIO encrypt new call recordings and transcripts (SSE-S3, AES-256) with its built-in KMS. Reads are unchanged; MinIO decrypts transparently. Existing objects, campaign CSVs, and knowledge-base PDFs are not encrypted.
+Set `S3_ENCRYPTION=sse-s3` (fallback `MINIO_ENCRYPTION`) to encrypt new call recordings and transcripts (SSE-S3, AES-256). Reads are unchanged; the store decrypts transparently. Existing objects, campaign CSVs, and knowledge-base PDFs are not encrypted.
 
-This protects against theft of disks, volumes, and backups. It does not protect against anyone holding MinIO credentials, or traffic on the wire (use `MINIO_SECURE=true`).
+Local Compose supports SSE only for `STORAGE_PROVIDER=minio` (needs `MINIO_KMS_SECRET_KEY`) and `rustfs` (needs `RUSTFS_SSE_S3_MASTER_KEY`). The start script rejects `sse-s3` for `seaweedfs` and `ceph`.
+
+This protects against theft of disks, volumes, and backups. It does not protect against anyone holding object-storage credentials, or traffic on the wire (use `S3_SECURE=true`).
 
 To enable:
 
@@ -174,26 +176,26 @@ To enable:
    echo "MINIO_KMS_SECRET_KEY=voicera-key:$(openssl rand -base64 32)" >> .env
    ```
 
-2. Set `MINIO_ENCRYPTION=sse-s3` in `.env`.
+2. Set `S3_ENCRYPTION=sse-s3` in `.env`.
 3. Run `docker compose up -d minio runtime`. The runtime logs `Object storage SSE probe passed`.
 
 At startup the runtime writes and deletes a small probe object under `_system/sse-probe/` and refuses to start if it was not encrypted or storage is unreachable. With encryption on, MinIO is therefore a hard startup dependency of the runtime.
 
 Every service that loads `.env` through `env_file` (`api`, the workers, `runtime`, `frontend`) can also see the key. To avoid that, pass it to `docker compose` from your shell or secret manager instead of `.env`.
 
-To disable, set `MINIO_ENCRYPTION=none` and keep `MINIO_KMS_SECRET_KEY` — existing encrypted objects still need it.
+To disable, set `S3_ENCRYPTION=none` and keep `MINIO_KMS_SECRET_KEY` — existing encrypted objects still need it.
 
 The built-in KMS uses one static key with no rotation or audit trail. Deployments that need rotation should use MinIO KES with an external KMS.
 
 ## Checklist
 
 - [ ] `MONGODB_PASSWORD` changed
-- [ ] `MINIO_ROOT_USER` and `MINIO_ROOT_PASSWORD` changed
+- [ ] `S3_ACCESS_KEY` and `S3_SECRET_KEY` changed (or, with `STORAGE_PROVIDER=s3`, scoped IAM credentials)
 - [ ] `REDIS_PASSWORD` changed
 - [ ] `SECRET_KEY` set and non-empty
 - [ ] `INTERNAL_API_KEY` set and non-empty
 - [ ] `PROVIDER_AUTH_ENCRYPTION_KEY` set and backed up
-- [ ] `MINIO_KMS_SECRET_KEY` set, backed up separately from MinIO data, `MINIO_ENCRYPTION=sse-s3`
+- [ ] `MINIO_KMS_SECRET_KEY` set, backed up separately from MinIO data, `S3_ENCRYPTION=sse-s3`
 - [ ] `SECRET_KEY` identical across API replicas
 - [ ] CORS restricted
 - [ ] TLS on the API and runtime

@@ -298,7 +298,7 @@ curl "$API/api/v1/campaign/YOUR_CAMPAIGN_ID/source-download-url" \
 ```
 
 ```json
-{"download_url": "http://localhost:9000/voicera-calls/campaigns/…"}
+{"download_url": "http://localhost:9000/voicera-local-dev/campaigns/…"}
 ```
 
 The URL points at MinIO directly, so it must be reachable from wherever you open it. See [Docker Compose](../deployment/docker-compose).

@@ -89,11 +89,10 @@ The API requirements alone are not enough. `apps/telephony/providers/plivo/seria
 
 ```bash
 pip install -r apps/api/requirements.txt pytest pytest-asyncio
-export MINIO_SECRET_KEY=test-only
 pytest apps/api/tests -v
 ```
 
-`pytest-asyncio` is required: the campaign dispatcher, status processor and phone-number modules use `@pytest.mark.asyncio`, and without the plugin about 30 tests fail. `MINIO_SECRET_KEY` must be set to any non-empty value. The MinIO client refuses an empty secret, and the OBD report tests create one without patching it. They never connect to a real MinIO. Leave `SECRET_KEY` and `INTERNAL_API_KEY` unset; the runtime routing tests fail if they are present.
+`pytest-asyncio` is required: the campaign dispatcher, status processor and phone-number modules use `@pytest.mark.asyncio`, and without the plugin about 30 tests fail. No storage credentials are needed; the tests mock the S3 client and never connect to a bucket. Leave `SECRET_KEY` and `INTERNAL_API_KEY` unset; the runtime routing tests fail if they are present.
 
 `apps/api/tests/conftest.py` puts both `apps/api` (for `app.*`) and the repository root (for `apps.*`) on `sys.path`, so this works from any directory. Routes are exercised through FastAPI's `TestClient` against in-memory stores and `unittest.mock.patch`, not a live FerretDB.
 

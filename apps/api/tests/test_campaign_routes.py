@@ -29,7 +29,7 @@ def client() -> TestClient:
 def test_upload_campaign_csv(client: TestClient) -> None:
     csv_body = b"phone_number,customer_name\n+14155551234,Jane\n"
     with (
-        patch("app.routers.campaign.MinIOStorage") as storage_cls,
+        patch("app.routers.campaign.ObjectStorage") as storage_cls,
         patch("app.routers.campaign.get_sync_service") as sync_factory,
     ):
         storage_cls.return_value.put_object_bytes = AsyncMock()

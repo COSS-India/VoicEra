@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 import redis.asyncio as aioredis
-from minio.error import S3Error
+from botocore.exceptions import ClientError
 
 from apps.providers.preview import PreviewProviderError
 
@@ -44,8 +44,8 @@ async def _hang(*_args, **_kwargs):
     await asyncio.Event().wait()  # never set: only a timeout can end it
 
 
-def _no_such_key() -> S3Error:
-    return S3Error(MagicMock(), "NoSuchKey", "missing", "key", "req", "host")
+def _no_such_key() -> ClientError:
+    return ClientError({"Error": {"Code": "NoSuchKey", "Message": "missing"}}, "GetObject")
 
 
 def _patch_configured_sarvam() -> tuple:
@@ -90,7 +90,7 @@ def _check_rate_limit_with(**incr: object) -> AsyncMock:
 
 @pytest.fixture(autouse=True)
 def storage():
-    """Stub MinIO with an empty cache so no test touches a real bucket."""
+    """Stub storage with an empty cache so no test touches a real bucket."""
     mock = MagicMock()
     mock.get_object_bytes = AsyncMock(side_effect=_no_such_key())
     mock.put_object_bytes = AsyncMock()
@@ -392,10 +392,10 @@ def test_generate_preview_cache_miss_stores_audio(storage):
     assert storage.put_object_bytes.call_args.kwargs["content_type"] == PREVIEW_MEDIA_TYPE
 
 
-def test_generate_preview_minio_errors_fall_through_to_synthesis(storage):
+def test_generate_preview_storage_errors_fall_through_to_synthesis(storage):
     # Arrange
-    storage.get_object_bytes.side_effect = ConnectionError("minio down")
-    storage.put_object_bytes.side_effect = ConnectionError("minio down")
+    storage.get_object_bytes.side_effect = ConnectionError("storage down")
+    storage.put_object_bytes.side_effect = ConnectionError("storage down")
 
     # Act
     with _patch_synthesis(return_value=b"fresh"):
@@ -440,17 +440,16 @@ def test_build_cache_key_is_scoped_by_org_and_stable():
 
 def test_storage_client_has_short_timeouts_and_no_retries():
     # Arrange: _get_storage was imported before the autouse fixture patched it.
-    with patch(f"{_SVC}._storage", None), patch(f"{_SVC}.MinIOStorage"), patch(
-        f"{_SVC}.urllib3.PoolManager"
-    ) as mock_pool:
+    with patch(f"{_SVC}._storage", None), patch(f"{_SVC}.ObjectStorage") as mock_storage:
         # Act
         _get_storage()
 
     # Assert
-    kwargs = mock_pool.call_args.kwargs
-    assert kwargs["timeout"].connect_timeout == _CACHE_CONNECT_TIMEOUT_S
-    assert kwargs["timeout"].read_timeout == _CACHE_TIMEOUT_S
-    assert kwargs["retries"].total == 0
+    mock_storage.assert_called_once_with(
+        connect_timeout=_CACHE_CONNECT_TIMEOUT_S,
+        read_timeout=_CACHE_TIMEOUT_S,
+        max_attempts=1,
+    )
 
 
 def test_validate_request_accepts_vendor_code_in_saved_config_language():

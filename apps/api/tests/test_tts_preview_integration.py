@@ -3,7 +3,7 @@
 Unlike test_tts_preview_routes.py (service mocked) and test_tts_preview_service.py
 (units), these run the real route, service, config validation and vendor
 adapter end to end. Only the edges are faked: stored org credentials (Mongo),
-the MinIO cache, the Redis rate limit and the vendor wire (httpx MockTransport,
+the S3 preview cache, the Redis rate limit and the vendor wire (httpx MockTransport,
 or a fake gRPC stub for Bhashini Parler).
 """
 

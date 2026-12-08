@@ -203,8 +203,8 @@ Call logs for inbound, outbound, and web calls, plus artifact proxying from MinI
 | GET | `/calls/{call_id}/recording` | Bearer — proxied from MinIO |
 | GET | `/calls/{call_id}/transcript` | Bearer — proxied from MinIO |
 
-Artifacts live at `voicera-calls/{org_id}/{call_id}/{recording.wav,transcript.txt}`.
-The CallLog stores `minio://` URIs; clients always fetch through these routes.
+Artifacts live at `$S3_BUCKET/{org_id}/{call_id}/{recording.wav,transcript.txt}` (`voicera-local-dev` in dev).
+The CallLog stores `s3://` URIs (older rows keep `minio://`, which still resolve; see `S3_LEGACY_KEY_PREFIX`); clients always fetch through these routes.
 
 ## Campaigns (`/api/v1`)
 
