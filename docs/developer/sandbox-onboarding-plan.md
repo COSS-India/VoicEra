@@ -199,6 +199,14 @@ silently half-works is worse than either extreme.
 with a message naming the reason. The invariant is checked where the config is
 parsed, not spread across the consumers.
 
+> **Superseded for Plivo by shared sandbox telephony.** When
+> `SANDBOX_SHARED_NUMBER` is set, `plivo` is the one telephony provider accepted
+> in `PLATFORM_PROVIDER_AUTH`: orgs without their own telephony call out on the
+> platform number, under the limits in
+> [sandbox-telephony.md](sandbox-telephony.md). Application and phone-number
+> provisioning stay closed on the shared account. Every other telephony id is
+> still rejected at startup.
+
 ### 4.2 Routes — `app/routers/auth.py`
 
 - `GET /auth/{provider}` → `get_provider_auth_masked`, unconditionally. Drop
