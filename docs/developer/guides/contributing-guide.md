@@ -30,10 +30,10 @@ pip install -r apps/runtime/requirements.txt
 
 ## Branching
 
-Branch from `dev`, not `main`:
+Branch from `staging`, not `main`:
 
 ```bash
-git checkout dev
+git checkout staging
 git pull
 git checkout -b your-change
 ```
@@ -71,7 +71,7 @@ Match the surrounding code. The repository favours explicit registries over if/e
 
 ## Run the checks
 
-There is **no CI**, so nothing runs these for you. Run them before opening a pull request:
+CI (`standards.yml`) checks OpenAPI, language tags, Dockerfiles, Compose and dependencies, but does **not** run the unit tests. Run them before opening a pull request:
 
 ```bash
 python -m pytest apps/api/tests
@@ -85,7 +85,7 @@ The model-server suite needs no GPU. See [Testing](testing) for what each suite 
 
 ## Opening a pull request
 
-Target `dev`. In the description:
+Target `staging`. In the description:
 
 * What changed and why.
 * Which suites you ran, and their result.
@@ -97,8 +97,6 @@ Keep pull requests focused — one concern each. A refactor bundled with a featu
 ## Documentation
 
 Documentation lives in `docs/` and is built with Mintlify. Navigation is defined in `docs.json` at the repository root. A hosted docs site is not live yet — until it is, read the Markdown in the repo. If your change alters behaviour, update the page that describes it — a feature with stale docs is a feature people cannot use.
-
-`.docs-meta/STYLE.md` is the style contract: front matter, callout and tab usage, mermaid conventions, naming, and the rule that every value must come from the source rather than from memory.
 
 New page? Add it to the matching tab and group in `docs.json`, or Mintlify will not show it. Preview with `npx mint dev` from the repository root.
 
