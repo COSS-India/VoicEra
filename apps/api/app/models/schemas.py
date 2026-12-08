@@ -809,6 +809,9 @@ class CallLogUpdateRequest(BaseModel):
     # from a normal hangup in call logs. Without this field pydantic silently
     # drops the value on the wire; see rate-limiting-plan.md Layer 3.
     end_reason: Optional[str] = None
+    # Sandbox platform calls: when the callee picked up (from the provider's
+    # answer webhook). Phone time is billed from here, not from dialling.
+    answered_at_utc: Optional[str] = None
 
 
 class CallMetricsBody(BaseModel):

@@ -155,26 +155,69 @@ def patch_call_log(org_id: str, call_id: str, patch: dict[str, Any]) -> dict[str
         list(patch.keys()),
     )
 
-    if newly_ending:
+    if (doc or {}).get("platform_telephony"):
+        # Sandbox platform calls count only against the org's phone time
+        # (BE-5, BE-9), never the general daily usage. Checked on every patch,
+        # not just the one that ends the call: the runtime's finalize and the
+        # provider hangup webhook race, and whichever wins may not carry the
+        # "answered" signal.
+        _count_platform_phone_time(collection, org_id, call_id, doc)
+    elif newly_ending:
         duration = patch.get("duration")
         if isinstance(duration, (int, float)) and duration > 0:
-            if (doc or {}).get("platform_telephony"):
-                # Sandbox platform calls count only against the org's phone
-                # time (BE-5, BE-9), and only once answered: Plivo bills from
-                # answer, so a call that only rang costs nothing. Counted
-                # whether or not rate limiting is on, since it bounds spend.
-                if (doc or {}).get("call_response") == "answered":
-                    from app.services.sandbox_telephony import add_phone_time_sync
+            from app.config import settings
+            from app.services.limits.counters import add_usage_sync
 
-                    add_phone_time_sync(org_id, float(duration))
-            else:
-                from app.config import settings
-                from app.services.limits.counters import add_usage_sync
-
-                if settings.RATE_LIMIT_ENABLED:
-                    add_usage_sync(org_id, float(duration))
+            if settings.RATE_LIMIT_ENABLED:
+                add_usage_sync(org_id, float(duration))
 
     return _to_response(doc) or {}
+
+
+def _platform_billable_seconds(doc: dict[str, Any]) -> float | None:
+    """Seconds Plivo bills for an ended platform call, or None if not yet known.
+
+    Plivo bills from answer, so a call that only rang costs nothing. The
+    runtime stamps ``answered_at_utc`` from Plivo's answer webhook (requested
+    only once the callee picks up); ``call_response == "answered"`` from the
+    runtime's finalize is the fallback, using the full duration.
+    """
+    end_time = doc.get("end_time_utc")
+    if not (end_time and str(end_time).strip()):
+        return None
+    answered_at = doc.get("answered_at_utc")
+    if answered_at:
+        return _compute_duration_seconds(str(answered_at), str(end_time))
+    if doc.get("call_response") == "answered":
+        duration = doc.get("duration")
+        if isinstance(duration, (int, float)):
+            return float(duration)
+    return None
+
+
+def _count_platform_phone_time(
+    collection: Any, org_id: str, call_id: str, doc: dict[str, Any]
+) -> None:
+    """Add an answered, ended platform call to the org's phone time, once.
+
+    Counted whether or not rate limiting is on, since it bounds spend.
+    """
+    if doc.get("phone_time_counted"):
+        return
+    seconds = _platform_billable_seconds(doc)
+    if seconds is None:
+        return
+    seconds = max(0.0, float(seconds))
+    # Compare-and-set so concurrent patches count the call exactly once.
+    claimed = collection.update_one(
+        {"org_id": org_id, "call_id": call_id, "phone_time_counted": {"$in": [None, False]}},
+        {"$set": {"phone_time_counted": True, "phone_time_seconds": seconds}},
+    )
+    if claimed.matched_count == 0 or seconds <= 0:
+        return
+    from app.services.sandbox_telephony import add_phone_time_sync
+
+    add_phone_time_sync(org_id, seconds)
 
 
 def patch_call_log_by_provider_sid(

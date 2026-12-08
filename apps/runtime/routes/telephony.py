@@ -72,6 +72,22 @@ def _websocket_url_for_agent(
     return base
 
 
+async def _mark_answered(org_id: str, call_id: str) -> None:
+    """Stamp when a sandbox platform call was picked up.
+
+    Plivo requests the answer URL only once the callee answers, so this is
+    the billing start for the org's phone time (see call_log_service).
+    """
+    try:
+        await backend_client.update_call(
+            call_id,
+            org_id,
+            {"answered_at_utc": datetime.now(timezone.utc).isoformat()},
+        )
+    except Exception as exc:
+        logger.warning("Platform answered_at update failed call_id={}: {}", call_id, exc)
+
+
 async def _answer_provider(
     agent: dict[str, Any],
     agent_id: str,
@@ -212,6 +228,9 @@ async def telephony_answer(request: Request) -> Response:
             exc,
         )
         return PlainTextResponse(str(exc), status_code=502)
+
+    if platform_call and call_id:
+        await _mark_answered(org_id, call_id)
 
     # Sandbox platform calls are not recorded on the provider side (BE-8).
     if provider and webhook.provider_call_sid and not platform_call:

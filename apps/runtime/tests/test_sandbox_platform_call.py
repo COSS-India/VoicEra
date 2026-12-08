@@ -163,11 +163,13 @@ def _telephony_agent() -> dict[str, Any]:
 @pytest.mark.parametrize("platform", [True, False])
 @patch("apps.runtime.routes.telephony.asyncio.create_task")
 @patch("apps.runtime.routes.telephony._start_provider_recording")
+@patch("apps.runtime.routes.telephony.backend_client.update_call", new_callable=AsyncMock)
 @patch("apps.runtime.routes.telephony.backend_client.get_call", new_callable=AsyncMock)
 @patch("apps.runtime.routes.telephony.backend_client.get_agent", new_callable=AsyncMock)
 def test_answer_records_only_non_platform_calls(
     get_agent_mock: AsyncMock,
     get_call_mock: AsyncMock,
+    update_call: AsyncMock,
     start_recording: Any,
     create_task: Any,
     platform: bool,
@@ -184,6 +186,36 @@ def test_answer_records_only_non_platform_calls(
 
     assert response.status_code == 200
     assert start_recording.called is (not platform)
+    # Platform calls stamp the answer time, which phone time is billed from.
+    if platform:
+        update_call.assert_awaited_once()
+        call_id, org_id, patch_body = update_call.await_args.args
+        assert (call_id, org_id) == ("call-p1", "org-1")
+        assert set(patch_body) == {"answered_at_utc"}
+    else:
+        update_call.assert_not_awaited()
+
+
+@patch("apps.runtime.routes.telephony.backend_client.update_call", new_callable=AsyncMock)
+@patch("apps.runtime.routes.telephony.backend_client.get_call", new_callable=AsyncMock)
+@patch("apps.runtime.routes.telephony.backend_client.get_agent", new_callable=AsyncMock)
+def test_answer_still_streams_when_answer_stamp_fails(
+    get_agent_mock: AsyncMock,
+    get_call_mock: AsyncMock,
+    update_call: AsyncMock,
+    client: TestClient,
+) -> None:
+    get_agent_mock.return_value = _telephony_agent()
+    get_call_mock.return_value = _platform_log()
+    update_call.side_effect = RuntimeError("backend down")
+
+    response = client.post(
+        "/answer",
+        params={"agent_id": "agent-1", "org_id": "org-1", "call_id": "call-p1"},
+        data={"event": "answer"},
+    )
+    assert response.status_code == 200
+    assert "<Stream" in response.text
 
 
 # ---------------------------------------------------------------------------
