@@ -181,6 +181,32 @@ async def test_release_does_not_drop_a_newer_calls_phone_lock():
 
 
 @pytest.mark.asyncio
+async def test_bind_failure_after_dialling_keeps_the_lines(monkeypatch):
+    """The phone may already be ringing: a failed bind must not free the
+    lines or the phone lock, and must not fail the call."""
+    admission = await st.admit("org-1", PHONE)
+
+    class _Broken:
+        def pipeline(self):
+            raise ConnectionError("redis down")
+
+    real = st._redis
+
+    async def _broken_redis():
+        return _Broken()
+
+    monkeypatch.setattr(st, "_redis", _broken_redis)
+    await st.bind(admission, "call-1")  # does not raise
+    monkeypatch.setattr(st, "_redis", real)
+
+    assert admission.bound is True
+    assert await st.undo(admission) is None
+    r = await _redis()
+    assert await r.get(f"tel:lock:{PHONE}") is not None
+    assert await r.zcard("tel:conc:org:org-1") == 1
+
+
+@pytest.mark.asyncio
 async def test_release_of_unknown_call_is_a_no_op():
     assert await st.release_call("never-placed") is False
 

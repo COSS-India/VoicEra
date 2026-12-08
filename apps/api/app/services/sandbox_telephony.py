@@ -314,20 +314,35 @@ async def undo(admission: PlatformAdmission | None) -> None:
 
 
 async def bind(admission: PlatformAdmission, call_id: str) -> None:
-    """Record what to release when ``call_id`` ends."""
-    client = await _redis()
-    key = f"tel:call:{call_id}"
-    await client.hset(
-        key,
-        mapping={
-            "org": admission.org_id,
-            "slot": admission.slot_id,
-            "phone": admission.phone,
-            "scopes": ",".join(admission.scopes),
-        },
-    )
-    await client.expire(key, _KEY_TTL_SECONDS)
+    """Record what to release when ``call_id`` ends. Never raises.
+
+    Called once the provider has accepted the dial, so the phone may already
+    be ringing: the lines and phone lock must stay held even if this write
+    fails. In that case they are not released at hangup but expire on their
+    own (slots are reaped as stale, the phone lock has a TTL).
+    """
     admission.bound = True
+    key = f"tel:call:{call_id}"
+    try:
+        client = await _redis()
+        pipe = client.pipeline()
+        pipe.hset(
+            key,
+            mapping={
+                "org": admission.org_id,
+                "slot": admission.slot_id,
+                "phone": admission.phone,
+                "scopes": ",".join(admission.scopes),
+            },
+        )
+        pipe.expire(key, _KEY_TTL_SECONDS)
+        await pipe.execute()
+    except Exception as exc:
+        logger.error(
+            "sandbox_tel.bind_failed call_id=%s error=%s (lines expire on their own)",
+            call_id,
+            exc,
+        )
 
 
 async def release_call(call_id: str) -> bool:
