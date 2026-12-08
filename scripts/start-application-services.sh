@@ -215,6 +215,8 @@ resolve_storage_provider() {
     echo "  3) seaweedfs" >&2
     echo "  4) ceph       (demo image; linux/amd64; memory-heavy)" >&2
     echo "  5) s3         (external bucket, e.g. AWS S3 in production)" >&2
+    echo "     For s3, set in .env before continuing: S3_BUCKET, TTS_PREVIEW_BUCKET," >&2
+    echo "     S3_REGION, S3_ENDPOINT (empty for AWS), S3_ACCESS_KEY, S3_SECRET_KEY, S3_SECURE=true." >&2
     read -r -p "Provider [minio]: " answer
     case "${answer,,}" in
         ""|1|minio) printf '%s\n' "minio" ;;
@@ -329,16 +331,47 @@ if storage_provider_bundled "$storage_provider"; then
     # Bundled stores speak plain HTTP on the Compose network.
     set_dotenv_value S3_SECURE "false"
 else
+    echo "" >&2
+    echo "STORAGE_PROVIDER=s3 — set these in .env (then re-run if you still need to edit):" >&2
+    echo "  S3_BUCKET=...              # required; unique production bucket" >&2
+    echo "  TTS_PREVIEW_BUCKET=...     # separate bucket for voice-preview cache (7-day expiry)" >&2
+    echo "  S3_REGION=...              # bucket region (e.g. us-east-1)" >&2
+    echo "  S3_ENDPOINT=               # empty for AWS; host:port or URL for other S3 APIs" >&2
+    echo "  S3_ACCESS_KEY=...          # or leave ACCESS_KEY and SECRET_KEY empty for an IAM role" >&2
+    echo "  S3_SECRET_KEY=..." >&2
+    echo "  S3_SECURE=true" >&2
+    echo "Then verify with: make s3-setup-bucket" >&2
+    echo "" >&2
+
     storage_bucket="$(first_dotenv_value S3_BUCKET MINIO_BUCKET || true)"
     if [[ -z "$storage_bucket" ]]; then
         [[ -t 0 ]] || fail "STORAGE_PROVIDER=s3 needs S3_BUCKET in $ENV_FILE (your production bucket)."
         read -r -p "S3 bucket name: " storage_bucket
         [[ -n "$storage_bucket" ]] || fail "S3_BUCKET is required for STORAGE_PROVIDER=s3."
     fi
-    set_dotenv_value S3_BUCKET "$storage_bucket"
     if [[ "$storage_bucket" == "voicera-local-dev" ]]; then
-        echo "WARNING: S3_BUCKET=voicera-local-dev is the development bucket. Set S3_BUCKET to your production bucket for production." >&2
+        fail "STORAGE_PROVIDER=s3 rejects S3_BUCKET=voicera-local-dev (local default). Set S3_BUCKET to a unique production bucket in $ENV_FILE."
     fi
+    set_dotenv_value S3_BUCKET "$storage_bucket"
+
+    tts_preview_bucket="$(dotenv_value TTS_PREVIEW_BUCKET || true)"
+    if [[ -z "$tts_preview_bucket" ]]; then
+        [[ -t 0 ]] || fail "STORAGE_PROVIDER=s3 needs TTS_PREVIEW_BUCKET in $ENV_FILE (a bucket separate from S3_BUCKET)."
+        read -r -p "TTS preview bucket name: " tts_preview_bucket
+        [[ -n "$tts_preview_bucket" ]] || fail "TTS_PREVIEW_BUCKET is required for STORAGE_PROVIDER=s3."
+    fi
+    if [[ "$tts_preview_bucket" == "$storage_bucket" ]]; then
+        fail "TTS_PREVIEW_BUCKET must differ from S3_BUCKET (preview expiry would delete call artifacts)."
+    fi
+    set_dotenv_value TTS_PREVIEW_BUCKET "$tts_preview_bucket"
+
+    storage_region="$(first_dotenv_value S3_REGION AWS_REGION AWS_DEFAULT_REGION || true)"
+    if [[ -z "$storage_region" ]]; then
+        [[ -t 0 ]] || fail "STORAGE_PROVIDER=s3 needs S3_REGION in $ENV_FILE (e.g. us-east-1)."
+        read -r -p "S3 region (e.g. us-east-1): " storage_region
+        [[ -n "$storage_region" ]] || fail "S3_REGION is required for STORAGE_PROVIDER=s3."
+    fi
+    set_dotenv_value S3_REGION "$storage_region"
 
     # A bundled-store endpoint left over from a local provider would send
     # traffic to a container that is not running. Blank means AWS S3.
@@ -350,13 +383,35 @@ else
                 ;;
         esac
     done
-    [[ -n "$(first_dotenv_value S3_SECURE MINIO_SECURE || true)" ]] || set_dotenv_value S3_SECURE "true"
+
+    storage_secure="$(first_dotenv_value S3_SECURE MINIO_SECURE || true)"
+    storage_endpoint_now="$(first_dotenv_value S3_ENDPOINT MINIO_ENDPOINT || true)"
+    if [[ -z "$storage_secure" ]]; then
+        set_dotenv_value S3_SECURE "true"
+    elif [[ -z "$storage_endpoint_now" ]]; then
+        case "${storage_secure,,}" in
+            false|0|no|off)
+                set_dotenv_value S3_SECURE "true"
+                echo "Set S3_SECURE=true (AWS endpoint with S3_SECURE=false is invalid for STORAGE_PROVIDER=s3)."
+                ;;
+        esac
+    fi
 
     storage_access="$(first_dotenv_value S3_ACCESS_KEY MINIO_ACCESS_KEY || true)"
+    storage_secret="$(first_dotenv_value S3_SECRET_KEY MINIO_SECRET_KEY || true)"
     if [[ "$storage_access" == "minioadmin" ]]; then
-        echo "WARNING: S3_ACCESS_KEY is the bundled-store default 'minioadmin'. Set real S3 credentials, or blank S3_ACCESS_KEY and S3_SECRET_KEY to use the AWS credential chain (IAM role)." >&2
+        fail "STORAGE_PROVIDER=s3 rejects S3_ACCESS_KEY=minioadmin (local MinIO default). Set real S3 credentials in $ENV_FILE, or clear both S3_ACCESS_KEY and S3_SECRET_KEY to use the AWS credential chain (IAM role)."
     fi
-    echo "Using external S3 bucket '$storage_bucket'. Check it with: make s3-setup-bucket"
+    if [[ -n "$storage_access" && -z "$storage_secret" ]]; then
+        fail "STORAGE_PROVIDER=s3: S3_ACCESS_KEY is set but S3_SECRET_KEY is empty. Set both, or clear both for the AWS credential chain (IAM role)."
+    fi
+    if [[ -z "$storage_access" && -n "$storage_secret" ]]; then
+        fail "STORAGE_PROVIDER=s3: S3_SECRET_KEY is set but S3_ACCESS_KEY is empty. Set both, or clear both for the AWS credential chain (IAM role)."
+    fi
+    if [[ -z "$storage_access" && -z "$storage_secret" ]]; then
+        echo "Using default AWS credential chain (IAM role / AWS_* / shared config)."
+    fi
+    echo "Using external S3 bucket '$storage_bucket' (region=$storage_region, preview=$tts_preview_bucket). Check it with: make s3-setup-bucket"
 fi
 echo "S3_BUCKET=$storage_bucket"
 
