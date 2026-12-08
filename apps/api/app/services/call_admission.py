@@ -155,7 +155,10 @@ async def admit_call(
         logger.info("rate_limit.bypass scope=all reason=exempt org_id=%s", org_id)
         return AdmittedCall(slot=None)
 
-    await _check_org_daily_quota(org_id)
+    if call_kind != "web":
+        # Browser tests have no daily cap (BE-9): the daily quota exists to
+        # bound telephony spend, and a browser test costs no phone minutes.
+        await _check_org_daily_quota(org_id)
 
     scope_key, scope_max_concurrent = _per_ip_scope(
         call_kind=call_kind, request=request, current_user_email=current_user_email

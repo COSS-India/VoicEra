@@ -385,6 +385,19 @@ async def test_daily_quota_rejects_with_less_than_30s_remaining(monkeypatch):
         await admit_call(org_id="org-quota2", call_kind="outbound")
 
 
+@pytest.mark.asyncio
+async def test_browser_tests_have_no_daily_cap(monkeypatch):
+    """BE-9: an org past its daily call time can still start browser tests."""
+    from app.services.limits.counters import counters, utc_day_key
+
+    monkeypatch.setattr(settings, "ORG_DAILY_CALL_SECONDS", 100)
+    await counters.add_usage(f"usage:dur:org-web:{utc_day_key()}", 100, ttl=60)
+    admitted = await admit_call(org_id="org-web", call_kind="web")
+    assert admitted.slot is not None
+    with pytest.raises(CallAdmissionError):
+        await admit_call(org_id="org-web", call_kind="outbound")
+
+
 # ---------------------------------------------------------------------------
 # Router-level: 429 + rollback
 # ---------------------------------------------------------------------------
