@@ -160,6 +160,8 @@ One Bhashini `ProviderAuth` holds all five secrets — `provider_level_auth("bha
 
 Kenpath is the one provider that reads the call id. `run_pipeline()` calls `llm.set_call_id(call_id)` when the service exposes that method — Vistaar `session_id` / Bharat session headers. Without it each turn falls back to a fresh `uuid4()`.
 
+The Blue Dots adapter reads it too: `set_call_id` puts VoicEra's call id in `metadata.call_id` next to `metadata.caller_phone`. `run_pipeline()` also calls `set_user_context(custom_variables)` when the service exposes it; the Blue Dots adapter sends the campaign values `contact_name`, `location`, `contact_memory` and `campaign_id` (the CSV's own column, not VoicEra's campaign id) under `metadata.user_context`, only those the call has, and nothing else from the CSV.
+
 <Warning>
 `private_key`, `bharat_prod_private_key`, and `bharat_dev_private_key` are secrets stored encrypted in `ProviderAuth`. They are multi-line PEMs — send with real newlines in the JSON string, not escaped literals. Do not mix Vistaar and Bharat keys (wrong PEM → 401 signature verification failed).
 </Warning>

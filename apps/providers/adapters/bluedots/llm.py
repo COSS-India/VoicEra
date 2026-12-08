@@ -47,18 +47,24 @@ class BlueDotsLLMService(OpenAILLMService):
         if call_id:
             logger.info("BlueDots metadata.call_id set to {}", call_id)
 
-    def set_contact(self, *, contact_name: str | None = None, location: str | None = None) -> None:
-        """Add the contact's name and location (campaign CSV values) to ``metadata``.
+    # Campaign CSV columns Agent Core reads from ``metadata.user_context``
+    # (Blue Dots, 2026-12-08). Only these: the CSV also holds phone numbers.
+    USER_CONTEXT_KEYS = ("contact_name", "location", "contact_memory", "campaign_id")
 
-        Only values the call has are sent, so a call without them sends exactly
-        what it sent before. The values are not logged.
+    def set_user_context(self, variables: dict[str, Any] | None) -> None:
+        """Add the call's campaign values to ``metadata.user_context``.
+
+        Only the keys in ``USER_CONTEXT_KEYS`` that the call has are sent; a call
+        with none of them sends no ``user_context``, exactly as before. Values
+        are passed as the CSV gives them and are not logged.
         """
-        metadata = self._settings.extra.setdefault("metadata", {})
-        sent = []
-        for key, value in (("contact_name", contact_name), ("location", location)):
-            value = str(value or "").strip()
-            if value:
-                metadata[key] = value
-                sent.append(key)
-        if sent:
-            logger.info("BlueDots metadata carries {}", ", ".join(sent))
+        variables = variables or {}
+        context = {
+            key: str(variables[key]).strip()
+            for key in self.USER_CONTEXT_KEYS
+            if str(variables.get(key) or "").strip()
+        }
+        if not context:
+            return
+        self._settings.extra.setdefault("metadata", {})["user_context"] = context
+        logger.info("BlueDots metadata.user_context carries {}", ", ".join(context))

@@ -207,29 +207,47 @@ def test_set_call_id_strips_whitespace():
 
 
 # ---------------------------------------------------------------------------
-# contact metadata (campaign 1 review, 2026-12-02: the CSV name and location
-# never reached AI DPG)
+# user_context metadata (Blue Dots, 2026-12-08: campaign values under
+# metadata.user_context)
 # ---------------------------------------------------------------------------
 
 
-def test_contact_name_and_location_ride_the_metadata():
+def test_campaign_values_ride_under_user_context():
     pytest.importorskip("pipecat")
-    service = create_llm(_config(caller_phone="919900112233"))
-    service.set_call_id("call-1")
-    service.set_contact(contact_name="Ravi Kumar", location="Hubli")
+    service = create_llm(_config(caller_phone="919876543210"))
+    service.set_call_id("c0ffee")
+    service.set_user_context({
+        "contact_name": "Ravi", "location": "Dharwad", "contact_memory": "Not Available",
+        "campaign_id": "ka_kkb_12226",
+        # Other CSV columns, phone numbers among them, are not sent.
+        "called_number": "919876543210", "caller_number": "918031790648", "direction": "outbound",
+    })
     params = service.build_chat_completion_params({"messages": [_SYSTEM]})
     assert params["metadata"] == {
-        "caller_phone": "919900112233",
-        "call_id": "call-1",
-        "contact_name": "Ravi Kumar",
-        "location": "Hubli",
+        "caller_phone": "919876543210",
+        "call_id": "c0ffee",
+        "user_context": {
+            "contact_name": "Ravi",
+            "location": "Dharwad",
+            "contact_memory": "Not Available",
+            "campaign_id": "ka_kkb_12226",
+        },
     }
 
 
-def test_a_call_without_contact_values_sends_what_it_sent_before():
+def test_only_the_values_the_call_has_are_sent():
     pytest.importorskip("pipecat")
-    service = create_llm(_config(caller_phone="919900112233"))
-    service.set_call_id("call-1")
-    service.set_contact(contact_name="  ", location=None)
+    service = create_llm(_config(caller_phone="919876543210"))
+    service.set_user_context({"contact_name": "Ravi", "location": "  ", "campaign_id": None})
     params = service.build_chat_completion_params({"messages": [_SYSTEM]})
-    assert params["metadata"] == {"caller_phone": "919900112233", "call_id": "call-1"}
+    assert params["metadata"]["user_context"] == {"contact_name": "Ravi"}
+
+
+def test_a_call_without_campaign_values_sends_no_user_context():
+    pytest.importorskip("pipecat")
+    service = create_llm(_config(caller_phone="919876543210"))
+    service.set_call_id("c0ffee")
+    service.set_user_context({})
+    service.set_user_context(None)
+    params = service.build_chat_completion_params({"messages": [_SYSTEM]})
+    assert params["metadata"] == {"caller_phone": "919876543210", "call_id": "c0ffee"}
