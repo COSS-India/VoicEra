@@ -137,10 +137,14 @@ async def initiate_call(
     answer_method: str = "POST",
     hangup_url: Optional[str] = None,
     hangup_method: str = "POST",
+    time_limit: Optional[int] = None,
+    ring_timeout: Optional[int] = None,
 ) -> Dict[str, Any]:
     """Start an outbound call via ``POST .../Account/{auth}/Call/``.
 
     Payload includes answer URL/method and optional hangup URL/method.
+    ``time_limit`` and ``ring_timeout`` (seconds) are enforced by Plivo itself,
+    so a call ends on time even if our runtime has stopped.
     """
     url = client.account_url("Call/")
     payload: Dict[str, Any] = {
@@ -152,6 +156,10 @@ async def initiate_call(
     if hangup_url:
         payload["hangup_url"] = hangup_url
         payload["hangup_method"] = hangup_method
+    if time_limit:
+        payload["time_limit"] = int(time_limit)
+    if ring_timeout:
+        payload["ring_timeout"] = int(ring_timeout)
 
     data, err = await request_json(
         "POST",

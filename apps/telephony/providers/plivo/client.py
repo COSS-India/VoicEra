@@ -100,6 +100,8 @@ class PlivoClient:
         answer_method: str = "POST",
         hangup_url: Optional[str] = None,
         hangup_method: str = "POST",
+        time_limit: Optional[int] = None,
+        ring_timeout: Optional[int] = None,
     ) -> Dict[str, Any]:
         return await application.initiate_call(
             self,
@@ -107,6 +109,8 @@ class PlivoClient:
             to_number=to_number,
             answer_url=answer_url,
             answer_method=answer_method,
+            time_limit=time_limit,
+            ring_timeout=ring_timeout,
             hangup_url=hangup_url,
             hangup_method=hangup_method,
         )

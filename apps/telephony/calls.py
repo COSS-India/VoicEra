@@ -36,12 +36,15 @@ async def initiate_outbound(
     hangup_url: Optional[str] = None,
     answer_method: str = "POST",
     hangup_method: str = "POST",
+    dial_limits: Optional[Dict[str, int]] = None,
     **auth_extras: Any,
 ) -> Dict[str, Any]:
     """Place an outbound call on the given provider.
 
     Credentials and URLs are injected — no agent/Integrations lookup here.
     Extra secret fields from ProviderAuth may be passed via ``auth_extras``.
+    ``dial_limits`` (e.g. ``time_limit``, ``ring_timeout``) is forwarded only
+    when given, so providers whose clients do not take them are unaffected.
     """
     config_kwargs: Dict[str, Any] = {
         "auth_id": auth_id,
@@ -60,4 +63,5 @@ async def initiate_outbound(
         answer_method=answer_method,
         hangup_url=hangup_url,
         hangup_method=hangup_method,
+        **(dial_limits or {}),
     )

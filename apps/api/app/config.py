@@ -175,6 +175,41 @@ class Settings(BaseSettings):
     ORG_DAILY_CALL_SECONDS: int = Field(default=14400)
     MAX_CALL_DURATION_SECONDS: int = Field(default=600)
     MAX_CALL_DURATION_CEILING_SECONDS: int = Field(default=1800)
+
+    # --- Sandbox telephony (only used when SANDBOX_SHARED_NUMBER is set) ---
+    # Every call placed on the platform's Plivo account goes through these.
+    # They bound what the platform pays; see docs/developer/sandbox-telephony.md.
+    SANDBOX_CALL_TIME_LIMIT_SECONDS: int = Field(
+        default=180, description="Plivo time_limit on platform calls: Plivo hangs up at this length."
+    )
+    SANDBOX_RING_TIMEOUT_SECONDS: int = Field(
+        default=20, description="Plivo ring_timeout on platform calls."
+    )
+    SANDBOX_TELEPHONY_DAILY_SECONDS: int = Field(
+        default=3600, description="Phone time per org per day (calls and campaigns), reset at midnight IST."
+    )
+    SANDBOX_TELEPHONY_MAX_CONCURRENT: int = Field(
+        default=40, description="Platform calls in progress across the whole sandbox."
+    )
+    SANDBOX_ORG_PHONE_CONCURRENCY: int = Field(
+        default=6, description="Platform calls in progress per org (campaign maximum + one for Call me)."
+    )
+    SANDBOX_CAMPAIGN_POOL: int = Field(
+        default=30, description="Of SANDBOX_TELEPHONY_MAX_CONCURRENT, the most campaigns may hold at once."
+    )
+    SANDBOX_CAMPAIGN_MAX_PER: int = Field(
+        default=5, description="Fair-share ceiling: calls at once per campaign when the pool is quiet."
+    )
+    SANDBOX_MAX_ACTIVE_CAMPAIGNS: int = Field(
+        default=1, description="Running campaigns per org on platform telephony."
+    )
+    SANDBOX_PHONE_LOCK_SECONDS: int = Field(
+        default=240, description="TTL of the one-active-call-per-phone lock (call limit + ring + slack)."
+    )
+    CAMPAIGN_MAX_ROWS: int = Field(
+        default=10,
+        description="Numbers per campaign while sandbox telephony is on; 0 disables. The 5 MB file cap still applies.",
+    )
     RUNTIME_SESSION_SECRET: str = Field(
         default="",
         description="HMAC key for signing/verifying runtime WebSocket admission tokens. Dedicated key — must not reuse SECRET_KEY (see Layer 2b).",
