@@ -132,6 +132,12 @@ several subsystems are new.
   `docs.json` at the repository root. A hosted docs site is not published yet.
 - **Dashboard** — a Next.js web console (`frontend/`) added to the Compose
   stack as the `frontend` service, port `3000`.
+- **Evals CI checks** (CP-8) — the `tests` workflow runs the `apps/evals` suite
+  on Python 3.11, and the `standards` workflow validates the evals app's
+  OpenAPI 3.1 document. `apps/evals/tests/test_import_boundary.py` enforces the
+  evals dependency rule: `apps/evals` imports only itself, `apps.providers`,
+  `apps.telephony` and three runtime modules, and nothing else under `apps/`
+  imports `apps.evals`.
 
 ### Changed
 

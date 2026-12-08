@@ -1,5 +1,5 @@
 # .github/workflows/tests.yml
-# Runs VoicEra's five pytest suites, one job per package, with line coverage.
+# Runs VoicEra's six pytest suites, one job per package, with line coverage.
 # The suites must run in separate pytest invocations: apps/api and model-server
 # each put their own tree on sys.path and collide if collected together.
 # See docs/developer/guides/testing.md.
@@ -91,6 +91,13 @@ jobs:
             deselect: |
               test_env_example.py::test_every_variable_compose_reads_is_documented
               test_grpc_facade.py::test_the_facade_folder_is_hidden_from_the_model_menu_and_the_catalogue
+
+          - suite: evals
+            python: "3.11"
+            workdir: .
+            install: -r apps/runtime/requirements.txt -r apps/evals/requirements.lock pytest-cov
+            tests: apps/evals/tests
+            cov: apps/evals
 
     env:
       PYTHONPATH: ${{ github.workspace }}
