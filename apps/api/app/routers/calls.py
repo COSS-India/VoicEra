@@ -12,6 +12,7 @@ from fastapi.responses import StreamingResponse
 from app.auth import get_current_user, verify_api_key
 from app.config import settings
 from app.services.call_admission import (
+    AdmittedCall,
     CallAdmissionError,
     admit_call,
     bind_admitted_call,
@@ -34,7 +35,7 @@ from app.models.schemas import (
     WebCallRegisterRequest,
     WebCallRegisterResponse,
 )
-from app.services import member_service, org_service
+from app.services import member_service, org_service, sandbox_telephony
 from app.services.call_log_service import (
     CallLogListFilters,
     CallLogNotFoundError,
@@ -53,7 +54,9 @@ from app.services.call_metrics_service import (
     upsert_call_metrics,
 )
 from app.services.inbound_call_service import InboundCallError, register_inbound_call
+from app.services.sandbox_telephony import SandboxCallRefused
 from app.services.outbound_call_service import (
+    uses_platform_telephony,
     OutboundCallError,
     initiate_outbound_call,
     register_outbound_call,
@@ -97,6 +100,12 @@ def _raise_web_call_error(exc: WebCallError) -> None:
     ) from exc
 
 
+def _raise_sandbox_refusal(exc: SandboxCallRefused) -> None:
+    """409 with a machine-readable code (NUMBER_NOT_ALLOWED, ALREADY_CALLING,
+    DAILY_LIMIT, LINES_BUSY) for the sandbox frontend."""
+    raise HTTPException(status_code=exc.status_code, detail=exc.detail()) from exc
+
+
 def _raise_admission_error(exc: CallAdmissionError) -> None:
     raise HTTPException(
         status_code=exc.status_code,
@@ -113,6 +122,10 @@ async def _sync_call_slot(call_id: str, patch: dict[str, Any]) -> None:
     released on every path that ends a call (finalize, hangup by call_id or
     provider SID). Release is idempotent; a Redis error must not fail the patch.
     """
+    if patch.get("end_time_utc"):
+        # Sandbox platform calls hold their own lines and phone lock (BE-5).
+        # Idempotent and never raises; a no-op for every other call.
+        await sandbox_telephony.release_call(call_id)
     try:
         if patch.get("end_time_utc"):
             await call_concurrency.release_call_slot(call_id)
@@ -172,14 +185,19 @@ async def create_outbound_call(
 ) -> dict[str, Any]:
     """Initiate an outbound call and register a CallLog with status initiated."""
     org_id = _require_active_org(current_user)
-    try:
-        admitted = await admit_call(
-            org_id=org_id,
-            call_kind="outbound",
-            current_user_email=current_user.get("email"),
-        )
-    except CallAdmissionError as exc:
-        _raise_admission_error(exc)
+    if uses_platform_telephony(org_id, body.agent_id):
+        # Sandbox platform calls are admitted by sandbox_telephony.admit
+        # inside initiate_outbound_call (phone lines, phone time), not here.
+        admitted = AdmittedCall(slot=None)
+    else:
+        try:
+            admitted = await admit_call(
+                org_id=org_id,
+                call_kind="outbound",
+                current_user_email=current_user.get("email"),
+            )
+        except CallAdmissionError as exc:
+            _raise_admission_error(exc)
 
     try:
         result = await initiate_outbound_call(
@@ -189,6 +207,9 @@ async def create_outbound_call(
             from_number=body.from_number,
             custom_variables=body.custom_variables,
         )
+    except SandboxCallRefused as exc:
+        await release_admitted_call(admitted)
+        _raise_sandbox_refusal(exc)
     except OutboundCallError as exc:
         await release_admitted_call(admitted)
         _raise_outbound_error(exc)

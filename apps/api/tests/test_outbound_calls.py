@@ -740,11 +740,33 @@ _SHARED = "+14155550100"
 _PLIVO_CREDS = {"auth_id": "pid", "auth_token": "ptok", "base_url": "https://api.plivo.com"}
 
 
-def _post_outbound(agent: dict[str, Any], *, shared: str, source: str | None, **body: Any):
-    """POST /calls/outbound with plivo mocked; returns (response, dial_mock)."""
+_SANDBOX_TO = "+919876543210"
+
+
+def _admission(org_id: str, to_number: str, campaign_id: str | None = None):
+    from app.services.sandbox_telephony import PlatformAdmission
+
+    return PlatformAdmission(org_id=org_id, phone=_SANDBOX_TO, slot_id="slot-1", scopes=[])
+
+
+def _post_outbound(
+    agent: dict[str, Any],
+    *,
+    shared: str,
+    source: str | None,
+    admit: Any = None,
+    **body: Any,
+):
+    """POST /calls/outbound with plivo and sandbox admission mocked.
+
+    Returns (response, dial_mock, admit_mock, bind_mock).
+    """
     _AGENT_STORE[("org-1", "agent-1")] = agent
     resolved = None if source is None else ({"auth_id": "pid"}, source)
     dial = AsyncMock(return_value={"status": "success", "call_uuid": "plivo-sid-1"})
+    admit = admit or AsyncMock(side_effect=_admission)
+    bind = AsyncMock()
+    undo = AsyncMock()
     with (
         _patch_db("app.services.call_log_service.get_database"),
         _patch_db("app.services.agent_service.get_database"),
@@ -753,19 +775,22 @@ def _post_outbound(agent: dict[str, Any], *, shared: str, source: str | None, **
         patch("app.services.outbound_call_service.initiate_outbound", dial),
         patch("app.services.outbound_call_service.settings.SANDBOX_SHARED_NUMBER", shared),
         patch("app.services.outbound_call_service.platform_auth.resolve", return_value=resolved),
+        patch("app.services.outbound_call_service.sandbox_telephony.admit", admit),
+        patch("app.services.outbound_call_service.sandbox_telephony.bind", bind),
+        patch("app.services.outbound_call_service.sandbox_telephony.undo", undo),
     ):
         response = _make_client().post(
             "/api/v1/calls/outbound",
             json={"agent_id": "agent-1", "to_number": "+14155551234", **body},
         )
-    return response, dial
+    return response, dial, admit, bind
 
 
 _PLIVO_TEL = {"provider": "plivo", "application_id": "a", "answer_url": "https://v/answer"}
 
 
 def test_platform_telephony_agent_uses_shared_number() -> None:
-    response, dial = _post_outbound(
+    response, dial, *_ = _post_outbound(
         _telephony_agent(telephony=_PLIVO_TEL),
         shared=_SHARED,
         source="platform",
@@ -778,7 +803,7 @@ def test_platform_telephony_agent_uses_shared_number() -> None:
 
 
 def test_org_source_telephony_agent_unchanged() -> None:
-    response, dial = _post_outbound(
+    response, dial, *_ = _post_outbound(
         _telephony_agent(telephony=_PLIVO_TEL),
         shared=_SHARED,
         source="org",
@@ -790,7 +815,7 @@ def test_org_source_telephony_agent_unchanged() -> None:
 
 
 def test_websocket_agent_allowed_on_platform_call() -> None:
-    response, dial = _post_outbound(
+    response, dial, *_ = _post_outbound(
         _telephony_agent(agent_category="websocket", telephony=None, linked_phone_number=None),
         shared=_SHARED,
         source="platform",
@@ -807,7 +832,7 @@ def test_websocket_agent_allowed_on_platform_call() -> None:
     ("shared", "source"), [(_SHARED, "org"), ("", "platform"), (_SHARED, None)]
 )
 def test_websocket_agent_rejected_off_platform(shared: str, source: str | None) -> None:
-    response, dial = _post_outbound(
+    response, dial, *_ = _post_outbound(
         _telephony_agent(agent_category="websocket", telephony=None, linked_phone_number=None),
         shared=shared,
         source=source,
@@ -815,3 +840,68 @@ def test_websocket_agent_rejected_off_platform(shared: str, source: str | None) 
     assert response.status_code == 422
     assert "telephony agent" in response.json()["detail"]
     dial.assert_not_awaited()
+
+
+# --- Sandbox admission and Plivo limits on platform calls (BE-3, BE-4) ---
+
+
+def test_platform_call_is_admitted_limited_and_bound() -> None:
+    response, dial, admit, bind = _post_outbound(
+        _telephony_agent(telephony=_PLIVO_TEL), shared=_SHARED, source="platform"
+    )
+    assert response.status_code == 201
+    admit.assert_awaited_once()
+    assert dial.await_args.kwargs["to_number"] == _SANDBOX_TO
+    assert dial.await_args.kwargs["dial_limits"] == {"time_limit": 180, "ring_timeout": 20}
+    call_id = response.json()["call_id"]
+    assert bind.await_args.args[1] == call_id
+
+
+def test_org_source_call_skips_sandbox_admission_and_limits() -> None:
+    response, dial, admit, bind = _post_outbound(
+        _telephony_agent(telephony=_PLIVO_TEL), shared=_SHARED, source="org"
+    )
+    assert response.status_code == 201
+    admit.assert_not_awaited()
+    bind.assert_not_awaited()
+    assert dial.await_args.kwargs["dial_limits"] is None
+
+
+@pytest.mark.parametrize(
+    "code", ["NUMBER_NOT_ALLOWED", "ALREADY_CALLING", "DAILY_LIMIT", "LINES_BUSY"]
+)
+def test_platform_refusal_returns_409_with_code_and_dials_nothing(code: str) -> None:
+    from app.services.sandbox_telephony import SandboxCallRefused
+
+    response, dial, _admit, _bind = _post_outbound(
+        _telephony_agent(telephony=_PLIVO_TEL),
+        shared=_SHARED,
+        source="platform",
+        admit=AsyncMock(side_effect=SandboxCallRefused(code)),
+    )
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == code
+    dial.assert_not_awaited()
+    assert not _CALL_STORE
+
+
+def test_platform_dial_failure_gives_the_lines_back() -> None:
+    _AGENT_STORE[("org-1", "agent-1")] = _telephony_agent(telephony=_PLIVO_TEL)
+    undo = AsyncMock()
+    with (
+        _patch_db("app.services.call_log_service.get_database"),
+        _patch_db("app.services.agent_service.get_database"),
+        _patch_db("app.services.phone_number_service.get_database"),
+        patch("app.services.outbound_call_service.get_provider_dial_credentials", return_value=dict(_PLIVO_CREDS)),
+        patch("app.services.outbound_call_service.initiate_outbound", AsyncMock(return_value={"status": "fail", "message": "boom"})),
+        patch("app.services.outbound_call_service.settings.SANDBOX_SHARED_NUMBER", _SHARED),
+        patch("app.services.outbound_call_service.platform_auth.resolve", return_value=({"auth_id": "pid"}, "platform")),
+        patch("app.services.outbound_call_service.sandbox_telephony.admit", AsyncMock(side_effect=_admission)),
+        patch("app.services.outbound_call_service.sandbox_telephony.bind", AsyncMock()),
+        patch("app.services.outbound_call_service.sandbox_telephony.undo", undo),
+    ):
+        response = _make_client().post(
+            "/api/v1/calls/outbound", json={"agent_id": "agent-1", "to_number": "9876543210"}
+        )
+    assert response.status_code == 502
+    undo.assert_awaited_once()

@@ -14,6 +14,7 @@ from app.services import (
     call_log_service,
     phone_number_service,
     platform_auth,
+    sandbox_telephony,
 )
 from app.services.agent_service import AgentNotFoundError
 from app.services.agent_telephony_service import (
@@ -84,6 +85,14 @@ def _platform_plivo(org_id: str, provider: str) -> bool:
     return resolved is not None and resolved[1] == platform_auth.SOURCE_PLATFORM
 
 
+def platform_dial_limits() -> dict[str, int]:
+    """Limits Plivo enforces on platform calls, independent of our runtime."""
+    return {
+        "time_limit": settings.SANDBOX_CALL_TIME_LIMIT_SECONDS,
+        "ring_timeout": settings.SANDBOX_RING_TIMEOUT_SECONDS,
+    }
+
+
 def call_route(org_id: str, agent: dict[str, Any]) -> tuple[str, bool]:
     """Return ``(provider, platform)`` for an outbound call, or raise 422."""
     if str(agent.get("agent_category") or "") == "telephony":
@@ -95,6 +104,20 @@ def call_route(org_id: str, agent: dict[str, Any]) -> tuple[str, bool]:
         "Outbound calls require a telephony agent",
         status_code=422,
     )
+
+
+def uses_platform_telephony(org_id: str, agent_id: str) -> bool:
+    """Whether a call from this agent would go out on the platform's account.
+
+    Lets the router skip org call admission for platform calls, which go
+    through ``sandbox_telephony.admit`` instead. Any lookup problem returns
+    False so the normal path reports it.
+    """
+    try:
+        agent = agent_service.get_agent(org_id, agent_id)
+        return call_route(org_id, agent)[1]
+    except Exception:
+        return False
 
 
 def _resolve_from_number(
@@ -160,11 +183,19 @@ async def initiate_outbound_call(
     *,
     from_number: str | None = None,
     custom_variables: dict[str, Any] | None = None,
+    sandbox_campaign_id: str | None = None,
+    require_platform: bool = False,
 ) -> dict[str, Any]:
     """Validate agent and place an outbound call.
 
     Most providers create a CallLog at dial time. VI defers CallLog creation
     until the media WebSocket connects (see :func:`register_outbound_call`).
+
+    Platform (sandbox) calls go through ``sandbox_telephony.admit`` first and
+    may raise ``sandbox_telephony.SandboxCallRefused``. ``sandbox_campaign_id``
+    makes a campaign call take a campaign-pool line and its fair share.
+    ``require_platform`` refuses (422) calls that would not use the platform
+    account, for the sandbox Call me endpoint.
     """
     try:
         agent = agent_service.get_agent(org_id, agent_id)
@@ -172,7 +203,20 @@ async def initiate_outbound_call(
         raise OutboundCallError(str(exc), status_code=404) from exc
 
     provider, platform = call_route(org_id, agent)
-    normalized_to = _normalize_phone(to_number, field="to_number")
+    if require_platform and not platform:
+        raise OutboundCallError(
+            "Sandbox test calls use the shared sandbox number; this organisation "
+            "has its own telephony account configured.",
+            status_code=422,
+        )
+    admission: sandbox_telephony.PlatformAdmission | None = None
+    if platform:
+        admission = await sandbox_telephony.admit(
+            org_id, to_number, campaign_id=sandbox_campaign_id
+        )
+        normalized_to = admission.phone
+    else:
+        normalized_to = _normalize_phone(to_number, field="to_number")
     if platform:
         normalized_from = _normalize_phone(
             settings.SANDBOX_SHARED_NUMBER, field="from_number"
@@ -181,6 +225,35 @@ async def initiate_outbound_call(
         normalized_from = _resolve_from_number(
             org_id, agent_id, agent, from_number, provider=provider
         )
+    try:
+        return await _place_call(
+            org_id,
+            agent_id,
+            agent,
+            provider=provider,
+            platform=platform,
+            normalized_to=normalized_to,
+            normalized_from=normalized_from,
+            custom_variables=custom_variables,
+            admission=admission,
+        )
+    except BaseException:
+        await sandbox_telephony.undo(admission)
+        raise
+
+
+async def _place_call(
+    org_id: str,
+    agent_id: str,
+    agent: dict[str, Any],
+    *,
+    provider: str,
+    platform: bool,
+    normalized_to: str,
+    normalized_from: str,
+    custom_variables: dict[str, Any] | None,
+    admission: "sandbox_telephony.PlatformAdmission | None",
+) -> dict[str, Any]:
     variables = dict(custom_variables or {})
     defer_log = defers_call_log_to_stream(provider)
 
@@ -235,6 +308,7 @@ async def initiate_outbound_call(
             to_number=normalized_to,
             answer_url=answer_url,
             hangup_url=hangup_url,
+            dial_limits=platform_dial_limits() if platform else None,
             **credentials,
         )
     except ValueError as exc:
@@ -250,6 +324,10 @@ async def initiate_outbound_call(
         message = str(result.get("message") or "Telephony dial failed")
         _mark_call_failed(call_id, message)
         raise OutboundCallError(message, status_code=502)
+
+    if admission is not None and call_id:
+        # From here the call holds its lines until it ends (BE-5 releases).
+        await sandbox_telephony.bind(admission, call_id)
 
     provider_call_sid = provider_call_sid_from_result(result)
     dial_dni = None if platform else result.get("dni")
