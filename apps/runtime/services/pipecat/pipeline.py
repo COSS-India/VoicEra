@@ -6,6 +6,8 @@ from typing import Any
 
 from starlette.websockets import WebSocket
 
+from apps.runtime.constants import sandbox_closing_message, sandbox_closing_warning_seconds
+
 from apps.runtime.services.ai_service_factory import build_ai_services
 from apps.runtime.services.pipecat.audio import prompts
 from apps.runtime.services.pipecat.config import pipeline_config_from_behaviour
@@ -32,8 +34,13 @@ async def run_pipeline(
     stt: Any | None = None,
     tts: Any | None = None,
     llm: Any | None = None,
+    platform_call: bool = False,
 ) -> None:
-    """Shared Pipecat pipeline for telephony and browser WebSocket agents."""
+    """Shared Pipecat pipeline for telephony and browser WebSocket agents.
+
+    ``platform_call`` marks a sandbox shared-number phone call: it always
+    gets the sandbox duration cap and a closing line before it (BE-8).
+    """
     if stt is None or tts is None or llm is None:
         stt, tts, llm = await build_ai_services(agent)
     if call_id:
@@ -105,6 +112,12 @@ async def run_pipeline(
         sample_rate=sample_rate,
         transcript_writer=components.transcript_writer,
         metrics_writer=components.metrics_writer,
-        max_duration_seconds=configured_call_duration_seconds(behaviour, org_id),
+        max_duration_seconds=configured_call_duration_seconds(
+            behaviour, org_id, platform_call=platform_call
+        ),
+        closing_warning_seconds=(
+            sandbox_closing_warning_seconds() if platform_call else None
+        ),
+        closing_message=sandbox_closing_message() if platform_call else None,
     )
     await run_with_lifecycle(components.worker, ctx)

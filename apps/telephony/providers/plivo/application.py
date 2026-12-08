@@ -191,3 +191,32 @@ async def initiate_call(
         provider_call_sid=str(call_uuid) if call_uuid is not None else None,
         raw=body,
     )
+
+
+async def speak_on_call(
+    client: "PlivoClient", call_uuid: str, text: str
+) -> bool:
+    """Play ``text`` on a live call with Plivo's own TTS (Speak API)."""
+    url = client.account_url(f"Call/{call_uuid}/Speak/")
+    _, err = await request_json(
+        "POST",
+        url,
+        headers=client.auth_headers(include_content_type=True),
+        auth=client.auth_tuple(),
+        json={"text": text, "voice": "WOMAN", "language": "en-US"},
+        provider_label=client.PROVIDER_LABEL,
+    )
+    return err is None
+
+
+async def hangup_call(client: "PlivoClient", call_uuid: str) -> bool:
+    """Hang up a live call."""
+    url = client.account_url(f"Call/{call_uuid}/")
+    _, err = await request_json(
+        "DELETE",
+        url,
+        headers=client.auth_headers(),
+        auth=client.auth_tuple(),
+        provider_label=client.PROVIDER_LABEL,
+    )
+    return err is None

@@ -59,3 +59,38 @@ def rate_limit_exempt_org_ids() -> frozenset[str]:
     """
     raw = os.getenv("RATE_LIMIT_EXEMPT_ORG_IDS", "")
     return frozenset(v.strip() for v in raw.split(",") if v.strip())
+
+
+# --- Sandbox shared telephony (BE-8). Env names match apps/api's Settings. ---
+# Empty values fall back to the defaults, so `.env.example` can list them blank.
+
+
+def _env_int(name: str, default: int) -> int:
+    raw = (os.getenv(name) or "").strip()
+    try:
+        return int(raw) if raw else default
+    except ValueError:
+        return default
+
+
+def sandbox_call_time_limit_seconds() -> int:
+    """Hard cap on a sandbox platform phone call (Plivo time_limit matches)."""
+    return _env_int("SANDBOX_CALL_TIME_LIMIT_SECONDS", 180)
+
+
+def sandbox_closing_warning_seconds() -> int:
+    """How long before the cap the agent says the closing line."""
+    return _env_int("SANDBOX_CLOSING_WARNING_SECONDS", 30)
+
+
+def sandbox_closing_message() -> str:
+    return (os.getenv("SANDBOX_CLOSING_MESSAGE") or "").strip() or (
+        "Just a heads-up, this test call will end in about thirty seconds."
+    )
+
+
+def sandbox_fallback_message() -> str:
+    return (os.getenv("SANDBOX_FALLBACK_MESSAGE") or "").strip() or (
+        "Sorry, this agent could not start right now. "
+        "Please try again in a few minutes. Goodbye."
+    )

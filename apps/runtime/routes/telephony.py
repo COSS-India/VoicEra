@@ -77,14 +77,24 @@ async def _answer_provider(
     agent_id: str,
     org_id: str,
     call_id: str | None,
-) -> str:
-    """Provider for an answered call; non-telephony agents only on platform calls."""
+) -> tuple[str, bool]:
+    """Return (provider, is_platform_call) for an answered call.
+
+    Non-telephony agents are only allowed on sandbox platform calls.
+    """
     if agent_category(agent) == "telephony":
-        return telephony_provider(agent)
+        if not call_id:
+            return telephony_provider(agent), False
+        try:
+            call_log = await backend_client.get_call(call_id, org_id)
+        except BackendError as exc:
+            logger.warning("Answer call lookup failed call_id={}: {}", call_id, exc)
+            call_log = None
+        return telephony_provider(agent), bool((call_log or {}).get("platform_telephony"))
     call_log = await backend_client.get_call(call_id, org_id) if call_id else None
     provider = platform_call_provider(call_log)
     if provider and str((call_log or {}).get("agent_id")) == agent_id:
-        return provider
+        return provider, True
     raise AgentRoutingError("Agent is not a telephony agent")
 
 
@@ -164,10 +174,11 @@ async def telephony_answer(request: Request) -> Response:
 
     call_id = query_call_id
     provider = ""
+    platform_call = False
 
     try:
         agent = await backend_client.get_agent(agent_id, org_id)
-        provider = await _answer_provider(agent, agent_id, org_id, call_id)
+        provider, platform_call = await _answer_provider(agent, agent_id, org_id, call_id)
 
         if not call_id:
             sid = webhook.provider_call_sid
@@ -202,7 +213,8 @@ async def telephony_answer(request: Request) -> Response:
         )
         return PlainTextResponse(str(exc), status_code=502)
 
-    if provider and webhook.provider_call_sid:
+    # Sandbox platform calls are not recorded on the provider side (BE-8).
+    if provider and webhook.provider_call_sid and not platform_call:
         asyncio.create_task(
             _start_provider_recording(org_id, provider, webhook.provider_call_sid)
         )

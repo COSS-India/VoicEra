@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from loguru import logger
+from pipecat.frames.frames import TTSSpeakFrame
 from pipecat.pipeline.worker import PipelineWorker
 from pipecat.workers.runner import WorkerRunner
 
@@ -31,6 +32,9 @@ class SessionContext:
     metrics_writer: CallMetricsWriter | None = None
     # Layer 3 hard cap (rate-limiting-plan.md). None/0 disables the guard.
     max_duration_seconds: float | None = None
+    # Sandbox platform calls (BE-8): spoken this many seconds before the cap.
+    closing_warning_seconds: float | None = None
+    closing_message: str | None = None
 
 
 async def finalize_call(
@@ -52,6 +56,14 @@ async def finalize_call(
             call_id,
             exc_info=True,
         )
+
+
+def _closing_warning_at(ctx: SessionContext) -> float | None:
+    """Seconds into the call at which to say the closing line, or None."""
+    if not (ctx.max_duration_seconds and ctx.closing_warning_seconds and ctx.closing_message):
+        return None
+    at = ctx.max_duration_seconds - ctx.closing_warning_seconds
+    return at if at > 0 else None
 
 
 async def run_with_lifecycle(worker: PipelineWorker, ctx: SessionContext) -> None:
@@ -80,10 +92,22 @@ async def run_with_lifecycle(worker: PipelineWorker, ctx: SessionContext) -> Non
         guard = DurationGuard(ctx.max_duration_seconds, _on_max_duration)
         guard.start()
 
+    warning: DurationGuard | None = None
+    warn_at = _closing_warning_at(ctx)
+    if warn_at is not None:
+        async def _say_closing_line() -> None:
+            logger.info("call.closing_warning call_id={}", ctx.call_id)
+            await worker.queue_frame(TTSSpeakFrame(ctx.closing_message or ""))
+
+        warning = DurationGuard(warn_at, _say_closing_line)
+        warning.start()
+
     await runner.add_workers(worker)
     try:
         await runner.run()
     finally:
+        if warning is not None:
+            warning.cancel()
         if guard is not None:
             guard.cancel()
         if ctx.transcript_writer:

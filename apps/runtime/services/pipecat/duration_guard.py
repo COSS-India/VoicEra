@@ -19,6 +19,7 @@ from apps.runtime.constants import (
     max_call_duration_seconds,
     rate_limit_enabled,
     rate_limit_exempt_org_ids,
+    sandbox_call_time_limit_seconds,
 )
 
 # Set on the finalize-call patch's `end_reason` when this guard ends the
@@ -40,8 +41,23 @@ def effective_call_duration_seconds(behaviour: dict) -> int:
     return max(1, min(max_call_duration_seconds(), ceiling))
 
 
+def platform_call_duration_seconds(behaviour: dict) -> int:
+    """Cap for a sandbox platform phone call (BE-8).
+
+    Always armed, whatever ``RATE_LIMIT_ENABLED`` or the exempt list say: the
+    shared number's minutes are paid for by the platform. An agent's own
+    shorter ``call_timeout_seconds`` still wins.
+    """
+    limit = max(1, sandbox_call_time_limit_seconds())
+    try:
+        agent_timeout = int((behaviour or {}).get("call_timeout_seconds") or 0)
+    except (TypeError, ValueError):
+        agent_timeout = 0
+    return min(limit, agent_timeout) if agent_timeout > 0 else limit
+
+
 def configured_call_duration_seconds(
-    behaviour: dict, org_id: str | None = None
+    behaviour: dict, org_id: str | None = None, *, platform_call: bool = False
 ) -> int | None:
     """The cap to actually arm for this call, or ``None`` to arm nothing.
 
@@ -55,6 +71,8 @@ def configured_call_duration_seconds(
     ceiling; their agent's own ``call_timeout_seconds`` is still honoured,
     since that is the org's choice rather than a platform limit.
     """
+    if platform_call:
+        return platform_call_duration_seconds(behaviour)
     if not rate_limit_enabled():
         return None
     if org_id and org_id in rate_limit_exempt_org_ids():

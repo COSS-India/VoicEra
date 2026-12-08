@@ -115,6 +115,14 @@ class PlivoClient:
             hangup_method=hangup_method,
         )
 
+    async def speak_on_call(self, call_uuid: str, text: str) -> bool:
+        """Capability hook: provider-side TTS on a live call."""
+        return await application.speak_on_call(self, call_uuid, text)
+
+    async def hangup_call(self, call_uuid: str) -> bool:
+        """Capability hook: hang up a live call."""
+        return await application.hangup_call(self, call_uuid)
+
     # --- Recording ---
 
     async def start_call_recording(

@@ -17,6 +17,7 @@ from apps.runtime.services.agent_routing import (
 from apps.runtime.services.backend import BackendError, backend_client
 from apps.runtime.services.pipecat.audio import resolve_custom_variables
 from apps.runtime.services.pipecat.runners import run_telephony_bot, run_websocket_bot
+from apps.runtime.services.platform_fallback import play_fallback_and_hangup
 from apps.telephony import parse_stream_start, resolve_provider_call_sid
 from apps.telephony.providers.go2market.stream_protocol import resolve_stream_sid
 from apps.telephony.stream_session import recv_media_stream_start
@@ -285,16 +286,26 @@ async def agent_websocket(websocket: WebSocket, org_id: str, agent_id: str) -> N
         custom_variables = resolve_custom_variables(agent, call_log)
         await _mark_platform_in_progress(call_log, call_id, org_id)
 
-        await run_telephony_bot(
-            websocket,
-            org_id=org_id,
-            provider=provider,
-            stream_sid=str(stream_sid),
-            call_sid=str(call_sid),
-            call_id=call_id,
-            agent=agent,
-            custom_variables=custom_variables,
-        )
+        platform_call = bool((call_log or {}).get("platform_telephony"))
+        try:
+            await run_telephony_bot(
+                websocket,
+                org_id=org_id,
+                provider=provider,
+                stream_sid=str(stream_sid),
+                call_sid=str(call_sid),
+                call_id=call_id,
+                agent=agent,
+                custom_variables=custom_variables,
+                platform_call=platform_call,
+            )
+        except WebSocketDisconnect:
+            raise
+        except Exception:
+            # The caller would otherwise sit in silence until the cap.
+            if platform_call:
+                await play_fallback_and_hangup(org_id, provider, str(call_sid))
+            raise
     except AgentRoutingError as exc:
         logger.warning("Agent routing error agent_id={}: {}", agent_id, exc)
         try:

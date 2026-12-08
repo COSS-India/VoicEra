@@ -44,6 +44,7 @@ async def run_telephony_bot(
     agent: dict[str, Any],
     custom_variables: dict[str, Any] | None = None,
     sample_rate: int | None = None,
+    platform_call: bool = False,
 ) -> None:
     """Run the Pipecat pipeline for a telephony media stream."""
     if get_pipeline_rate_resolver(provider) is not None:
@@ -77,6 +78,7 @@ async def run_telephony_bot(
             stt=stt,
             tts=tts,
             llm=llm,
+            platform_call=platform_call,
         )
         return
 
@@ -98,6 +100,7 @@ async def run_telephony_bot(
         custom_variables=custom_variables,
         session_label=f"call_sid={call_sid}",
         finalize_call=True,
+        platform_call=platform_call,
     )
 
 
