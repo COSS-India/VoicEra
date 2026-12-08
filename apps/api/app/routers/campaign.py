@@ -22,6 +22,7 @@ from app.models.schemas import (
     CampaignCsvUploadResponse,
     CampaignProgressResponse,
     CampaignResponse,
+    CampaignRowResponse,
     CampaignRunsListResponse,
     CreateCampaignRequest,
     ObdCampaignStatusResponse,
@@ -49,7 +50,8 @@ from app.services.campaign.campaign_repository import CampaignNotFoundError, get
 from app.services.campaign.runner import campaign_runner_service
 from app.services.campaign.source_sync_factory import get_sync_service
 from app.services.campaign.status_processor import handle_call_terminal
-from app.services import phone_number_service
+from app.services import phone_number_service, sandbox_telephony
+from app.services.outbound_call_service import uses_platform_telephony
 from app.storage.minio_client import MinIOStorage
 
 logger = logging.getLogger(__name__)
@@ -131,6 +133,9 @@ def _to_campaign_response(doc: dict[str, Any]) -> CampaignResponse:
         updated_at=doc.get("updated_at"),
         started_at=doc.get("started_at"),
         completed_at=doc.get("completed_at"),
+        platform_telephony=bool(doc.get("platform_telephony")),
+        paused_reason=doc.get("paused_reason"),
+        resume_after=doc.get("resume_after"),
     )
 
 
@@ -198,6 +203,60 @@ def _snapshot_telephony_binding(
     return provider, from_number
 
 
+def _enforce_row_cap(rows: int) -> None:
+    """Sandbox campaigns take at most CAMPAIGN_MAX_ROWS numbers (BE-7)."""
+    cap = int(settings.CAMPAIGN_MAX_ROWS or 0)
+    if sandbox_telephony.enabled() and cap > 0 and rows > cap:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={
+                "code": "TOO_MANY_ROWS",
+                "rows": rows,
+                "max_rows": cap,
+                "message": (
+                    f"This file has {rows} numbers. Sandbox campaigns can call up to "
+                    f"{cap}. Remove {rows - cap} rows and upload again."
+                ),
+            },
+        )
+
+
+def _contact_rows(validation: Any) -> int:
+    rows = validation.rows or []
+    headers = validation.headers or []
+    if "phone_number" not in headers:
+        return len(rows)
+    idx = headers.index("phone_number")
+    return sum(1 for row in rows if len(row) > idx and str(row[idx]).strip())
+
+
+def _platform_agent(org_id: str, agent_id: str) -> dict[str, Any]:
+    """Any agent may run a sandbox campaign; no attached number is needed."""
+    try:
+        return agent_service.get_agent(org_id, agent_id)
+    except AgentNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+def _require_no_other_running_campaign(org_id: str, campaign_id: str) -> None:
+    """One running sandbox campaign per org (SANDBOX_MAX_ACTIVE_CAMPAIGNS)."""
+    running = [
+        c
+        for c in repo.list_campaigns(org_id)
+        if c.get("platform_telephony")
+        and c.get("state") in ("running", "syncing")
+        and str(c.get("campaign_id")) != campaign_id
+    ]
+    if len(running) >= int(settings.SANDBOX_MAX_ACTIVE_CAMPAIGNS):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": "CAMPAIGN_ALREADY_RUNNING",
+                "message": "Another sandbox campaign is already running. Pause or finish it first.",
+            },
+        )
+
+
 def _validate_max_concurrency(org_id: str, agent_id: str, max_concurrency: int) -> None:
     org_limit = get_org_concurrent_limit(org_id)
     if max_concurrency > org_limit:
@@ -261,13 +320,8 @@ async def upload_campaign_csv(
             detail=validation.error.message if validation.error else "Invalid CSV",
         )
 
-    rows = validation.rows or []
-    phone_idx = (validation.headers or []).index("phone_number")
-    contact_rows = sum(
-        1
-        for row in rows
-        if len(row) > phone_idx and str(row[phone_idx]).strip()
-    )
+    contact_rows = _contact_rows(validation)
+    _enforce_row_cap(contact_rows)
     return CampaignCsvUploadResponse(
         source_id=source_id,
         filename=safe_name,
@@ -281,14 +335,22 @@ async def create_campaign(
     current_user: dict[str, Any] = Depends(get_current_user),
 ) -> CampaignResponse:
     org_id = _require_org(current_user)
-    agent = _validate_telephony_agent(org_id, body.agent_id)
-    provider, from_number = _snapshot_telephony_binding(
-        org_id, agent, body.from_number
-    )
-    # VI / OBD bulk campaigns are paced by the provider, not VoicERA concurrency.
-    is_obd = bool(body.obd_config) or provider == "vi"
-    if not is_obd:
-        _validate_max_concurrency(org_id, body.agent_id, body.max_concurrency)
+    platform = uses_platform_telephony(org_id, body.agent_id)
+    if platform:
+        # Sandbox campaign on the shared number: any agent, no attached
+        # number, lines from the sandbox pool rather than max_concurrency.
+        _platform_agent(org_id, body.agent_id)
+        provider, from_number = "plivo", settings.SANDBOX_SHARED_NUMBER
+        is_obd = False
+    else:
+        agent = _validate_telephony_agent(org_id, body.agent_id)
+        provider, from_number = _snapshot_telephony_binding(
+            org_id, agent, body.from_number
+        )
+        # VI / OBD bulk campaigns are paced by the provider, not VoicERA concurrency.
+        is_obd = bool(body.obd_config) or provider == "vi"
+        if not is_obd:
+            _validate_max_concurrency(org_id, body.agent_id, body.max_concurrency)
 
     sync_service = get_sync_service(body.source_type)
     validation = await sync_service.validate_source(body.source_id, org_id)
@@ -297,11 +359,17 @@ async def create_campaign(
             status_code=400,
             detail=validation.error.message if validation.error else "Invalid source",
         )
+    if platform:
+        _enforce_row_cap(_contact_rows(validation))
 
     orchestrator_metadata: dict[str, Any] = {}
     if is_obd:
         if body.obd_config:
             orchestrator_metadata["obd_config"] = body.obd_config.model_dump()
+    elif platform:
+        orchestrator_metadata["max_concurrency"] = settings.SANDBOX_CAMPAIGN_MAX_PER
+        if body.schedule_config:
+            orchestrator_metadata["schedule_config"] = body.schedule_config.model_dump()
     else:
         orchestrator_metadata["max_concurrency"] = body.max_concurrency
         if body.schedule_config:
@@ -329,6 +397,7 @@ async def create_campaign(
             ),
             "orchestrator_metadata": orchestrator_metadata,
             "from_number": from_number,
+            "platform_telephony": platform,
             "created_by": current_user.get("email"),
         }
     )
@@ -370,6 +439,7 @@ async def delete_campaign(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     repo.delete_queued_runs_for_campaign(campaign_id)
     repo.delete_campaign(campaign_id)
+    await sandbox_telephony.campaign_stopped(campaign_id)
     return SuccessResponse(message=f"Campaign deleted: {campaign_id}")
 
 
@@ -380,12 +450,16 @@ async def start_campaign(
 ) -> dict[str, str]:
     org_id = _require_org(current_user)
     try:
-        repo.get_campaign_for_org(org_id, campaign_id)
+        campaign = repo.get_campaign_for_org(org_id, campaign_id)
+        if campaign.get("platform_telephony"):
+            _require_no_other_running_campaign(org_id, campaign_id)
         await campaign_runner_service.start_campaign(campaign_id)
     except CampaignNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if campaign.get("platform_telephony"):
+        await sandbox_telephony.campaign_started(campaign_id)
     return {"status": "started", "campaign_id": campaign_id}
 
 
@@ -402,6 +476,7 @@ async def pause_campaign(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    await sandbox_telephony.campaign_stopped(campaign_id)
     return {"status": "paused", "campaign_id": campaign_id}
 
 
@@ -412,12 +487,17 @@ async def resume_campaign(
 ) -> dict[str, str]:
     org_id = _require_org(current_user)
     try:
-        repo.get_campaign_for_org(org_id, campaign_id)
+        campaign = repo.get_campaign_for_org(org_id, campaign_id)
+        if campaign.get("platform_telephony"):
+            _require_no_other_running_campaign(org_id, campaign_id)
         await campaign_runner_service.resume_campaign(campaign_id)
     except CampaignNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if campaign.get("platform_telephony"):
+        repo.update_campaign(campaign_id, paused_reason=None)
+        await sandbox_telephony.campaign_started(campaign_id)
     return {"status": "resumed", "campaign_id": campaign_id}
 
 
@@ -497,6 +577,31 @@ async def get_campaign_runs(
         offset=offset,
         total=total,
     )
+
+
+@router.get("/{campaign_id}/rows", response_model=list[CampaignRowResponse])
+async def get_campaign_rows(
+    campaign_id: str,
+    current_user: dict[str, Any] = Depends(get_current_user),
+) -> list[CampaignRowResponse]:
+    """Every number in the campaign with its queue state, including rows that
+    have no call yet ("Waiting for a free line") or were skipped."""
+    org_id = _require_org(current_user)
+    try:
+        repo.get_campaign_for_org(org_id, campaign_id)
+    except CampaignNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return [
+        CampaignRowResponse(
+            queued_run_id=str(run["queued_run_id"]),
+            phone_number=(run.get("context_variables") or {}).get("phone_number"),
+            state=str(run.get("state") or "queued"),
+            skip_reason=run.get("skip_reason"),
+            call_id=run.get("call_id"),
+            retry_count=int(run.get("retry_count") or 0),
+        )
+        for run in repo.list_queued_runs(campaign_id)
+    ]
 
 
 @router.get("/{campaign_id}/progress", response_model=CampaignProgressResponse)

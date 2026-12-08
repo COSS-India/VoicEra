@@ -12,6 +12,7 @@ import redis.asyncio as aioredis
 
 from app.config import settings
 from app.constants.campaign import CAMPAIGN_EVENTS_CHANNEL
+from app.services import sandbox_telephony
 from app.services.campaign import campaign_repository as repo
 from app.services.campaign.campaign_event_protocol import (
     BatchCompletedEvent,
@@ -179,6 +180,8 @@ class CampaignOrchestrator:
             )
             if is_open and stats:
                 await asyncio.to_thread(repo.update_campaign, campaign_id, state="paused")
+                if campaign.get("platform_telephony"):
+                    await sandbox_telephony.campaign_stopped(campaign_id)
                 await self.publisher.publish_circuit_breaker_tripped(
                     campaign_id=campaign_id,
                     failure_rate=stats["failure_rate"],
@@ -291,6 +294,8 @@ class CampaignOrchestrator:
             state="completed",
             completed_at=datetime.now(timezone.utc).isoformat(),
         )
+        if campaign.get("platform_telephony"):
+            await sandbox_telephony.campaign_stopped(campaign_id)
         duration = None
         started = campaign.get("started_at")
         if started:

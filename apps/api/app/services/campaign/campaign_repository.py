@@ -273,6 +273,16 @@ def return_processing_queued_runs_without_call(
     return int(result.modified_count)
 
 
+def list_queued_runs(campaign_id: str, limit: int = 1000) -> list[dict[str, Any]]:
+    cursor = (
+        get_database()[QUEUED_RUNS]
+        .find({"campaign_id": campaign_id})
+        .sort("created_at", 1)
+        .limit(limit)
+    )
+    return [_to_doc(d) or {} for d in cursor]
+
+
 def update_queued_run(queued_run_id: str, **fields: Any) -> dict[str, Any] | None:
     patch = {k: v for k, v in fields.items()}
     get_database()[QUEUED_RUNS].update_one(
