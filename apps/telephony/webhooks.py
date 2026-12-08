@@ -61,6 +61,7 @@ class TelephonyWebhookEvent:
     provider_call_sid: str | None
     hangup_cause: str
     call_status: str
+    hangup_cause_code: str = ""
 
 
 def parse_stream_start(start_info: Mapping[str, Any]) -> dict[str, str | None]:
@@ -117,6 +118,7 @@ def parse_webhook_form(form_dict: Mapping[str, Any]) -> TelephonyWebhookEvent:
     to_number = _first_str(form_dict, "To", "to", default="unknown")
     direction = _first_str(form_dict, "Direction", "direction", default="inbound").lower()
     hangup_cause = _first_str(form_dict, "HangupCause", "hangup_cause")
+    hangup_cause_code = _first_str(form_dict, "HangupCauseCode", "hangup_cause_code")
     call_status = _first_str(form_dict, "CallStatus", "call_status").lower()
     provider_call_sid = resolve_provider_call_sid(form_dict)
     return TelephonyWebhookEvent(
@@ -127,6 +129,7 @@ def parse_webhook_form(form_dict: Mapping[str, Any]) -> TelephonyWebhookEvent:
         provider_call_sid=provider_call_sid,
         hangup_cause=hangup_cause,
         call_status=call_status,
+        hangup_cause_code=hangup_cause_code,
     )
 
 
@@ -138,6 +141,19 @@ def is_hangup_event(event: str | None) -> bool:
     if normalized in _HANGUP_EVENTS:
         return True
     return "hangup" in normalized
+
+
+# Plivo hangup cause code for an account over its concurrent-call limit. The
+# sandbox reports it as LINES_BUSY, the same as running out of its own lines.
+PLIVO_CONCURRENCY_LIMIT_CAUSE = "5030"
+LINES_BUSY_END_REASON = "LINES_BUSY"
+
+
+def hangup_end_reason(hangup_cause_code: str = "") -> str | None:
+    """``end_reason`` for a hangup the CallLog should explain, if any."""
+    if (hangup_cause_code or "").strip() == PLIVO_CONCURRENCY_LIMIT_CAUSE:
+        return LINES_BUSY_END_REASON
+    return None
 
 
 def map_hangup_call_response(call_status: str, hangup_cause: str = "") -> str | None:

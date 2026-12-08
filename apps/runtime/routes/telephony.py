@@ -22,6 +22,7 @@ from apps.runtime.services.backend import BackendError, backend_client
 from apps.telephony import (
     build_answer_stream_xml,
     decode_webhook_body,
+    hangup_end_reason,
     is_hangup_event,
     map_hangup_call_response,
     merge_webhook_payload,
@@ -124,6 +125,10 @@ async def telephony_answer(request: Request) -> Response:
         )
         if call_response:
             patch["call_response"] = call_response
+        end_reason = hangup_end_reason(webhook.hangup_cause_code)
+        if end_reason:
+            patch["end_reason"] = end_reason
+            patch.setdefault("call_response", "failed")
         try:
             if query_call_id:
                 await backend_client.update_call(query_call_id, org_id, patch)

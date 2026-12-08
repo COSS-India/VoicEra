@@ -63,6 +63,7 @@ from apps.telephony.schema import (
 from apps.telephony.webhooks import (
     TelephonyWebhookEvent,
     decode_webhook_body,
+    hangup_end_reason,
     is_hangup_event,
     map_hangup_call_response,
     merge_webhook_payload,
@@ -110,6 +111,7 @@ __all__ = [
     "TelephonyWebhookEvent",
     "is_hangup_event",
     "map_hangup_call_response",
+    "hangup_end_reason",
     "decode_webhook_body",
     "parse_webhook_form",
     "merge_webhook_payload",

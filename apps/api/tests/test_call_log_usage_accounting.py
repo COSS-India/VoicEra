@@ -207,3 +207,66 @@ def test_redis_failure_does_not_break_call_finalisation(monkeypatch):
         )
     assert result["status"] != "in_progress" or result["duration"] == pytest.approx(300.0)
     assert result["duration"] == pytest.approx(300.0)
+
+
+# --- Sandbox platform calls: phone time only (BE-5, BE-9) ---
+
+
+async def _get(key: str) -> str | None:
+    client = aioredis.from_url(TEST_REDIS_URL, decode_responses=True)
+    value = await client.get(key)
+    await client.aclose()
+    return value
+
+
+@pytest.mark.asyncio
+async def test_answered_platform_call_counts_phone_time_not_daily_usage():
+    from app.services.sandbox_telephony import phone_time_key
+
+    _CALL_STORE["call-1"] = _in_progress_call(platform_telephony=True, call_response="answered")
+    with patch("app.services.call_log_service.get_database", side_effect=_fake_db):
+        call_log_service.patch_call_log(
+            "org-usage", "call-1", {"end_time_utc": "2026-01-01T00:02:30+00:00"}
+        )
+    assert float(await _get(phone_time_key("org-usage"))) == pytest.approx(150.0)
+    assert await _get(usage_key("org-usage")) is None
+
+
+@pytest.mark.asyncio
+async def test_unanswered_platform_call_costs_no_phone_time():
+    from app.services.sandbox_telephony import phone_time_key
+
+    _CALL_STORE["call-1"] = _in_progress_call(platform_telephony=True, call_response="pending")
+    with patch("app.services.call_log_service.get_database", side_effect=_fake_db):
+        call_log_service.patch_call_log(
+            "org-usage",
+            "call-1",
+            {"end_time_utc": "2026-01-01T00:00:20+00:00", "call_response": "no_answer"},
+        )
+    assert await _get(phone_time_key("org-usage")) is None
+
+
+@pytest.mark.asyncio
+async def test_platform_phone_time_counts_once_with_duplicate_webhooks():
+    from app.services.sandbox_telephony import phone_time_key
+
+    _CALL_STORE["call-1"] = _in_progress_call(platform_telephony=True, call_response="answered")
+    with patch("app.services.call_log_service.get_database", side_effect=_fake_db):
+        for _ in range(3):
+            call_log_service.patch_call_log(
+                "org-usage", "call-1", {"end_time_utc": "2026-01-01T00:01:00+00:00"}
+            )
+    assert float(await _get(phone_time_key("org-usage"))) == pytest.approx(60.0)
+
+
+@pytest.mark.asyncio
+async def test_platform_phone_time_counts_even_with_rate_limiting_off(monkeypatch):
+    from app.services.sandbox_telephony import phone_time_key
+
+    monkeypatch.setattr(settings, "RATE_LIMIT_ENABLED", False)
+    _CALL_STORE["call-1"] = _in_progress_call(platform_telephony=True, call_response="answered")
+    with patch("app.services.call_log_service.get_database", side_effect=_fake_db):
+        call_log_service.patch_call_log(
+            "org-usage", "call-1", {"end_time_utc": "2026-01-01T00:01:00+00:00"}
+        )
+    assert float(await _get(phone_time_key("org-usage"))) == pytest.approx(60.0)

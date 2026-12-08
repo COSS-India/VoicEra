@@ -158,11 +158,21 @@ def patch_call_log(org_id: str, call_id: str, patch: dict[str, Any]) -> dict[str
     if newly_ending:
         duration = patch.get("duration")
         if isinstance(duration, (int, float)) and duration > 0:
-            from app.config import settings
-            from app.services.limits.counters import add_usage_sync
+            if (doc or {}).get("platform_telephony"):
+                # Sandbox platform calls count only against the org's phone
+                # time (BE-5, BE-9), and only once answered: Plivo bills from
+                # answer, so a call that only rang costs nothing. Counted
+                # whether or not rate limiting is on, since it bounds spend.
+                if (doc or {}).get("call_response") == "answered":
+                    from app.services.sandbox_telephony import add_phone_time_sync
 
-            if settings.RATE_LIMIT_ENABLED:
-                add_usage_sync(org_id, float(duration))
+                    add_phone_time_sync(org_id, float(duration))
+            else:
+                from app.config import settings
+                from app.services.limits.counters import add_usage_sync
+
+                if settings.RATE_LIMIT_ENABLED:
+                    add_usage_sync(org_id, float(duration))
 
     return _to_response(doc) or {}
 
