@@ -14,9 +14,14 @@ _HOLD_TAIL = re.compile(
 )
 
 # Wire codes from DLS → VoicEra canonical language ids.
+# Odia is ``od`` on the Bharat Vistaar wire and ``or`` in the pipeline.
 _WIRE_TO_CANONICAL: dict[str, str] = {
     "mr": "mr",
     "bhb": "bhb",
+    "od": "or",
+}
+_CANONICAL_TO_WIRE: dict[str, str] = {
+    canonical: wire for wire, canonical in _WIRE_TO_CANONICAL.items() if wire != canonical
 }
 
 
@@ -24,6 +29,12 @@ def wire_to_canonical(wire: str) -> str:
     """Map a DLS wire language code to a VoicEra canonical id."""
     key = (wire or "").strip().lower()
     return _WIRE_TO_CANONICAL.get(key, key)
+
+
+def canonical_to_wire(language: str) -> str:
+    """Map a VoicEra language id to the code sent on ``X-Language``."""
+    key = (language or "").strip().lower()
+    return _CANONICAL_TO_WIRE.get(key, key)
 
 
 def extract_lang_marker(text: str) -> str | None:
