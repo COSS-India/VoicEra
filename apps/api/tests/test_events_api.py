@@ -42,7 +42,6 @@ def _event(i: int = 0, **overrides: Any) -> dict[str, Any]:
         "actor": {"type": "user", "id": "jane@example.com", "role": "admin"},
         "target": {"type": "call", "id": f"call-{i}"},
         "outcome": "success",
-        "context": {"ip": "203.0.113.7"},
         "data": {"object_key": "k"},
     }
     doc.update(overrides)
@@ -308,8 +307,6 @@ def test_export_streams_csv_and_records_export(
         "target_id": "call-0",
         "target_name": "Call 0",
         "related": "agent:agent-1 (Support Bot); campaign:camp-1",
-        "ip": "203.0.113.7",
-        "user_agent": "",
         "data": '{"object_key":"k"}',
     }
 
@@ -317,7 +314,6 @@ def test_export_streams_csv_and_records_export(
     assert event["type"] == "events.exported"
     assert event["org_id"] == "org-1"
     assert event["actor"]["id"] == "admin@example.com"
-    assert event["context"]["user_agent"] == "pytest"
     assert event["data"]["types"] == ["call.transcript.viewed"]
     assert event["data"]["resource"] == "agent:agent-1"
     assert event["data"]["target_id"] == "call-0"
@@ -341,8 +337,7 @@ def test_export_escapes_formula_cells(
     fake_store.docs.append(
         _event(
             actor={"type": "user", "id": "=HYPERLINK(1)", "role": "+admin"},
-            target={"type": "call", "id": "-1"},
-            context={"ip": "@x", "user_agent": "\tua"},
+            target={"type": "call", "id": "-1", "name": "\tname"},
         )
     )
 
@@ -351,8 +346,7 @@ def test_export_escapes_formula_cells(
     assert values["actor_id"] == "'=HYPERLINK(1)"
     assert values["actor_role"] == "'+admin"
     assert values["target_id"] == "'-1"
-    assert values["ip"] == "'@x"
-    assert values["user_agent"] == "'\tua"
+    assert values["target_name"] == "'\tname"
 
 
 def test_export_is_capped_with_truncation_marker(

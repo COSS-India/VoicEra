@@ -79,7 +79,7 @@ function timeZoneLabel(): string {
 /** Related resources shown in the table row; the rest are in the row details. */
 const MAX_RELATED_IN_ROW = 2;
 
-/** Raw `context`/`data` keys (`user_agent`) read as labels (`user agent`). */
+/** Raw `data` keys (`object_key`) read as labels (`object key`). */
 const fieldLabel = (key: string) => key.replace(/_/g, " ");
 
 /** Current agent names by id, used when an event recorded no name. */
@@ -121,7 +121,6 @@ function EventDetails({ event, currentNames }: { event: AuditEvent; currentNames
     ...event.related.flatMap((resource) => resourceRows(resource, currentNames)),
     ["Actor type", event.actor.type],
     ["Actor role", event.actor.role ? formatUserRole(event.actor.role) : "–"],
-    ...Object.entries(event.context).map(([k, v]): [string, string] => [fieldLabel(k), v]),
     ...Object.entries(event.data).map(([k, v]): [string, string] => [
       fieldLabel(k),
       typeof v === "string" ? v : JSON.stringify(v),
