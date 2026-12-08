@@ -50,6 +50,7 @@ from apps.providers.adapters.kenpath.llm import (
     yield_word_chunks_from_text,
 )
 from apps.providers.adapters.kenpath.llm import ADVISORY_TEXT_PARAM
+from apps.runtime.services.language_switch.frames import LanguageSwitchFrame
 from pipecat.processors.aggregators.llm_context import LLMContext
 from pipecat.frames.frames import (
     BotStartedSpeakingFrame,
@@ -468,8 +469,10 @@ def test_create_llm_bharat_requires_bharat_private_key():
             "source_lang": "hi",
         }
     )
-    with pytest.raises(ValueError, match="bharat_dev_private_key"):
-        create_llm(cfg_dev)
+    dev_service = create_llm(cfg_dev)
+    assert isinstance(dev_service, BharatVistaarLLMService)
+    assert dev_service._send_auth is False
+    assert dev_service._private_key == ""
 
 
 @pytest.mark.asyncio
@@ -489,7 +492,8 @@ async def test_create_llm_bharat_vistaar_streams_sse(monkeypatch):
     )
     service = create_llm(cfg)
     assert isinstance(service, BharatVistaarLLMService)
-    assert service._private_key == _TEST_PRIVATE_KEY
+    assert service._send_auth is False
+    assert service._private_key == ""
     assert service._completions_path == BHARAT_VISTAAR_DEV_PATH
     assert service._base_url == DEFAULT_BHARAT_VISTAAR_DEV_URL
 
@@ -533,11 +537,97 @@ async def test_create_llm_bharat_vistaar_streams_sse(monkeypatch):
     assert call_args.args[1] == f"{DEFAULT_BHARAT_VISTAAR_DEV_URL}{BHARAT_VISTAAR_DEV_PATH}"
     assert call_args.kwargs["follow_redirects"] is True
     headers = call_args.kwargs["headers"]
-    assert headers["Authorization"] == "Bearer bharat-token"
+    assert "Authorization" not in headers
     assert headers["X-Language"] == "hi"
     assert headers["X-Session-ID"] == "call-sse-1"
     assert call_args.kwargs["json"]["model"] == BHARAT_VISTAAR_CHAT_MODEL
     assert call_args.kwargs["json"]["stream"] is True
+
+
+def _bharat_sse(audio: str, *, language: str, end_interaction: bool = False) -> bytes:
+    delta = json.dumps(
+        {"audio": audio, "end_interaction": end_interaction, "language": language}
+    )
+    return (
+        f'data: {{"choices":[{{"delta":{{"content":{json.dumps(delta)}}}}}]}}\n'
+        "data: [DONE]\n"
+    ).encode("utf-8")
+
+
+def _attach_bharat_stream(service: BharatVistaarLLMService, payload: bytes) -> None:
+    stream_cm = AsyncMock()
+    response = AsyncMock()
+    response.status_code = 200
+
+    async def aiter_bytes():
+        yield payload
+
+    response.aiter_bytes = aiter_bytes
+    stream_cm.__aenter__.return_value = response
+    stream_cm.__aexit__.return_value = None
+    mock_client = MagicMock()
+    mock_client.is_closed = False
+    mock_client.stream.return_value = stream_cm
+    service._client = mock_client
+
+
+@pytest.mark.asyncio
+async def test_bharat_lang_marker_switches_and_is_not_spoken(monkeypatch):
+    monkeypatch.setattr(jwt, "encode", lambda *args, **kwargs: "bharat-token")
+    service = BharatVistaarLLMService(
+        private_key=_TEST_PRIVATE_KEY,
+        base_url=DEFAULT_BHARAT_VISTAAR_DEV_URL,
+        completions_path=BHARAT_VISTAAR_DEV_PATH,
+        model=BHARAT_VISTAAR_DEV_MODEL,
+        source_lang="or",
+    )
+    assert service._source_lang == "od"
+    assert service._active_lang == "or"
+
+    _attach_bharat_stream(service, _bharat_sse("<lang:hi> नमस्ते किसान", language="hi"))
+    worker = MagicMock()
+    worker.queue_frame = AsyncMock()
+    setup = MagicMock()
+    setup.pipeline_worker = worker
+    setup.observer = None
+    service._setup = setup
+    service.push_frame = AsyncMock()  # type: ignore[method-assign]
+    service._push_llm_text = AsyncMock()  # type: ignore[method-assign]
+    service.start_processing_metrics = AsyncMock()  # type: ignore[method-assign]
+    service.stop_processing_metrics = AsyncMock()  # type: ignore[method-assign]
+    service.start_ttfb_metrics = AsyncMock()  # type: ignore[method-assign]
+    service.stop_ttfb_metrics = AsyncMock()  # type: ignore[method-assign]
+
+    context = LLMContext(messages=[{"role": "user", "content": "hello"}])
+    await service.process_frame(LLMContextFrame(context=context), FrameDirection.DOWNSTREAM)
+
+    frame, direction = worker.queue_frame.await_args.args
+    assert isinstance(frame, LanguageSwitchFrame)
+    assert frame.language == "hi"
+    assert direction == FrameDirection.DOWNSTREAM
+    spoken = "".join(call.args[0] for call in service._push_llm_text.await_args_list)
+    assert "lang" not in spoken.lower()
+    assert "नमस्ते" in spoken
+    assert service._source_lang == "hi"
+    assert service._client.stream.call_args.kwargs["headers"]["X-Language"] == "od"
+
+    _attach_bharat_stream(service, _bharat_sse("<lang:od> ନମସ୍କାର", language="od"))
+    worker.queue_frame.reset_mock()
+    service._push_llm_text.reset_mock()
+    await service.process_frame(LLMContextFrame(context=context), FrameDirection.DOWNSTREAM)
+    frame, _ = worker.queue_frame.await_args.args
+    assert frame.language == "or"
+    assert service._source_lang == "od"
+    spoken = "".join(call.args[0] for call in service._push_llm_text.await_args_list)
+    assert "lang" not in spoken.lower()
+    assert "ନମସ୍କାର" in spoken
+
+    assert service._client.stream.call_args.kwargs["headers"]["X-Language"] == "hi"
+
+    _attach_bharat_stream(service, _bharat_sse("<lang:od> ନମସ୍କାର", language="od"))
+    worker.queue_frame.reset_mock()
+    await service.process_frame(LLMContextFrame(context=context), FrameDirection.DOWNSTREAM)
+    worker.queue_frame.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -566,6 +656,10 @@ async def test_bharat_vistaar_non_200_raises(monkeypatch):
     with pytest.raises(RuntimeError, match="Bharat Vistaar API Error 500"):
         async for _ in service._stream_chat([{"role": "user", "content": "hi"}]):
             pass
+    assert (
+        mock_client.stream.call_args.kwargs["headers"]["Authorization"]
+        == "Bearer bharat-token"
+    )
 
 
 @pytest.mark.asyncio

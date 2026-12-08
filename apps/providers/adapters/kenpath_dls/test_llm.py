@@ -26,6 +26,7 @@ from apps.providers.adapters.kenpath_dls.language_markers import (
     extract_lang_marker,
     flush_speakable,
     strip_lang_marker_for_tts,
+    canonical_to_wire,
     wire_to_canonical,
 )
 from apps.providers.adapters.kenpath_dls.llm import KenpathDlsLLMService
@@ -58,6 +59,11 @@ def test_wire_to_canonical():
     assert wire_to_canonical("mr") == "mr"
     assert wire_to_canonical("bhb") == "bhb"
     assert wire_to_canonical("BHB") == "bhb"
+    assert wire_to_canonical("od") == "or"
+    assert wire_to_canonical("en") == "en"
+    assert canonical_to_wire("or") == "od"
+    assert canonical_to_wire("hi") == "hi"
+    assert canonical_to_wire("od") == "od"
 
 
 def test_extract_and_strip_lang_marker():

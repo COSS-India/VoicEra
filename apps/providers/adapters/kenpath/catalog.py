@@ -12,7 +12,7 @@ DEFAULT_VOICE_BHILI_DEV_URL = "https://vistaar-dev.mahapocra.gov.in/api/voice-bh
 DEFAULT_BHARAT_VISTAAR_PROD_URL = "https://chat-vistaar.da.gov.in"
 DEFAULT_BHARAT_VISTAAR_DEV_URL = "https://dev-vistaar.da.gov.in"
 BHARAT_VISTAAR_PROD_PATH = "/api/v1/chat/completions"
-BHARAT_VISTAAR_DEV_PATH = "/api/v1/chat-dev/completions"
+BHARAT_VISTAAR_DEV_PATH = "/api/v1/chat/completions"
 BHARAT_VISTAAR_CHAT_MODEL = "bharatvistaar-voice"
 BHARAT_VISTAAR_JWT_ISS = "samvaad"
 
@@ -34,13 +34,15 @@ BHARAT_VISTAAR_PROD_LANGUAGES: tuple[str, ...] = ("en", "hi")
 BHARAT_VISTAAR_DEV_LANGUAGES: tuple[str, ...] = (
     "en",
     "hi",
-    "bn",
-    "te",
-    "mr",
+    "or",
+    "pa",
     "ta",
-    "gu",
+    "te",
     "kn",
     "ml",
+    "gu",
+    "mr",
+    "bn",
     "as",
 )
 ALL_KENPATH_LANGUAGES: tuple[str, ...] = tuple(
