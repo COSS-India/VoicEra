@@ -19,13 +19,13 @@ From the `ports:` blocks in `docker-compose.yaml`. "Published?" means Compose ma
 | `api` | `8000` | `8000` | Yes | `API_HOST_PORT` | REST API, OpenAPI docs at `/docs`. |
 | `runtime` | `7860` | `7860` | Yes | `RUNTIME_HOST_PORT` | Telephony `/answer` webhook and the media WebSocket. |
 | `ferretdb` | `27018` | `27017` | Yes | `FERRETDB_HOST_PORT` | MongoDB wire protocol over PostgreSQL. |
-| `minio` | `9000` | `9000` | Yes | `MINIO_API_PORT` | S3 API for recordings, transcripts, CSVs, PDFs. |
-| `minio` (console) | `9001` | `9001` | Yes | `MINIO_CONSOLE_PORT` | MinIO web console. |
+| `minio` / `object-storage` | `9000` | provider S3 port | Yes (not with `s3`) | `S3_API_PORT` / `MINIO_API_PORT` | S3 API for recordings, transcripts, CSVs, PDFs (`STORAGE_PROVIDER`). |
+| `object-storage` (console) | `9001` | `9001` | When minio/rustfs | `S3_CONSOLE_PORT` / `MINIO_CONSOLE_PORT` | MinIO/RustFS web console. |
 | `postgres` | — | `5432` | **No** | — | FerretDB's storage engine. Internal only. |
 | `redis` | — | `6379` | **No** | — | ARQ job queue and campaign pub/sub. Internal only. |
 | `arq-worker` | — | — | No | — | Background job worker. Binds no port. |
 | `campaign-orchestrator` | — | — | No | — | Campaign batch scheduler. Binds no port. |
-| `minio-init` | — | — | No | — | One-shot bucket creation, then exits. |
+| `object-storage-init` | — | — | No | — | One-shot bucket creation, then exits. |
 
 ### FerretDB is 27018 on the host, 27017 in the container
 
@@ -74,7 +74,7 @@ There are no default passwords. They ship blank in `.env.example`, the start scr
 
 | What | Username | Password | Where |
 |---|---|---|---|
-| MinIO root and application keys | `minioadmin` | Generated into `.env` on first run (formerly `minioadmin123`) | `MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD`, `MINIO_ACCESS_KEY` / `MINIO_SECRET_KEY` |
+| Object storage access / secret | `minioadmin` / generated | Generated into `.env` on first run (formerly `minioadmin123`) | `S3_ACCESS_KEY` / `S3_SECRET_KEY` (fallback `MINIO_*`) |
 | FerretDB and PostgreSQL | `admin` | Generated into `.env` on first run (formerly `admin123`) | `MONGODB_USER` / `MONGODB_PASSWORD`, reused as `POSTGRES_USER` / `POSTGRES_PASSWORD` |
 | Redis | — | Generated into `.env` on first run (formerly `redissecret`) | `REDIS_PASSWORD` |
 

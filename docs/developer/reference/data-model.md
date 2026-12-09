@@ -171,7 +171,6 @@ Append-only audit log of access to call recordings and transcripts, and of expor
 | `related` | array or absent | Up to 8 other resources the event concerns, shaped like `target`; for artifact access, the call's agent and campaign. `name` is a snapshot at event time, so events stay readable after a rename or delete. |
 | `resource_keys` | array or absent | `"type:id"` of the target and each related resource. Index helper for the `resource` filter; not returned by the API. |
 | `outcome` | string | `success` or `failure`. |
-| `context` | object or absent | `ip`, `user_agent` (each up to 512 characters). |
 | `data` | object or absent | Type-specific and not indexed. Does not contain transcript text, audio, or secrets. |
 
 ## CallLogs

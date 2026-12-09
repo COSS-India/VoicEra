@@ -157,7 +157,7 @@ With a `call_id` in hand the transcript writer and recording handlers are regist
 | Recording in MinIO | Uploaded at call end | Uploaded at call end |
 | Duration and disposition | Patched onto the CallLog | Patched onto the CallLog |
 
-Artifacts land under the same paths — `voicera-calls/{org_id}/{call_id}/` — and are fetched through the same authenticated API routes.
+Artifacts land under the same paths — `$S3_BUCKET/{org_id}/{call_id}/` — and are fetched through the same authenticated API routes.
 
 Pre-register only when your page needs the `call_id` before the session begins:
 

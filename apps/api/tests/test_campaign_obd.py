@@ -149,7 +149,7 @@ def test_obd_report_zip_includes_saved_transcript(client: TestClient) -> None:
             side_effect=lookup,
         ),
         patch(
-            "app.routers.campaign.MinIOStorage.get_object_bytes",
+            "app.routers.campaign.ObjectStorage.get_object_bytes",
             new=AsyncMock(return_value=b"agent: hello"),
         ),
         patch.object(eventlog_store, "insert_many", side_effect=recorded.extend),
@@ -287,7 +287,7 @@ def test_obd_report_zip_falls_back_to_call_log_agent_name(
             side_effect=lambda org_id, sid: log if sid == "40199559" else None,
         ),
         patch(
-            "app.routers.campaign.MinIOStorage.get_object_bytes",
+            "app.routers.campaign.ObjectStorage.get_object_bytes",
             new=AsyncMock(return_value=b"agent: hello"),
         ),
         patch.object(eventlog_store, "insert_many", side_effect=recorded.extend),

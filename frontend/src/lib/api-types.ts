@@ -297,6 +297,12 @@ export interface CallMetricsResponse {
   };
 }
 
+/** LLM-backed transcript translation result. Cached server-side beside the transcript. */
+export interface CallTranslateResponse {
+  translated_text: string;
+  target_lang: string;
+}
+
 export interface ProviderAuthResponse {
   org_id: string;
   provider: string;
@@ -538,7 +544,6 @@ export interface AuditEvent {
   /** Other resources the event concerns, e.g. the call's agent and campaign. */
   related: AuditResource[];
   outcome: "success" | "failure";
-  context: Record<string, string>;
   data: Record<string, unknown>;
 }
 

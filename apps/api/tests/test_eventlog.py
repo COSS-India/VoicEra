@@ -21,7 +21,6 @@ from app.services.eventlog import (
     emit,
     emit_many,
     registry,
-    request_context,
     store,
 )
 from app.services.eventlog.registry import CALL_TRANSCRIPT_VIEWED, REGISTRY, EventType
@@ -52,7 +51,6 @@ def _emit(**overrides: Any) -> None:
         "target": Target("call", "call-1"),
         "related": [Resource("agent", "agent-1", "Support Bot")],
         "data": {"object_key": "k"},
-        "context": {"ip": "203.0.113.7"},
     }
     kwargs.update(overrides)
     emit(CALL_TRANSCRIPT_VIEWED, **kwargs)
@@ -77,14 +75,13 @@ def test_emit_builds_envelope(inserted: list[dict[str, Any]]) -> None:
         "related": [{"type": "agent", "id": "agent-1", "name": "Support Bot"}],
         "resource_keys": ["call:call-1", "agent:agent-1"],
         "outcome": "success",
-        "context": {"ip": "203.0.113.7"},
         "data": {"object_key": "k"},
     }
 
 
 def test_emit_omits_empty_optional_fields(inserted: list[dict[str, Any]]) -> None:
-    _emit(target=None, related=(), data=None, context={})
-    assert not {"target", "related", "resource_keys", "data", "context"} & inserted[0].keys()
+    _emit(target=None, related=(), data=None)
+    assert not {"target", "related", "resource_keys", "data"} & inserted[0].keys()
 
 
 def test_resource_without_name_omits_it(inserted: list[dict[str, Any]]) -> None:
@@ -130,22 +127,10 @@ def test_actor_from_user_distinguishes_bot_service() -> None:
     assert bot == Actor("service", BOT_SERVICE_EMAIL, "admin")
 
 
-def test_request_context_omits_absent_values() -> None:
-    request = MagicMock()
-    request.client = None
-    request.headers = {}
-    assert request_context(request) == {}
-
-    request.client = MagicMock(host="198.51.100.1")
-    request.headers = {"user-agent": "pytest"}
-    assert request_context(request) == {"ip": "198.51.100.1", "user_agent": "pytest"}
-
-
 def test_request_supplied_values_are_bounded(inserted: list[dict[str, Any]]) -> None:
     _emit(
         target=Target("call", "x" * 10_000),
         related=[Resource("agent", "a" * 10_000, "n" * 10_000)],
-        context={"user_agent": "u" * 10_000},
     )
 
     [event] = inserted
@@ -153,7 +138,6 @@ def test_request_supplied_values_are_bounded(inserted: list[dict[str, Any]]) -> 
     assert len(event["related"][0]["id"]) == eventlog.MAX_TARGET_ID_LENGTH
     assert len(event["related"][0]["name"]) == eventlog.MAX_RESOURCE_NAME_LENGTH
     assert event["resource_keys"][1] == "agent:" + "a" * eventlog.MAX_TARGET_ID_LENGTH
-    assert len(event["context"]["user_agent"]) == eventlog.MAX_CONTEXT_VALUE_LENGTH
 
 
 @pytest.mark.parametrize(
@@ -233,7 +217,6 @@ def _emit_many(count: int) -> None:
         org_id="org-1",
         actor=Actor("user", "jane@example.com", "admin"),
         related=[Resource("agent", "agent-1", "Support Bot")],
-        context={"ip": "203.0.113.7"},
         items=((Target("call", f"call-{i}"), {"n": i}) for i in range(count)),
     )
 
@@ -251,7 +234,6 @@ def test_emit_many_writes_unordered_batches() -> None:
     assert first["type"] == "call.transcript.viewed"
     assert first["org_id"] == "org-1"
     assert first["actor"] == {"type": "user", "id": "jane@example.com", "role": "admin"}
-    assert first["context"] == {"ip": "203.0.113.7"}
     assert first["data"] == {"n": 0}
     assert all(e["related"] == [{"type": "agent", "id": "agent-1", "name": "Support Bot"}] for e in events)
     assert events[0]["resource_keys"] == ["call:call-0", "agent:agent-1"]
@@ -303,7 +285,7 @@ def test_retention_below_one_year_is_rejected() -> None:
 
 
 def test_public_api() -> None:
-    assert set(eventlog.__all__) >= {"emit", "Actor", "Resource", "Target", "request_context", "resource_key"}
+    assert set(eventlog.__all__) >= {"emit", "Actor", "Resource", "Target", "resource_key"}
 
 
 def test_non_string_target_id_is_stored_and_keyed(inserted: list[dict[str, Any]]) -> None:

@@ -10,14 +10,14 @@ import uuid
 import zipfile
 from typing import Any
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
 from fastapi.responses import Response, StreamingResponse
 
 from app.auth import get_current_user, verify_api_key
 from app.constants.campaign import DEFAULT_CAMPAIGN_RETRY_CONFIG
 from app.config import settings
 from app.database_init import ROLE_ADMIN, ROLE_SUPER_ADMIN
-from app.services.eventlog import Actor, Resource, Target, emit_many, request_context
+from app.services.eventlog import Actor, Resource, Target, emit_many
 from app.services.eventlog.registry import CALL_TRANSCRIPT_DOWNLOADED
 from app.models.schemas import (
     CampaignAnalyticsResponse,
@@ -54,7 +54,7 @@ from app.services.campaign.runner import campaign_runner_service
 from app.services.campaign.source_sync_factory import get_sync_service
 from app.services.campaign.status_processor import handle_call_terminal
 from app.services import phone_number_service
-from app.storage.minio_client import MinIOStorage
+from app.storage.object_storage import ObjectStorage, describe_storage_error
 
 logger = logging.getLogger(__name__)
 
@@ -248,13 +248,21 @@ async def upload_campaign_csv(
 
     safe_name = filename.replace("/", "_").replace("\\", "_")
     source_id = f"campaigns/{org_id}/{uuid.uuid4()}_{safe_name}"
-    storage = MinIOStorage()
+    storage = ObjectStorage()
     try:
         await storage.put_object_bytes(source_id, content, content_type="text/csv")
     except Exception as exc:
+        reason = describe_storage_error(exc)
+        logger.error(
+            "Campaign CSV upload failed org_id=%s bucket=%s key=%s: %s",
+            org_id,
+            storage.default_bucket,
+            source_id,
+            reason,
+        )
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f"Failed to store CSV: {exc}",
+            detail=f"Failed to store CSV: {reason}",
         ) from exc
 
     sync_service = get_sync_service("csv")
@@ -705,12 +713,12 @@ async def _transcript_text(log: dict[str, Any] | None) -> tuple[str, str]:
     """Saved transcript text and its object key, or ``("", "")`` when unavailable."""
     if not log:
         return "", ""
-    parsed = MinIOStorage.parse_minio_url(str(log.get("transcript_url") or ""))
+    parsed = ObjectStorage.parse_object_url(str(log.get("transcript_url") or ""))
     if not parsed:
         return "", ""
     bucket, key = parsed
     try:
-        data = await MinIOStorage().get_object_bytes(key, bucket_name=bucket)
+        data = await ObjectStorage().get_object_bytes(key, bucket_name=bucket)
     except Exception:
         logger.warning(
             "OBD transcript read failed call_id=%s",
@@ -794,7 +802,6 @@ def _record_transcript_downloads(
     campaign: dict[str, Any],
     agent_name_fallback: str | None,
     actor: Actor,
-    context: dict[str, str],
 ) -> None:
     """Record each bundled transcript as a ``call.transcript.downloaded`` event.
 
@@ -814,7 +821,6 @@ def _record_transcript_downloads(
         org_id=org_id,
         actor=actor,
         related=related,
-        context=context,
         items=(
             (Target("call", call_id), {"object_key": object_key})
             for call_id, object_key in transcripts
@@ -825,7 +831,6 @@ def _record_transcript_downloads(
 @router.get("/{campaign_id}/obd-report", summary="Download an OBD campaign report")
 async def get_obd_report_route(
     campaign_id: str,
-    request: Request,
     report_format: str = Query(
         default="json",
         alias="format",
@@ -868,7 +873,6 @@ async def get_obd_report_route(
                 None,
             ),
             actor=Actor.from_user(current_user),
-            context=request_context(request),
         )
         return response
     summary = result.get("summary") if isinstance(result.get("summary"), dict) else {}
@@ -976,7 +980,7 @@ async def source_download_url(
         doc = repo.get_campaign_for_org(org_id, campaign_id)
     except CampaignNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
-    storage = MinIOStorage()
+    storage = ObjectStorage()
     url = storage.presigned_get_url(str(doc["source_id"]))
     return {"download_url": url}
 

@@ -7,28 +7,28 @@ from typing import Any
 
 from app.config import settings
 from app.services.campaign import campaign_repository as repo
-from app.storage.minio_client import MinIOStorage
+from app.storage.object_storage import ObjectStorage, describe_storage_error
 
 logger = logging.getLogger(__name__)
 
 
 def _purge_source_object(source_id: str) -> bool:
-    """Remove the MinIO CSV when no campaign still references ``source_id``."""
+    """Remove the campaign CSV when no campaign still references ``source_id``."""
     if not source_id:
         return False
     if repo.count_campaigns_with_source_id(source_id) > 0:
         return False
     try:
-        MinIOStorage().remove_object(
-            source_id, bucket_name=settings.MINIO_BUCKET
+        ObjectStorage().remove_object(
+            source_id, bucket_name=settings.storage_bucket
         )
     except Exception as exc:
         # Campaign + queued runs are already gone; surface storage failure in logs
-        # without blocking the API response (same posture as knowledge MinIO delete).
+        # without blocking the API response (same posture as knowledge delete).
         logger.warning(
             "campaign_source_purge_failed campaign_source_id=%s error=%s",
             source_id,
-            exc,
+            describe_storage_error(exc),
         )
         return False
     return True

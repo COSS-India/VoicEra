@@ -349,6 +349,14 @@ def _is_language_keyed_models(models: Any) -> bool:
     return any(_looks_like_model_stack(value) for value in models.values())
 
 
+class TtsPreviewRequest(BaseModel):
+    """Preview request: the unsaved TTS config plus text to speak."""
+
+    tts_config: dict[str, Any]
+    language: str
+    text: str
+
+
 class AgentConfigPayload(BaseModel):
     """Typed agent behaviour + AI config blob."""
 
@@ -1015,7 +1023,7 @@ class CampaignResponse(BaseModel):
 class CampaignCsvUploadResponse(BaseModel):
     """Response after uploading a campaign CSV via multipart form."""
 
-    source_id: str = Field(description="MinIO object key; pass as source_id on create")
+    source_id: str = Field(description="Object storage key; pass as source_id on create")
     filename: str
     contact_rows: int = Field(description="Number of data rows with a phone_number")
 
@@ -1217,7 +1225,6 @@ class EventResponse(BaseModel):
         description="Other resources the event concerns, e.g. the call's agent and campaign",
     )
     outcome: Literal["success", "failure"]
-    context: dict[str, str] = Field(default_factory=dict)
     data: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -1231,3 +1238,10 @@ class EventListResponse(BaseModel):
 class EventTypeResponse(BaseModel):
     name: str
     description: str
+
+
+class CallTranslateResponse(BaseModel):
+    """Translated transcript text for one call. Computed on demand, not persisted."""
+
+    translated_text: str
+    target_lang: str

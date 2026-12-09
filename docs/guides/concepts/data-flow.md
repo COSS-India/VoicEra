@@ -37,7 +37,7 @@ sequenceDiagram
   end
   C->>P: Hangs up
   RT->>MN: transcript.txt and recording.wav
-  RT->>API: PATCH /calls/{call_id} with minio:// URIs
+  RT->>API: PATCH /calls/{call_id} with s3:// URIs
 ```
 
 The runtime never holds long-lived credentials of its own. It mints a bot token with `INTERNAL_API_KEY`, and the API returns decrypted provider keys for that organisation only. See [Provider credentials](../../developer/reference/provider-auth).
@@ -130,12 +130,12 @@ The document's metadata and status live in FerretDB; the vectors live in Chroma,
 ```mermaid
 flowchart LR
   RT["Runtime"]
-  MN[("MinIO<br/>voicera-calls")]
+  MN[("Object storage<br/>S3_BUCKET")]
   API["API"]
   CL["Client"]
 
   RT -- "PUT at call end" --> MN
-  RT -- "PATCH minio:// URIs" --> API
+  RT -- "PATCH s3:// URIs" --> API
   CL -- "GET /calls/{id}/recording" --> API
   API -- "fetch object" --> MN
   API -- "stream bytes" --> CL
@@ -144,11 +144,11 @@ flowchart LR
 Layout inside the bucket:
 
 ```text
-voicera-calls/{org_id}/{call_id}/transcript.txt
-voicera-calls/{org_id}/{call_id}/recording.wav
+$S3_BUCKET/{org_id}/{call_id}/transcript.txt
+$S3_BUCKET/{org_id}/{call_id}/recording.wav
 ```
 
-The CallLog stores `minio://` URIs, not signed URLs. Clients always fetch through the authenticated API proxy, so bucket access never has to be public.
+The CallLog stores `s3://` URIs (legacy rows `minio://`), not signed URLs. Clients always fetch through the authenticated API proxy, so bucket access never has to be public.
 
 <Note>
 Browser websocket sessions register a `call_type: web` CallLog on connect, so they produce transcripts and recordings under the same MinIO paths as telephony calls.

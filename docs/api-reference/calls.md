@@ -63,8 +63,8 @@ Bearer. Both take the same partial body and return the same `CallLogResponse`. T
 
 ```json
 {
-  "transcript_url": "minio://…",
-  "recording_url": "minio://…",
+  "transcript_url": "s3://…",
+  "recording_url": "s3://…",
   "end_time_utc": "2026-01-01T12:34:56+00:00",
   "status": "completed",
   "call_response": "answered"
@@ -73,7 +73,7 @@ Bearer. Both take the same partial body and return the same `CallLogResponse`. T
 
 Every field is optional, but an empty body returns `400 No fields to update` — only fields you actually set are applied.
 
-`duration` is derived, never sent. When a patch carries `end_time_utc`, the service computes the duration from `start_time_utc` and clamps it at zero; a patch without `end_time_utc` has any `duration` stripped. The `minio://` URIs you write are rewritten in the response to the two proxy routes below.
+`duration` is derived, never sent. When a patch carries `end_time_utc`, the service computes the duration from `start_time_utc` and clamps it at zero; a patch without `end_time_utc` has any `duration` stripped. The `s3://` (or legacy `minio://`) URIs you write are rewritten in the response to the two proxy routes below.
 
 ## `GET /calls/{call_id}/recording`, `/provider-recording`, and `/transcript`
 
