@@ -32,7 +32,7 @@ These only affect how Compose wires the stack. Nothing in application code reads
 | `FERRETDB_HOST_PORT` | `27018` | No | Host port published for FerretDB. The container still listens on `27017`. |
 | `API_HOST_PORT` | `8000` | No | Host port published for the API. |
 | `RUNTIME_HOST_PORT` | `7860` | No | Host port published for the runtime. |
-| `STORAGE_PROVIDER` | `minio` (prompted / defaulted by start script) | No | Object storage backend: `s3` (external bucket, no container), `minio` (`local-minio` Compose profile), or the `rustfs`, `seaweedfs`, `ceph` overlays in `deploy/storage/`. |
+| `STORAGE_PROVIDER` | `minio` (prompted / defaulted by start script) | No | Object storage backend: `s3` (external bucket, no container), or a bundled Compose profile (`minio` → `local-minio`, `rustfs` → `local-rustfs`, `seaweedfs` → `local-seaweedfs`, `ceph` → `local-ceph`). |
 | `MINIO_KMS_SECRET_KEY` | empty | When encryption is `sse-s3` on MinIO | MinIO's built-in KMS key, `<name>:<base64 of 32 bytes>`. Must not change once MinIO has started with it. See [Encryption at rest](../../guides/deployment/security-hardening#encryption-at-rest). |
 | `RUSTFS_SSE_S3_MASTER_KEY` | empty | When encryption is `sse-s3` on RustFS | Base64-encoded 32-byte master key for RustFS SSE-S3. |
 
@@ -172,7 +172,7 @@ S3 object storage holds call recordings, transcripts, campaign source CSVs, and 
 
 Every `S3_*` variable falls back to its `MINIO_*` name (`MINIO_ENDPOINT`, `MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY`, `MINIO_BUCKET`, `MINIO_SECURE`, `MINIO_ENCRYPTION`, `MINIO_API_PORT`, `MINIO_CONSOLE_PORT`), so existing deployments keep working. The start script also migrates any `OBJECT_STORAGE_*` values it finds in `.env` to `S3_*`.
 
-**Providers:** `minio` (default; the `minio` service in `docker-compose.yaml` under the `local-minio` profile), `rustfs`, `seaweedfs` (`weed mini` S3 gateway), `ceph` (official single-node demo image — linux/amd64, memory-heavy, local/dev only), each an overlay in `deploy/storage/`, and `s3` (an external bucket, no storage container). Switch with `STORAGE_PROVIDER=rustfs make application-up` or by editing `.env`. Run `make s3-setup-bucket` to create and verify the bucket (and the preview bucket) for any provider.
+**Providers:** `minio` (default; `local-minio` profile), `rustfs` (`local-rustfs`), `seaweedfs` (`weed mini` S3 gateway, `local-seaweedfs`), `ceph` (official single-node demo image — linux/amd64, memory-heavy, local/dev only, `local-ceph`), and `s3` (an external bucket, no storage container). All bundled stores live in `docker-compose.yaml` behind Compose profiles. Switch with `STORAGE_PROVIDER=rustfs make application-up` or by editing `.env`. Run `make s3-setup-bucket` to create and verify the bucket (and the preview bucket) for any provider.
 
 ## Knowledge base
 

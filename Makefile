@@ -22,7 +22,8 @@ MS_COMPOSE = $(COMPOSE) $$(sh $(MS_DIR)/compose-files.sh) --project-directory $(
 
 # ---------------------------------------------------------------- application
 # Object storage is selected via STORAGE_PROVIDER (s3|minio|rustfs|seaweedfs|ceph):
-# s3 uses an external bucket, minio runs the local-minio Compose profile.
+# s3 uses an external bucket; bundled stores use Compose profiles in
+# docker-compose.yaml (local-minio, local-rustfs, local-seaweedfs, local-ceph).
 # Example: STORAGE_PROVIDER=rustfs make application-up
 
 STORAGE_PROVIDER ?=

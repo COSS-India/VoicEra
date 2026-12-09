@@ -26,7 +26,7 @@ make application-up
 4. Generates `PROVIDER_AUTH_ENCRYPTION_KEY` (a Fernet key) if blank.
 5. Generates object-storage credentials and wires `S3_ENDPOINT` (or, for `STORAGE_PROVIDER=s3`, asks for `S3_BUCKET` and uses AWS).
 6. Prints the URLs it is about to expose, and asks to confirm.
-7. Runs `docker compose -f docker-compose.yaml -f deploy/storage/docker-compose.<provider>.yaml up --build -d`.
+7. Runs `docker compose -f docker-compose.yaml --profile local-<provider> up --build -d` (or without a profile for `s3`).
 
 Existing values are never overwritten — rerunning is safe.
 

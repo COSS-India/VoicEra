@@ -18,7 +18,7 @@ Containers and Python packages are not one to one. `apps/api` is a **single** pa
 | `postgres` | `ghcr.io/ferretdb/postgres-documentdb:17-0.107.0-ferretdb-2.7.0` | image default | none published | Storage engine behind FerretDB. |
 | `ferretdb` | `ghcr.io/ferretdb/ferretdb:2.7.0` | image default | `27018` host → `27017` container | MongoDB wire protocol over PostgreSQL. Network alias `mongodb`. |
 | `api` | `apps/api/Dockerfile` | `uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload` | `8000` | The [REST API](/docs/developer/services/api) — auth, agents, campaigns, RAG, telephony provisioning. |
-| `object-storage` | from `deploy/storage/docker-compose.<STORAGE_PROVIDER>.yaml` | provider-specific | S3 API (host `:9000`) | S3-compatible store (MinIO, RustFS, SeaweedFS, or Ceph demo). |
+| `minio` / `rustfs` / `seaweedfs` / `ceph` | Compose profiles in `docker-compose.yaml` | provider-specific | S3 API (host `:9000`) | S3-compatible store; network alias `object-storage`. |
 | `object-storage-init` | `mc` or provider CLI | create buckets | none | One-shot job that creates the calls + TTS preview buckets, then exits. |
 | `redis` | `redis:7` | `redis-server --requirepass ${REDIS_PASSWORD}` | none published | ARQ job queue, campaign event bus, concurrency slots and rate limits. |
 | `arq-worker` | `apps/api/Dockerfile` | `python -m arq app.tasks.arq.WorkerSettings` | none | Runs campaign batches and source syncs. See [Workers and orchestrator](/docs/developer/services/workers). |
@@ -51,7 +51,7 @@ The full table, including model-server ports, is in [Ports and defaults](/docs/d
 
 ## Start-up order
 
-`depends_on` in `docker-compose.yaml` (plus the storage overlay) defines this graph. `postgres`, `redis`, and `object-storage` gate on a healthcheck (`condition: service_healthy`); every other edge gates on `condition: service_started`, which only waits for the process to launch, not to be ready.
+`depends_on` in `docker-compose.yaml` defines this graph. `postgres`, `redis`, and the selected storage profile service gate on a healthcheck (`condition: service_healthy`); every other edge gates on `condition: service_started`, which only waits for the process to launch, not to be ready.
 
 ```mermaid
 flowchart LR

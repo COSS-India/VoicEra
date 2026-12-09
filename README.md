@@ -175,7 +175,7 @@ Pick a backend when you start the stack (`make application-up` prompts if unset,
 | Provider | What runs |
 |---|---|
 | `minio` (default) | Local MinIO via Compose profile `local-minio` |
-| `rustfs` / `seaweedfs` / `ceph` | Overlay under `deploy/storage/` |
+| `rustfs` / `seaweedfs` / `ceph` | Compose profiles in `docker-compose.yaml` (`local-rustfs`, …) |
 | `s3` | External bucket (e.g. AWS S3); no storage container |
 
 Config uses `S3_*` (each falls back to the older `MINIO_*` name): `S3_BUCKET`, `TTS_PREVIEW_BUCKET`, `S3_REGION`, `S3_ENDPOINT` (empty for AWS), `S3_ACCESS_KEY` / `S3_SECRET_KEY` (or leave both empty for an IAM role), and `S3_SECURE`.

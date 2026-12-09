@@ -3,7 +3,7 @@ title: Docker Compose
 description: The reference Compose stack, service by service.
 ---
 
-`docker-compose.yaml` at the repository root is the reference deployment: core app containers, one selected object-storage backend, volumes, and one network. Local MinIO lives in the same file under the `local-minio` profile; the other bundled backends are overlays under `deploy/storage/`, and `STORAGE_PROVIDER=s3` uses an external bucket with no storage container. This page explains each part and how to change it.
+`docker-compose.yaml` at the repository root is the reference deployment: core app containers, one selected object-storage backend, volumes, and one network. Bundled stores live in the same file behind Compose profiles (`local-minio`, `local-rustfs`, `local-seaweedfs`, `local-ceph`); `STORAGE_PROVIDER=s3` uses an external bucket with no storage container. This page explains each part and how to change it.
 
 <Warning>
 This stack is built for evaluation and development. It bind-mounts source, runs the API with `--reload`, allows all CORS origins, and ships default passwords. Read [Production deployment](production) before exposing it.
@@ -19,7 +19,7 @@ STORAGE_PROVIDER=rustfs make application-up
 STORAGE_PROVIDER=s3 S3_BUCKET=my-prod-bucket make application-up
 ```
 
-Use `make application-up` rather than a bare `docker compose up`. The start script selects `STORAGE_PROVIDER` and runs `docker-compose.yaml` with `--profile local-minio` (minio), with `deploy/storage/docker-compose.<provider>.yaml` (rustfs, seaweedfs, ceph), or on its own (s3). A bare `up` against a fresh checkout "will fail or come up misconfigured" — services declare `${SECRET_KEY:?...}` and abort without it.
+Use `make application-up` rather than a bare `docker compose up`. The start script selects `STORAGE_PROVIDER` and runs `docker-compose.yaml` with the matching Compose profile (`local-minio`, `local-rustfs`, `local-seaweedfs`, `local-ceph`) or on its own for `s3`. A bare `up` against a fresh checkout "will fail or come up misconfigured" — services declare `${SECRET_KEY:?...}` and abort without it.
 
 ## The map
 
@@ -79,13 +79,13 @@ flowchart TB
 | `redis` | `redis:7` | — | `redis-server --requirepass ...` |
 | `minio` | `pgsty/silo` (profile `local-minio`) | S3 on host `:9000`, console `:9001` | `server /data` |
 | `minio-init` | `pgsty/mc` (profile `local-minio`) | — | creates buckets, exits |
-| `object-storage` | from `deploy/storage/docker-compose.<provider>.yaml` (rustfs, seaweedfs, ceph) | S3 on host `:9000` (mapped) | provider-specific |
-| `object-storage-init` | `mc` or provider CLI | — | creates buckets, exits |
+| `rustfs` / `seaweedfs` / `ceph` | profile `local-rustfs` / `local-seaweedfs` / `local-ceph` | S3 on host `:9000` (mapped) | provider-specific |
+| `*-init` | `mc` or provider CLI | — | creates buckets, exits |
 
 Three services build from **one image** (`apps/api/Dockerfile`) and differ only by `command`. See [Workers and orchestrator](../../developer/services/workers).
 
 <Note>
-`minio-init` / `object-storage-init` exiting with code 0 is correct — it creates the buckets and stops. It is not a crash.
+`minio-init` / `rustfs-init` / `seaweedfs-init` / `ceph-init` exiting with code 0 is correct — it creates the buckets and stops. It is not a crash.
 </Note>
 
 ## Volumes

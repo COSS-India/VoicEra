@@ -5,8 +5,8 @@ set -euo pipefail
 
 _APPLICATION_COMPOSE_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-# s3: external bucket, no storage container. minio: core file's local-minio
-# profile. rustfs/seaweedfs/ceph: deploy/storage/docker-compose.<provider>.yaml.
+# s3: external bucket, no storage profile. Bundled stores use Compose profiles
+# in the root docker-compose.yaml (local-minio, local-rustfs, …).
 STORAGE_PROVIDERS="s3 minio rustfs seaweedfs ceph"
 
 # Endpoint the containers use for a bundled store (s3 keeps the user's S3_ENDPOINT).
@@ -37,9 +37,14 @@ storage_supports_sse() {
     esac
 }
 
-storage_overlay_file() {
-    local provider=$1
-    printf '%s\n' "${_APPLICATION_COMPOSE_ROOT}/deploy/storage/docker-compose.${provider}.yaml"
+storage_compose_profile() {
+    case "$1" in
+        minio)     printf '%s\n' "local-minio" ;;
+        rustfs)    printf '%s\n' "local-rustfs" ;;
+        seaweedfs) printf '%s\n' "local-seaweedfs" ;;
+        ceph)      printf '%s\n' "local-ceph" ;;
+        *)         return 1 ;;
+    esac
 }
 
 # STORAGE_PROVIDER from the shell, then the root .env, then minio.
@@ -59,10 +64,10 @@ current_storage_provider() {
 
 # Print compose args one per line, e.g.
 #   -f docker-compose.yaml --profile local-minio
-#   -f docker-compose.yaml -f deploy/storage/docker-compose.rustfs.yaml
+#   -f docker-compose.yaml --profile local-rustfs
 application_compose_files() {
     local provider=${1:-}
-    local overlay
+    local profile
 
     [[ -n "$provider" ]] || provider="$(current_storage_provider)"
     storage_provider_valid "$provider" || {
@@ -72,14 +77,9 @@ application_compose_files() {
     printf '%s\n' "-f" "${_APPLICATION_COMPOSE_ROOT}/docker-compose.yaml"
     case "$provider" in
         s3) ;;
-        minio) printf '%s\n' "--profile" "local-minio" ;;
         *)
-            overlay="$(storage_overlay_file "$provider")"
-            [[ -f "$overlay" ]] || {
-                echo "Error: storage overlay not found: $overlay" >&2
-                return 1
-            }
-            printf '%s\n' "-f" "$overlay"
+            profile="$(storage_compose_profile "$provider")"
+            printf '%s\n' "--profile" "$profile"
             ;;
     esac
 }

@@ -2,7 +2,7 @@
 # Start the Voicera Docker stack (FerretDB + API on :8000).
 # Ensures a root .env with required secrets, selects STORAGE_PROVIDER, then
 # runs docker compose with the matching object storage (local-minio profile,
-# a deploy/storage overlay, or none for an external S3 bucket).
+# a Compose profile in docker-compose.yaml, or none for an external S3 bucket).
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
