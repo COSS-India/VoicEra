@@ -86,7 +86,7 @@ def test_delete_purges_csv_when_sole_owner() -> None:
         ]
     )
 
-    with patch.object(deletion, "MinIOStorage") as storage_cls:
+    with patch.object(deletion, "ObjectStorage") as storage_cls:
         storage_cls.return_value.remove_object = MagicMock()
         summary = deletion.delete_campaign_for_org(
             org_id="org-1",
@@ -124,7 +124,7 @@ def test_delete_keeps_csv_when_shared_with_redial_child() -> None:
         }
     )
 
-    with patch.object(deletion, "MinIOStorage") as storage_cls:
+    with patch.object(deletion, "ObjectStorage") as storage_cls:
         storage_cls.return_value.remove_object = MagicMock()
         summary = deletion.delete_campaign_for_org(
             org_id="org-1",
@@ -136,7 +136,7 @@ def test_delete_keeps_csv_when_shared_with_redial_child() -> None:
     storage_cls.return_value.remove_object.assert_not_called()
     assert repo.get_campaign_by_id(child["campaign_id"]) is not None
 
-    with patch.object(deletion, "MinIOStorage") as storage_cls:
+    with patch.object(deletion, "ObjectStorage") as storage_cls:
         storage_cls.return_value.remove_object = MagicMock()
         last = deletion.delete_campaign_for_org(
             org_id="org-1",

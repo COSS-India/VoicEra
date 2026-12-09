@@ -64,7 +64,7 @@ Almost certainly `VOICE_SERVER_BASE_URL`. The answer URL is baked into the provi
 
 ## How do I change a default password?
 
-Edit `.env` and recreate the affected containers. Change `MONGODB_PASSWORD`, `MINIO_ROOT_PASSWORD`, and `REDIS_PASSWORD` at minimum.
+Edit `.env` and recreate the affected containers. Change `MONGODB_PASSWORD`, `S3_SECRET_KEY`, and `REDIS_PASSWORD` at minimum.
 
 <Warning>
 Changing `MONGODB_PASSWORD` after the volume exists does not update the PostgreSQL user — the same credentials serve both layers. Set it before the first start, or change it inside Postgres too.
@@ -104,7 +104,7 @@ No. An agent declares a primary language and optional secondary ones, but nothin
 
 ## Where are recordings stored?
 
-MinIO, under `voicera-calls/{org_id}/{call_id}/`. Fetch them through the authenticated API rather than the bucket:
+Object storage, under `$S3_BUCKET/{org_id}/{call_id}/`. Fetch them through the authenticated API rather than the bucket:
 
 ```bash
 curl -H "Authorization: Bearer $TOKEN" \

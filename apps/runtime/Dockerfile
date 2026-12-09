@@ -14,6 +14,7 @@ COPY apps/__init__.py apps/__init__.py
 COPY apps/runtime apps/runtime
 COPY apps/providers apps/providers
 COPY apps/telephony apps/telephony
+COPY apps/storage apps/storage
 
 ENV PYTHONPATH=/app
 # Private NLTK root. NLTK refuses group/world-writable data dirs, so the

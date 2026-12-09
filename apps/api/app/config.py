@@ -70,10 +70,19 @@ class Settings(BaseSettings):
         default=25 * 1024 * 1024,
         description="Maximum PDF upload size for knowledge base",
     )
-    MINIO_BUCKET: str = Field(
-        default="voicera-calls",
-        description="Default MinIO bucket (call artifacts and KB objects)",
+    S3_BUCKET: str = Field(
+        default="",
+        description="S3 bucket for call artifacts, campaign CSVs and KB PDFs",
     )
+    MINIO_BUCKET: str = Field(
+        default="",
+        description="Legacy name for S3_BUCKET, read when S3_BUCKET is unset",
+    )
+
+    @property
+    def storage_bucket(self) -> str:
+        """Effective bucket: S3_BUCKET, then MINIO_BUCKET, then the dev default."""
+        return (self.S3_BUCKET or self.MINIO_BUCKET or "voicera-local-dev").strip()
     VOICE_SERVER_BASE_URL: str = Field(
         default="",
         description=(
@@ -137,7 +146,7 @@ class Settings(BaseSettings):
     )
     TTS_PREVIEW_BUCKET: str = Field(
         default="voicera-tts-preview",
-        description="Dedicated MinIO bucket for cached voice preview audio",
+        description="Dedicated S3 bucket for cached voice preview audio",
     )
     @field_validator("DEBUG", mode="before")
     @classmethod

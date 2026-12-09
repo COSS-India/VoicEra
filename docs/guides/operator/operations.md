@@ -108,8 +108,8 @@ MinIO copies out with the `mc` client, using the same image the stack already pu
 docker run --rm --network voicera_app-network \
   -v "$PWD/minio-backup:/backup" \
   minio/mc:latest sh -c \
-  "mc alias set src http://minio:9000 minioadmin <MINIO_ROOT_PASSWORD> && \
-   mc mirror --overwrite src/voicera-calls /backup"
+  "mc alias set src http://minio:9000 <S3_ACCESS_KEY> <S3_SECRET_KEY> && \
+   mc mirror --overwrite src/<S3_BUCKET> /backup"
 ```
 
 Check the network name with `docker network ls` — Compose prefixes `app-network` with the project name, which defaults to the directory name.
@@ -151,8 +151,8 @@ MinIO, mirroring back:
 docker run --rm --network voicera_app-network \
   -v "$PWD/minio-backup:/backup" \
   minio/mc:latest sh -c \
-  "mc alias set dst http://minio:9000 minioadmin <MINIO_ROOT_PASSWORD> && \
-   mc mirror --overwrite /backup dst/voicera-calls"
+  "mc alias set dst http://minio:9000 <S3_ACCESS_KEY> <S3_SECRET_KEY> && \
+   mc mirror --overwrite /backup dst/<S3_BUCKET>"
 ```
 
 Chroma, with the whole stack down:
@@ -187,7 +187,7 @@ Three generated secrets, three very different rotation stories.
 
 Rotating the Fernet key has no migration path in the code: `apps/api/app/services/secret_crypto.py` decrypts with exactly one key and raises `Failed to decrypt ProviderAuth credentials` for anything the current key cannot open. To rotate deliberately, export the credentials you need first (`GET /api/v1/auth/{provider}` returns secrets unmasked to an admin), change the key, restart, and re-upsert.
 
-Infrastructure passwords — `MONGODB_PASSWORD`, `MINIO_ROOT_PASSWORD`, `REDIS_PASSWORD` — need coordinated changes because Compose interpolates each into more than one place. `MONGODB_PASSWORD` is also `POSTGRES_PASSWORD`, and changing it against an initialised Postgres volume does not change the existing database user. `REDIS_PASSWORD` is the easy one: Compose rebuilds `REDIS_URL` from it, so changing it and recreating is enough. Details in [Security hardening](../deployment/security-hardening).
+Infrastructure passwords — `MONGODB_PASSWORD`, `S3_SECRET_KEY`, `REDIS_PASSWORD` — need coordinated changes because Compose interpolates each into more than one place. `MONGODB_PASSWORD` is also `POSTGRES_PASSWORD`, and changing it against an initialised Postgres volume does not change the existing database user. `REDIS_PASSWORD` is the easy one: Compose rebuilds `REDIS_URL` from it, so changing it and recreating is enough. Details in [Security hardening](../deployment/security-hardening).
 
 ## Redacting PII in transcripts
 

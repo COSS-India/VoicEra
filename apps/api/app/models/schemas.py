@@ -1023,7 +1023,7 @@ class CampaignResponse(BaseModel):
 class CampaignCsvUploadResponse(BaseModel):
     """Response after uploading a campaign CSV via multipart form."""
 
-    source_id: str = Field(description="MinIO object key; pass as source_id on create")
+    source_id: str = Field(description="Object storage key; pass as source_id on create")
     filename: str
     contact_rows: int = Field(description="Number of data rows with a phone_number")
 

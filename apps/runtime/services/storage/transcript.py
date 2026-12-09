@@ -1,4 +1,4 @@
-"""Buffer Pipecat turn transcripts and upload to MinIO at call end.
+"""Buffer Pipecat turn transcripts and upload to object storage at call end.
 
 Objects are stored at ``voicera-calls/{org_id}/{call_id}/transcript.txt``.
 """
@@ -22,7 +22,7 @@ from apps.runtime.services.privacy.redaction import (
     redact_turns_with_spans,
 )
 from apps.runtime.services.storage.call_artifacts import save_and_link
-from apps.runtime.services.storage.object_storage import minio_uri
+from apps.runtime.services.storage.object_storage import object_uri as artifact_uri
 
 
 class TranscriptWriter:
@@ -50,7 +50,7 @@ class TranscriptWriter:
 
     @property
     def object_uri(self) -> str:
-        return minio_uri(self._org_id, self._call_id, "transcript.txt")
+        return artifact_uri(self._org_id, self._call_id, "transcript.txt")
 
     def append(self, role: str, timestamp: str, content: str) -> None:
         self._lines.append((role, timestamp, content, time.time()))

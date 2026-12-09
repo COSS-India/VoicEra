@@ -35,7 +35,7 @@ VoicEra/
 | Path | Role |
 | --- | --- |
 | `docs.json` | Mintlify site config: tabs (Guides, Developer, API Reference), groups, and redirects. |
-| `docker-compose.yaml` | Ten services: `postgres`, `ferretdb`, `api`, `arq-worker`, `campaign-orchestrator`, `runtime`, `frontend`, `redis`, `minio`, `minio-init`. Container and volume names are prefixed `voicera_oss_`; the network is `app-network`. |
+| `docker-compose.yaml` | Core services: `postgres`, `ferretdb`, `api`, `arq-worker`, `campaign-orchestrator`, `runtime`, `frontend`, `redis`, plus bundled object-storage backends behind Compose profiles (`local-minio`, `local-rustfs`, `local-seaweedfs`, `local-ceph`). Container and volume names are prefixed `voicera_oss_`; the network is `app-network`. |
 | `.env.example` | The one environment template. Copy it to `.env` at the root. See [Environment variables](../reference/environment-variables). |
 | `scripts/start-application-services.sh` | Creates a root `.env` if one doesn't exist, generating `SECRET_KEY`, `INTERNAL_API_KEY`, and `PROVIDER_AUTH_ENCRYPTION_KEY` if missing, then starts the stack. Run it via `make application-up` rather than calling it directly or using a bare `docker compose up`. |
 | `scripts/stop-application-services.sh` | Stops the stack. |
@@ -144,6 +144,10 @@ The package-root `xml.py`, `calls.py`, and `serializers.py` are dispatch facades
 <Note>
 `apps/telephony/README.md` documents the package's public API and is current.
 </Note>
+
+### apps/storage
+
+Shared S3-compatible client helpers used by both the API and the runtime (`client.py`, `urls.py`, `sse.py`). App-specific wrappers stay thin: `apps/api/app/storage/object_storage.py` and `apps/runtime/services/storage/object_storage.py`.
 
 ## model-server
 

@@ -54,7 +54,7 @@ from app.services.campaign.runner import campaign_runner_service
 from app.services.campaign.source_sync_factory import get_sync_service
 from app.services.campaign.status_processor import handle_call_terminal
 from app.services import phone_number_service
-from app.storage.minio_client import MinIOStorage
+from app.storage.object_storage import ObjectStorage, describe_storage_error
 
 logger = logging.getLogger(__name__)
 
@@ -248,13 +248,21 @@ async def upload_campaign_csv(
 
     safe_name = filename.replace("/", "_").replace("\\", "_")
     source_id = f"campaigns/{org_id}/{uuid.uuid4()}_{safe_name}"
-    storage = MinIOStorage()
+    storage = ObjectStorage()
     try:
         await storage.put_object_bytes(source_id, content, content_type="text/csv")
     except Exception as exc:
+        reason = describe_storage_error(exc)
+        logger.error(
+            "Campaign CSV upload failed org_id=%s bucket=%s key=%s: %s",
+            org_id,
+            storage.default_bucket,
+            source_id,
+            reason,
+        )
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f"Failed to store CSV: {exc}",
+            detail=f"Failed to store CSV: {reason}",
         ) from exc
 
     sync_service = get_sync_service("csv")
@@ -705,12 +713,12 @@ async def _transcript_text(log: dict[str, Any] | None) -> tuple[str, str]:
     """Saved transcript text and its object key, or ``("", "")`` when unavailable."""
     if not log:
         return "", ""
-    parsed = MinIOStorage.parse_minio_url(str(log.get("transcript_url") or ""))
+    parsed = ObjectStorage.parse_object_url(str(log.get("transcript_url") or ""))
     if not parsed:
         return "", ""
     bucket, key = parsed
     try:
-        data = await MinIOStorage().get_object_bytes(key, bucket_name=bucket)
+        data = await ObjectStorage().get_object_bytes(key, bucket_name=bucket)
     except Exception:
         logger.warning(
             "OBD transcript read failed call_id=%s",
@@ -972,7 +980,7 @@ async def source_download_url(
         doc = repo.get_campaign_for_org(org_id, campaign_id)
     except CampaignNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
-    storage = MinIOStorage()
+    storage = ObjectStorage()
     url = storage.presigned_get_url(str(doc["source_id"]))
     return {"download_url": url}
 

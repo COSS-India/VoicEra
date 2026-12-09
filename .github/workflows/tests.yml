@@ -94,11 +94,8 @@ jobs:
 
     env:
       PYTHONPATH: ${{ github.workspace }}
-      # The MinIO client refuses an empty secret. The OBD report tests build
-      # one without patching it; they never reach a real MinIO. Do not set
-      # SECRET_KEY or INTERNAL_API_KEY here: the runtime routing tests expect
-      # them unset and fail when they are present.
-      MINIO_SECRET_KEY: ci-only-not-a-secret
+      # Do not set SECRET_KEY or INTERNAL_API_KEY here: the runtime routing
+      # tests expect them unset and fail when they are present.
 
     defaults:
       run:

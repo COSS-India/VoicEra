@@ -1,4 +1,4 @@
-"""System call recording with PII muting, uploaded to MinIO at call end.
+"""System call recording with PII muting, uploaded to object storage at call end.
 
 Objects are stored at ``voicera-calls/{org_id}/{call_id}/recording.wav``.
 

@@ -100,7 +100,7 @@ function artifactPath(callId: string, artifact: string, mode: ArtifactMode): str
   return `/calls/${encodeURIComponent(callId)}/${artifact}?mode=${mode}`;
 }
 
-/** Recording is a bearer-authenticated MinIO proxy — fetch as a blob, since
+/** Recording is a bearer-authenticated object-storage proxy — fetch as a blob, since
  * <audio src> can't send auth headers. Callers derive an object URL for playback
  * and decode the same blob for waveform peaks. Each request is recorded as a
  * separate audit event, so fetch the whole file once rather than by range.
