@@ -544,7 +544,6 @@ export interface AuditEvent {
   /** Other resources the event concerns, e.g. the call's agent and campaign. */
   related: AuditResource[];
   outcome: "success" | "failure";
-  context: Record<string, string>;
   data: Record<string, unknown>;
 }
 

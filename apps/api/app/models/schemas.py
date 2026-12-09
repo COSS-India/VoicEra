@@ -1225,7 +1225,6 @@ class EventResponse(BaseModel):
         description="Other resources the event concerns, e.g. the call's agent and campaign",
     )
     outcome: Literal["success", "failure"]
-    context: dict[str, str] = Field(default_factory=dict)
     data: dict[str, Any] = Field(default_factory=dict)
 
 

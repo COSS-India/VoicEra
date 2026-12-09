@@ -70,7 +70,6 @@ Read by `apps/api/app/config.py` (a pydantic `BaseSettings`), plus the ARQ worke
 | `EVENTLOG_RETENTION_DAYS` | `365` | No | Days to keep audit log events. Values below `365` are rejected at startup. |
 | `EVENTLOG_WRITE_TIMEOUT_MS` | `500` | No | Upper bound on one audit event write. A slower or failed write is logged to stdout as an `eventlog_fallback` JSON line and the request continues. |
 | `EVENTLOG_EXPORT_MAX_ROWS` | `100000` | No | Maximum rows in one audit log CSV export. A truncated export ends with a marker row. |
-| `FORWARDED_ALLOW_IPS` | `127.0.0.1` | No | Read by uvicorn, not the app. Comma-separated IPs or CIDRs allowed to set `X-Forwarded-For`. Without it, audit events record the frontend container's address instead of the client's. See [Security hardening](../../guides/deployment/security-hardening#client-ip-in-the-audit-log). |
 | `TTS_PREVIEW_MAX_CHARS` | `300` | No | Longest text a voice preview accepts. Longer requests get 413. |
 | `TTS_PREVIEW_RATE_LIMIT_PER_MINUTE` | `20` | No | Voice previews per organisation per minute that call the vendor. Cache hits don't count. |
 | `TTS_PREVIEW_TIMEOUT_S` | `15` | No | Seconds to wait for the vendor on one preview before returning 504. |

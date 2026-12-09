@@ -10,14 +10,14 @@ import uuid
 import zipfile
 from typing import Any
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
 from fastapi.responses import Response, StreamingResponse
 
 from app.auth import get_current_user, verify_api_key
 from app.constants.campaign import DEFAULT_CAMPAIGN_RETRY_CONFIG
 from app.config import settings
 from app.database_init import ROLE_ADMIN, ROLE_SUPER_ADMIN
-from app.services.eventlog import Actor, Resource, Target, emit_many, request_context
+from app.services.eventlog import Actor, Resource, Target, emit_many
 from app.services.eventlog.registry import CALL_TRANSCRIPT_DOWNLOADED
 from app.models.schemas import (
     CampaignAnalyticsResponse,
@@ -794,7 +794,6 @@ def _record_transcript_downloads(
     campaign: dict[str, Any],
     agent_name_fallback: str | None,
     actor: Actor,
-    context: dict[str, str],
 ) -> None:
     """Record each bundled transcript as a ``call.transcript.downloaded`` event.
 
@@ -814,7 +813,6 @@ def _record_transcript_downloads(
         org_id=org_id,
         actor=actor,
         related=related,
-        context=context,
         items=(
             (Target("call", call_id), {"object_key": object_key})
             for call_id, object_key in transcripts
@@ -825,7 +823,6 @@ def _record_transcript_downloads(
 @router.get("/{campaign_id}/obd-report", summary="Download an OBD campaign report")
 async def get_obd_report_route(
     campaign_id: str,
-    request: Request,
     report_format: str = Query(
         default="json",
         alias="format",
@@ -868,7 +865,6 @@ async def get_obd_report_route(
                 None,
             ),
             actor=Actor.from_user(current_user),
-            context=request_context(request),
         )
         return response
     summary = result.get("summary") if isinstance(result.get("summary"), dict) else {}

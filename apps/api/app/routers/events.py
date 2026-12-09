@@ -10,14 +10,14 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from bson import ObjectId
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import StreamingResponse
 from pymongo.errors import PyMongoError
 
 from app.auth import BOT_SERVICE_EMAIL, get_current_user
 from app.config import settings
 from app.database_init import ROLE_ADMIN, ROLE_SUPER_ADMIN
-from app.services.eventlog import Actor, emit, request_context, store
+from app.services.eventlog import Actor, emit, store
 from app.services.eventlog.registry import EVENTS_EXPORTED, REGISTRY, RESOURCE_TYPES
 from app.services.eventlog.store import EventFilter
 from app.models.schemas import EventListResponse, EventTypeResponse
@@ -32,9 +32,10 @@ EARLIEST = datetime(1970, 1, 1, tzinfo=timezone.utc)
 MAX_FILTER_LENGTH = 256
 # ``type:id``: room for the longest resource type plus a full-length id.
 MAX_RESOURCE_FILTER_LENGTH = MAX_FILTER_LENGTH + 64
+
 CSV_COLUMNS = (
     "id",
-    "ts",
+    "timestamp_utc",
     "type",
     "outcome",
     "actor_type",
@@ -44,8 +45,6 @@ CSV_COLUMNS = (
     "target_id",
     "target_name",
     "related",
-    "ip",
-    "user_agent",
     "data",
 )
 _CSV_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
@@ -209,7 +208,6 @@ def _related_cell(related: list[dict[str, Any]] | None) -> str | None:
 def _csv_row(doc: dict[str, Any]) -> list[str]:
     actor = doc.get("actor") or {}
     target = doc.get("target") or {}
-    context = doc.get("context") or {}
     data = doc.get("data")
     values = (
         doc["_id"],
@@ -223,8 +221,6 @@ def _csv_row(doc: dict[str, Any]) -> list[str]:
         target.get("id"),
         target.get("name"),
         _related_cell(doc.get("related")),
-        context.get("ip"),
-        context.get("user_agent"),
         json.dumps(data, default=str, separators=(",", ":")) if data else None,
     )
     return [_csv_cell(value) for value in values]
@@ -254,7 +250,6 @@ def _csv_lines(flt: EventFilter, max_rows: int) -> Iterator[str]:
 
 @router.get("/export")
 def export_events(
-    request: Request,
     flt: EventFilter = Depends(event_filter),
     current_user: dict[str, Any] = Depends(get_current_user),
 ) -> StreamingResponse:
@@ -272,7 +267,6 @@ def export_events(
         EVENTS_EXPORTED,
         org_id=flt.org_id,
         actor=Actor.from_user(current_user),
-        context=request_context(request),
         data={"format": "csv", **{key: value for key, value in filters.items() if value}},
     )
     filename = f"audit-log-{datetime.now(timezone.utc):%Y%m%d-%H%M%S}.csv"
