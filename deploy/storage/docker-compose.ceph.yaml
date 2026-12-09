@@ -23,7 +23,7 @@ services:
       DEMO_DAEMONS: osd,rgw
       CEPH_DEMO_UID: voicera
       CEPH_DEMO_ACCESS_KEY: "${S3_ACCESS_KEY:-${MINIO_ACCESS_KEY:-minioadmin}}"
-      CEPH_DEMO_SECRET_KEY: "${S3_SECRET_KEY:-${MINIO_SECRET_KEY:?S3_SECRET_KEY or MINIO_SECRET_KEY must be set}}"
+      CEPH_DEMO_SECRET_KEY: "${S3_SECRET_KEY:?S3_SECRET_KEY must be set}"
       CEPH_DEMO_BUCKET: "${S3_BUCKET:-${MINIO_BUCKET:-voicera-local-dev}}"
     logging:
       driver: "json-file"
@@ -52,7 +52,7 @@ services:
         condition: service_healthy
     environment:
       S3_ACCESS_KEY: "${S3_ACCESS_KEY:-${MINIO_ACCESS_KEY:-minioadmin}}"
-      S3_SECRET_KEY: "${S3_SECRET_KEY:-${MINIO_SECRET_KEY:?S3_SECRET_KEY or MINIO_SECRET_KEY must be set}}"
+      S3_SECRET_KEY: "${S3_SECRET_KEY:?S3_SECRET_KEY must be set}"
       S3_BUCKET: "${S3_BUCKET:-${MINIO_BUCKET:-voicera-local-dev}}"
       TTS_PREVIEW_BUCKET: "${TTS_PREVIEW_BUCKET:-voicera-tts-preview}"
     # Demo image creates CEPH_DEMO_BUCKET; also ensure the TTS preview bucket.
