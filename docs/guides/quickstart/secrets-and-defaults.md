@@ -39,14 +39,14 @@ If `SECRET_KEY` is blank, the API does **not** fail — `apps/api/app/auth.py` l
 
 ## Shipped defaults
 
-The passwords ship blank in `.env.example`, and the start script generates a random value for each on first run (it also sets `MINIO_SECRET_KEY` and `REDIS_URL` to match). `docker-compose.yaml` refuses to start while any of them is blank. The values below are the old defaults that installs created before this change still use — the start script warns if it finds them; replace them before exposing anything.
+The passwords ship blank in `.env.example`, and the start script generates a random value for each on first run (including `S3_SECRET_KEY` for bundled storage, and `REDIS_URL` to match). Compose refuses to start while any of them is blank. The values below are the old defaults that installs created before this change still use — the start script warns if it finds them; replace them before exposing anything.
 
 | Service | Variable | Default |
 | --- | --- | --- |
 | FerretDB / PostgreSQL | `MONGODB_USER` | `admin` |
 | | `MONGODB_PASSWORD` | generated; formerly `admin123` |
-| MinIO | `MINIO_ROOT_USER` / `MINIO_ACCESS_KEY` | `minioadmin` |
-| | `MINIO_ROOT_PASSWORD` / `MINIO_SECRET_KEY` | generated; formerly `minioadmin123` |
+| Object storage | `S3_ACCESS_KEY` | `minioadmin` |
+| | `S3_SECRET_KEY` | generated; formerly `minioadmin123` |
 | Redis | `REDIS_PASSWORD` | generated; formerly `redissecret` |
 
 `MONGODB_USER` and `MONGODB_PASSWORD` are used **twice** — as the PostgreSQL superuser and as the FerretDB credentials. Changing them changes both.
@@ -64,7 +64,7 @@ Changing database credentials after the volume exists does not update the Postgr
 | `WEBSOCKET_SAMPLE_RATE` | `16000` | Browser audio |
 | `CAMPAIGN_BATCH_SIZE` | `10` | Calls per campaign batch |
 | `DEFAULT_ORG_CONCURRENCY_LIMIT` | `10` | Simultaneous calls per organisation |
-| `MINIO_BUCKET` | `voicera-calls` | Recordings and transcripts |
+| `S3_BUCKET` | `voicera-local-dev` | Recordings, transcripts, campaign CSVs, KB PDFs |
 | `DEBUG` | `False` | Verbose logging |
 
 Full list in [Environment variables](../../developer/reference/environment-variables).
@@ -72,7 +72,7 @@ Full list in [Environment variables](../../developer/reference/environment-varia
 ## Before you expose this
 
 - [ ] Signed up the first user
-- [ ] Confirmed `MONGODB_PASSWORD`, `MINIO_ROOT_PASSWORD`, `MINIO_SECRET_KEY`, and `REDIS_PASSWORD` are not the former defaults
+- [ ] Confirmed `MONGODB_PASSWORD`, `S3_SECRET_KEY`, and `REDIS_PASSWORD` are not the former defaults
 - [ ] Confirmed all three generated secrets are non-empty and are not the values older `.env.example` files shipped (see [Environment variables](../../developer/reference/environment-variables))
 - [ ] Backed up `PROVIDER_AUTH_ENCRYPTION_KEY` somewhere safe
 - [ ] Stopped publishing the MinIO console publicly

@@ -1,10 +1,15 @@
 #!/usr/bin/env bash
 # Start the Voicera Docker stack (FerretDB + API on :8000).
-# Ensures a root .env with required secrets, then runs docker compose up.
+# Ensures a root .env with required secrets, selects STORAGE_PROVIDER, then
+# runs docker compose with the matching object storage (local-minio profile,
+# a Compose profile in docker-compose.yaml, or none for an external S3 bucket).
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
+
+# shellcheck source=application-compose.sh
+source "$ROOT_DIR/scripts/application-compose.sh"
 
 ENV_FILE=".env"
 
@@ -121,7 +126,7 @@ else
     echo "PROVIDER_AUTH_ENCRYPTION_KEY is already set in $ENV_FILE."
 fi
 
-# --- Infrastructure passwords (FerretDB/Postgres, MinIO, Redis) -------------
+# --- Infrastructure passwords (FerretDB/Postgres, object storage, Redis) ---
 # Same rule: only a blank value is generated. Alphanumeric only, because these
 # are interpolated into connection URLs and redis-server's command line.
 generate_password() {
@@ -147,8 +152,8 @@ compose_project_name() {
 }
 
 # Postgres applies its password only when its data volume is first created,
-# and MinIO's data is tied to the root credentials it was set up with. A new
-# password against an existing volume would lock the stack out of its own
+# and object-store data is tied to the root credentials it was set up with. A
+# new password against an existing volume would lock the stack out of its own
 # data, so refuse to generate one when the volume exists. If Docker is
 # installed but not answering, the volume cannot be checked, so refuse too --
 # otherwise the password written now would be "already set" on the next run
@@ -180,26 +185,243 @@ else
     echo "MONGODB_PASSWORD is already set in $ENV_FILE."
 fi
 
-minio_password="$(dotenv_value MINIO_ROOT_PASSWORD || true)"
-if [[ -z "$minio_password" ]]; then
-    # An .env that only has the application half set already knows the password.
-    minio_password="$(dotenv_value MINIO_SECRET_KEY || true)"
-    if [[ -z "$minio_password" ]]; then
-        refuse_if_volume_exists MINIO_ROOT_PASSWORD voicera_oss_minio_data minioadmin123
-        minio_password="$(generate_password)"
-        echo "Created MINIO_ROOT_PASSWORD in $ENV_FILE."
-    else
-        echo "Set MINIO_ROOT_PASSWORD to match MINIO_SECRET_KEY."
+# --- Object storage -----------------------------------------------------------
+# Prefer an explicit shell override (STORAGE_PROVIDER=rustfs make …), then .env.
+# Interactive shells prompt once when unset; non-interactive defaults to minio.
+resolve_storage_provider() {
+    local from_env from_shell
+
+    from_shell="${STORAGE_PROVIDER:-}"
+    if [[ -n "$from_shell" ]]; then
+        printf '%s\n' "$from_shell"
+        return 0
     fi
-    set_dotenv_value MINIO_ROOT_PASSWORD "$minio_password"
+
+    from_env="$(dotenv_value STORAGE_PROVIDER || true)"
+    if [[ -n "$from_env" ]]; then
+        printf '%s\n' "$from_env"
+        return 0
+    fi
+
+    if [[ ! -t 0 ]]; then
+        printf '%s\n' "minio"
+        return 0
+    fi
+
+    echo "" >&2
+    echo "Select object storage provider:" >&2
+    echo "  1) minio      (default — bundled, local development)" >&2
+    echo "  2) rustfs" >&2
+    echo "  3) seaweedfs" >&2
+    echo "  4) ceph       (demo image; linux/amd64; memory-heavy)" >&2
+    echo "  5) s3         (external bucket, e.g. AWS S3 in production)" >&2
+    echo "     For s3, set in .env before continuing: S3_BUCKET, TTS_PREVIEW_BUCKET," >&2
+    echo "     S3_REGION, S3_ENDPOINT (empty for AWS), S3_ACCESS_KEY, S3_SECRET_KEY, S3_SECURE=true." >&2
+    read -r -p "Provider [minio]: " answer
+    case "${answer,,}" in
+        ""|1|minio) printf '%s\n' "minio" ;;
+        2|rustfs) printf '%s\n' "rustfs" ;;
+        3|seaweedfs) printf '%s\n' "seaweedfs" ;;
+        4|ceph) printf '%s\n' "ceph" ;;
+        5|s3) printf '%s\n' "s3" ;;
+        *)
+            fail "Unknown storage provider '$answer' (expected: $STORAGE_PROVIDERS)"
+            ;;
+    esac
+}
+
+unset_dotenv_value() {
+    local key=$1
+    local tmp_file="${ENV_FILE}.tmp.$$"
+    local line
+
+    [[ -f "$ENV_FILE" ]] || return 0
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        case "$line" in
+            "$key"=*) ;;
+            *) printf '%s\n' "$line" ;;
+        esac
+    done < "$ENV_FILE" > "$tmp_file"
+    mv "$tmp_file" "$ENV_FILE"
+}
+
+# First non-empty value among the given keys.
+first_dotenv_value() {
+    local key value
+    for key in "$@"; do
+        value="$(dotenv_value "$key" || true)"
+        if [[ -n "$value" ]]; then
+            printf '%s\n' "$value"
+            return 0
+        fi
+    done
+    return 1
+}
+
+storage_volume() {
+    case "$1" in
+        minio) printf '%s\n' "voicera_oss_minio_data" ;;
+        rustfs) printf '%s\n' "voicera_oss_rustfs_data" ;;
+        seaweedfs) printf '%s\n' "voicera_oss_seaweedfs_data" ;;
+        ceph) printf '%s\n' "voicera_oss_ceph_data" ;;
+    esac
+}
+
+# True only when Docker answers and the provider's data volume exists.
+storage_volume_exists() {
+    local volume project
+    volume="$(storage_volume "$1")"
+    [[ -n "$volume" ]] || return 1
+    command -v docker >/dev/null 2>&1 || return 1
+    docker info >/dev/null 2>&1 || return 1
+    project="$(compose_project_name)"
+    [[ -n "$(docker volume ls -q \
+            --filter "label=com.docker.compose.project=$project" \
+            --filter "label=com.docker.compose.volume=$volume")" ]] \
+        || docker volume inspect "${project}_${volume}" >/dev/null 2>&1
+}
+
+storage_provider="$(resolve_storage_provider)"
+storage_provider_valid "$storage_provider" \
+    || fail "Invalid STORAGE_PROVIDER='$storage_provider' (expected: $STORAGE_PROVIDERS)"
+set_dotenv_value STORAGE_PROVIDER "$storage_provider"
+echo "STORAGE_PROVIDER=$storage_provider"
+
+# S3_* is canonical. Earlier versions of this script wrote OBJECT_STORAGE_*;
+# carry those values over once, then drop them. MINIO_* stays readable as a
+# fallback (the apps and Compose read S3_* first, then MINIO_*).
+for suffix in ENDPOINT ACCESS_KEY SECRET_KEY BUCKET SECURE ENCRYPTION API_PORT CONSOLE_PORT; do
+    old_value="$(dotenv_value "OBJECT_STORAGE_$suffix" || true)"
+    if [[ -n "$old_value" && -z "$(dotenv_value "S3_$suffix" || true)" ]]; then
+        set_dotenv_value "S3_$suffix" "$old_value"
+    fi
+    unset_dotenv_value "OBJECT_STORAGE_$suffix"
+done
+
+if storage_provider_bundled "$storage_provider"; then
+    storage_endpoint="$(storage_provider_endpoint "$storage_provider")"
+    set_dotenv_value S3_ENDPOINT "$storage_endpoint"
+    echo "S3_ENDPOINT=$storage_endpoint"
+
+    storage_secret="$(first_dotenv_value S3_SECRET_KEY MINIO_SECRET_KEY MINIO_ROOT_PASSWORD || true)"
+    if [[ -z "$storage_secret" ]]; then
+        refuse_if_volume_exists S3_SECRET_KEY "$(storage_volume "$storage_provider")" minioadmin123
+        storage_secret="$(generate_password)"
+        echo "Created S3_SECRET_KEY in $ENV_FILE."
+    else
+        echo "S3_SECRET_KEY is already set in $ENV_FILE."
+    fi
+    set_dotenv_value S3_SECRET_KEY "$storage_secret"
+
+    storage_access="$(first_dotenv_value S3_ACCESS_KEY MINIO_ACCESS_KEY MINIO_ROOT_USER || true)"
+    set_dotenv_value S3_ACCESS_KEY "${storage_access:-minioadmin}"
+
+    # New installs use the dev bucket. An existing local store keeps the bucket
+    # its data is in (the old default was voicera-calls).
+    storage_bucket="$(first_dotenv_value S3_BUCKET MINIO_BUCKET || true)"
+    if [[ -z "$storage_bucket" ]]; then
+        if storage_volume_exists "$storage_provider"; then
+            storage_bucket="voicera-calls"
+        else
+            storage_bucket="voicera-local-dev"
+        fi
+    fi
+    set_dotenv_value S3_BUCKET "$storage_bucket"
+
+    # Bundled stores speak plain HTTP on the Compose network.
+    set_dotenv_value S3_SECURE "false"
 else
-    echo "MINIO_ROOT_PASSWORD is already set in $ENV_FILE."
+    echo "" >&2
+    echo "STORAGE_PROVIDER=s3 — set these in .env (then re-run if you still need to edit):" >&2
+    echo "  S3_BUCKET=...              # required; unique production bucket" >&2
+    echo "  TTS_PREVIEW_BUCKET=...     # separate bucket for voice-preview cache (7-day expiry)" >&2
+    echo "  S3_REGION=...              # bucket region (e.g. us-east-1)" >&2
+    echo "  S3_ENDPOINT=               # empty for AWS; host:port or URL for other S3 APIs" >&2
+    echo "  S3_ACCESS_KEY=...          # or leave ACCESS_KEY and SECRET_KEY empty for an IAM role" >&2
+    echo "  S3_SECRET_KEY=..." >&2
+    echo "  S3_SECURE=true" >&2
+    echo "Then verify with: make s3-setup-bucket" >&2
+    echo "" >&2
+
+    storage_bucket="$(first_dotenv_value S3_BUCKET MINIO_BUCKET || true)"
+    if [[ -z "$storage_bucket" ]]; then
+        [[ -t 0 ]] || fail "STORAGE_PROVIDER=s3 needs S3_BUCKET in $ENV_FILE (your production bucket)."
+        read -r -p "S3 bucket name: " storage_bucket
+        [[ -n "$storage_bucket" ]] || fail "S3_BUCKET is required for STORAGE_PROVIDER=s3."
+    fi
+    if [[ "$storage_bucket" == "voicera-local-dev" ]]; then
+        fail "STORAGE_PROVIDER=s3 rejects S3_BUCKET=voicera-local-dev (local default). Set S3_BUCKET to a unique production bucket in $ENV_FILE."
+    fi
+    set_dotenv_value S3_BUCKET "$storage_bucket"
+
+    tts_preview_bucket="$(dotenv_value TTS_PREVIEW_BUCKET || true)"
+    if [[ -z "$tts_preview_bucket" ]]; then
+        [[ -t 0 ]] || fail "STORAGE_PROVIDER=s3 needs TTS_PREVIEW_BUCKET in $ENV_FILE (a bucket separate from S3_BUCKET)."
+        read -r -p "TTS preview bucket name: " tts_preview_bucket
+        [[ -n "$tts_preview_bucket" ]] || fail "TTS_PREVIEW_BUCKET is required for STORAGE_PROVIDER=s3."
+    fi
+    if [[ "$tts_preview_bucket" == "$storage_bucket" ]]; then
+        fail "TTS_PREVIEW_BUCKET must differ from S3_BUCKET (preview expiry would delete call artifacts)."
+    fi
+    set_dotenv_value TTS_PREVIEW_BUCKET "$tts_preview_bucket"
+
+    storage_region="$(first_dotenv_value S3_REGION AWS_REGION AWS_DEFAULT_REGION || true)"
+    if [[ -z "$storage_region" ]]; then
+        [[ -t 0 ]] || fail "STORAGE_PROVIDER=s3 needs S3_REGION in $ENV_FILE (e.g. us-east-1)."
+        read -r -p "S3 region (e.g. us-east-1): " storage_region
+        [[ -n "$storage_region" ]] || fail "S3_REGION is required for STORAGE_PROVIDER=s3."
+    fi
+    set_dotenv_value S3_REGION "$storage_region"
+
+    # A bundled-store endpoint left over from a local provider would send
+    # traffic to a container that is not running. Blank means AWS S3.
+    for key in S3_ENDPOINT MINIO_ENDPOINT; do
+        case "$(dotenv_value "$key" || true)" in
+            object-storage:*|minio:*)
+                set_dotenv_value "$key" ""
+                echo "Cleared $key (it pointed at a bundled store); blank means AWS S3."
+                ;;
+        esac
+    done
+
+    storage_secure="$(first_dotenv_value S3_SECURE MINIO_SECURE || true)"
+    storage_endpoint_now="$(first_dotenv_value S3_ENDPOINT MINIO_ENDPOINT || true)"
+    if [[ -z "$storage_secure" ]]; then
+        set_dotenv_value S3_SECURE "true"
+    elif [[ -z "$storage_endpoint_now" ]]; then
+        case "${storage_secure,,}" in
+            false|0|no|off)
+                set_dotenv_value S3_SECURE "true"
+                echo "Set S3_SECURE=true (AWS endpoint with S3_SECURE=false is invalid for STORAGE_PROVIDER=s3)."
+                ;;
+        esac
+    fi
+
+    storage_access="$(first_dotenv_value S3_ACCESS_KEY MINIO_ACCESS_KEY || true)"
+    storage_secret="$(first_dotenv_value S3_SECRET_KEY MINIO_SECRET_KEY || true)"
+    if [[ "$storage_access" == "minioadmin" ]]; then
+        fail "STORAGE_PROVIDER=s3 rejects S3_ACCESS_KEY=minioadmin (local MinIO default). Set real S3 credentials in $ENV_FILE, or clear both S3_ACCESS_KEY and S3_SECRET_KEY to use the AWS credential chain (IAM role)."
+    fi
+    if [[ -n "$storage_access" && -z "$storage_secret" ]]; then
+        fail "STORAGE_PROVIDER=s3: S3_ACCESS_KEY is set but S3_SECRET_KEY is empty. Set both, or clear both for the AWS credential chain (IAM role)."
+    fi
+    if [[ -z "$storage_access" && -n "$storage_secret" ]]; then
+        fail "STORAGE_PROVIDER=s3: S3_SECRET_KEY is set but S3_ACCESS_KEY is empty. Set both, or clear both for the AWS credential chain (IAM role)."
+    fi
+    if [[ -z "$storage_access" && -z "$storage_secret" ]]; then
+        echo "Using default AWS credential chain (IAM role / AWS_* / shared config)."
+    fi
+    echo "Using external S3 bucket '$storage_bucket' (region=$storage_region, preview=$tts_preview_bucket). Check it with: make s3-setup-bucket"
 fi
-# The applications authenticate to MinIO with MINIO_SECRET_KEY; it must match.
-if [[ -z "$(dotenv_value MINIO_SECRET_KEY || true)" ]]; then
-    set_dotenv_value MINIO_SECRET_KEY "$minio_password"
-    echo "Set MINIO_SECRET_KEY to match MINIO_ROOT_PASSWORD."
+echo "S3_BUCKET=$storage_bucket"
+
+encryption="$(first_dotenv_value S3_ENCRYPTION MINIO_ENCRYPTION || true)"
+encryption="${encryption:-none}"
+encryption="${encryption,,}"
+if [[ "$encryption" == "sse-s3" ]] && ! storage_supports_sse "$storage_provider"; then
+    fail "S3_ENCRYPTION=sse-s3 is not supported for STORAGE_PROVIDER=$storage_provider (use s3, minio or rustfs, or set S3_ENCRYPTION=none)."
 fi
+set_dotenv_value S3_ENCRYPTION "$encryption"
 
 # Redis keeps no credentials on disk, so a new password needs no volume check.
 redis_password="$(dotenv_value REDIS_PASSWORD || true)"
@@ -247,6 +469,7 @@ done
 [[ "$(dotenv_value MONGODB_PASSWORD || true)" == "admin123" ]] && public_values+=(MONGODB_PASSWORD)
 [[ "$(dotenv_value MINIO_ROOT_PASSWORD || true)" == "minioadmin123" ]] && public_values+=(MINIO_ROOT_PASSWORD)
 [[ "$(dotenv_value MINIO_SECRET_KEY || true)" == "minioadmin123" ]] && public_values+=(MINIO_SECRET_KEY)
+[[ "$(dotenv_value S3_SECRET_KEY || true)" == "minioadmin123" ]] && public_values+=(S3_SECRET_KEY)
 [[ "$(dotenv_value REDIS_PASSWORD || true)" == "redissecret" ]] && public_values+=(REDIS_PASSWORD)
 
 if (( ${#public_values[@]} > 0 )); then
@@ -261,30 +484,42 @@ if (( ${#public_values[@]} > 0 )); then
     } >&2
 fi
 
+mapfile -t COMPOSE_FILES < <(application_compose_files "$storage_provider")
+
 echo ""
 echo "This will run:"
-echo "  docker compose -f docker-compose.yaml up --build -d"
+echo "  docker compose ${COMPOSE_FILES[*]} up --build -d"
 echo ""
 api_port="$(dotenv_value API_HOST_PORT || true)"
 api_port="${api_port:-8000}"
 ferret_port="$(dotenv_value FERRETDB_HOST_PORT || true)"
 ferret_port="${ferret_port:-27018}"
-minio_api_port="$(dotenv_value MINIO_API_PORT || true)"
-minio_api_port="${minio_api_port:-9000}"
-minio_console_port="$(dotenv_value MINIO_CONSOLE_PORT || true)"
-minio_console_port="${minio_console_port:-9001}"
+storage_api_port="$(first_dotenv_value S3_API_PORT MINIO_API_PORT || true)"
+storage_api_port="${storage_api_port:-9000}"
+storage_console_port="$(first_dotenv_value S3_CONSOLE_PORT MINIO_CONSOLE_PORT || true)"
+storage_console_port="${storage_console_port:-9001}"
 runtime_port="$(dotenv_value RUNTIME_HOST_PORT || true)"
 runtime_port="${runtime_port:-7860}"
 frontend_port="$(dotenv_value FRONTEND_HOST_PORT || true)"
 frontend_port="${frontend_port:-3000}"
 
-echo "  Frontend:       http://localhost:${frontend_port}"
-echo "  API:            http://localhost:${api_port}"
-echo "  OpenAPI docs:   http://localhost:${api_port}/docs"
-echo "  Runtime:        http://localhost:${runtime_port}"
-echo "  FerretDB:       localhost:${ferret_port}"
-echo "  MinIO API:      http://localhost:${minio_api_port}"
-echo "  MinIO console:  http://localhost:${minio_console_port}"
+echo "  Frontend:         http://localhost:${frontend_port}"
+echo "  API:              http://localhost:${api_port}"
+echo "  OpenAPI docs:     http://localhost:${api_port}/docs"
+echo "  Runtime:          http://localhost:${runtime_port}"
+echo "  FerretDB:         localhost:${ferret_port}"
+if storage_provider_bundled "$storage_provider"; then
+    echo "  Object storage:   $storage_provider  (S3 http://localhost:${storage_api_port}, bucket ${storage_bucket})"
+else
+    storage_endpoint="$(first_dotenv_value S3_ENDPOINT MINIO_ENDPOINT || true)"
+    echo "  Object storage:   s3  (bucket ${storage_bucket} at ${storage_endpoint:-AWS S3})"
+fi
+if [[ "$storage_provider" == "minio" || "$storage_provider" == "rustfs" ]]; then
+    echo "  Storage console:  http://localhost:${storage_console_port}"
+fi
+if [[ "$storage_provider" == "ceph" ]]; then
+    echo "  Note: Ceph demo requires linux/amd64 and is memory-heavy (dev only)."
+fi
 echo ""
 
 if [[ ! -t 0 ]]; then
@@ -300,11 +535,11 @@ else
 fi
 
 # Detached by default so the script returns after containers are up.
-# Pass extra compose args after -- if needed, e.g. ./scripts/start_docker.sh -- --no-build
-docker compose -f docker-compose.yaml up --build -d "$@"
+# Pass extra compose args after -- if needed, e.g. ./scripts/start-application-services.sh -- --no-build
+docker compose "${COMPOSE_FILES[@]}" up --build -d "$@"
 
 echo ""
 echo "Voicera is starting in the background."
-echo "  Status:  docker compose -f docker-compose.yaml ps"
-echo "  Logs:    docker compose -f docker-compose.yaml logs -f api runtime frontend"
+echo "  Status:  docker compose ${COMPOSE_FILES[*]} ps"
+echo "  Logs:    docker compose ${COMPOSE_FILES[*]} logs -f api runtime frontend"
 echo "  Stop:    ./scripts/stop-application-services.sh"

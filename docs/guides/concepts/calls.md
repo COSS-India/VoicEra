@@ -102,27 +102,27 @@ The SID route resolves the log, then delegates to the same `patch_call_log()`, s
 
 ## Artifacts in MinIO
 
-The runtime writes both artifacts under the `call_id`, in the bucket named by `MINIO_BUCKET` (default `voicera-calls`):
+The runtime writes both artifacts under the `call_id`, in the bucket named by `S3_BUCKET` (`voicera-local-dev` in dev, your production bucket in prod):
 
 ```text
-voicera-calls/{org_id}/{call_id}/transcript.txt
-voicera-calls/{org_id}/{call_id}/recording.wav
+$S3_BUCKET/{org_id}/{call_id}/transcript.txt
+$S3_BUCKET/{org_id}/{call_id}/recording.wav
 ```
 
 Path segments are sanitised — any character that is not alphanumeric, `-`, or `_` becomes `_`, and an empty segment becomes `unknown`.
 
 Both are uploaded **at call end**, not streamed. The transcript is buffered in memory by `TranscriptWriter` as one line per completed turn and flushed once in the pipeline's `finally` block. The recording is a single WAV assembled from the pipeline's `AudioBufferProcessor` when it emits `on_audio_data`, mono, 16-bit, at the call's sample rate.
 
-After each upload the runtime PATCHes the CallLog with a `minio://bucket/key` URI via `PATCH /api/v1/calls/{call_id}`. Upload failures are logged as warnings and leave the URL field `null` — a failed artifact never fails the call.
+After each upload the runtime PATCHes the CallLog with an `s3://bucket/key` URI via `PATCH /api/v1/calls/{call_id}`. Upload failures are logged with the storage error (code, message and HTTP status) and leave the URL field `null` — a failed artifact never fails the call.
 
 ## Fetching artifacts through the API
 
-You never read `minio://` URIs directly. `transform_call_log_urls()` rewrites them on every read route, so what you see in a call log response is already an authenticated API path:
+You never read `s3://` URIs directly. Call logs written before the switch keep `minio://` URIs; they still resolve, and `S3_LEGACY_KEY_PREFIX` maps them into `S3_BUCKET` if the old objects were copied there under a prefix. `transform_call_log_urls()` rewrites them on every read route, so what you see in a call log response is already an authenticated API path:
 
 | Stored on the document | Returned by the API |
 | --- | --- |
-| `minio://voicera-calls/{org_id}/{call_id}/recording.wav` | `/api/v1/calls/{call_id}/recording` |
-| `minio://voicera-calls/{org_id}/{call_id}/transcript.txt` | `/api/v1/calls/{call_id}/transcript` |
+| `s3://voicera-local-dev/{org_id}/{call_id}/recording.wav` | `/api/v1/calls/{call_id}/recording` |
+| `s3://voicera-local-dev/{org_id}/{call_id}/transcript.txt` | `/api/v1/calls/{call_id}/transcript` |
 
 Both proxy routes require the same Bearer auth as the rest of the API, check that the call belongs to your organisation, verify the object still exists in MinIO, and then stream it in 32 KB chunks. A missing URL field or a missing object is a `404`; an unparseable URI is a `400`. Content type is inferred from the extension — `.wav` to `audio/wav`, `.mp3` to `audio/mpeg`, `.txt` to `text/plain; charset=utf-8`.
 

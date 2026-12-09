@@ -16,7 +16,7 @@ from apps.providers.schema import (
 )
 
 from app.models.schemas import AgentConfigPayload, AgentKnowledgeBase, AgentModels
-from app.services.language_code_migration import LANGUAGE_RENAMES
+from app.services.config_language import validate_config_language
 
 KB_TOOL_LLM_PROVIDERS = frozenset({"openai", "groq", "azure_openai", "anthropic"})
 # Discriminator / display fields from provider config classes — not agent settings.
@@ -57,19 +57,13 @@ def validate_persisted_model_config(kind: Kind, data: dict[str, Any]) -> dict[st
             f"{kind.value}_config.provider is required"
         )
 
-    if "language" in data and data["language"] is not None:
-        lang = str(data["language"]).strip()
-        if lang in LANGUAGE_RENAMES:
-            canonical = LANGUAGE_RENAMES[lang]
-            raise AgentConfigValidationError(
-                f"{kind.value}_config.language {lang!r} is a legacy id; "
-                f"use {canonical!r} (or the vendor wire code for this model)"
-            )
-
     try:
         cls = _config_class(kind, provider)
     except UnknownProviderError as exc:
         raise AgentConfigValidationError(str(exc)) from exc
+    error = validate_config_language(kind, cls, data)
+    if error:
+        raise AgentConfigValidationError(error)
 
     forbidden = _forbidden_field_names(cls)
     present_secrets = sorted(forbidden & set(data))

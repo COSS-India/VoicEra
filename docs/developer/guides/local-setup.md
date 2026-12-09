@@ -29,12 +29,12 @@ Every secret and password in it ships blank. The quickest way to fill them is to
 ./scripts/start-application-services.sh
 ```
 
-To fill them by hand instead, generate a separate value for each of `SECRET_KEY`, `INTERNAL_API_KEY`, `MONGODB_PASSWORD`, `MINIO_ROOT_PASSWORD`, and `REDIS_PASSWORD`, and a Fernet key for `PROVIDER_AUTH_ENCRYPTION_KEY`. Then set `MINIO_SECRET_KEY` to the same value as `MINIO_ROOT_PASSWORD`, and `REDIS_URL` to `redis://:<REDIS_PASSWORD>@localhost:6379`:
+To fill them by hand instead, generate a separate value for each of `SECRET_KEY`, `INTERNAL_API_KEY`, `MONGODB_PASSWORD`, `S3_SECRET_KEY` (also the local MinIO root password), and `REDIS_PASSWORD`, and a Fernet key for `PROVIDER_AUTH_ENCRYPTION_KEY`. Then set `REDIS_URL` to `redis://:<REDIS_PASSWORD>@localhost:6379`:
 
 ```bash
 # SECRET_KEY, INTERNAL_API_KEY
 python3 -c "import secrets; print(secrets.token_urlsafe(32))"
-# MONGODB_PASSWORD, MINIO_ROOT_PASSWORD, REDIS_PASSWORD (letters and digits only, as they go into URLs)
+# MONGODB_PASSWORD, S3_SECRET_KEY, REDIS_PASSWORD (letters and digits only, as they go into URLs)
 python3 -c "import secrets, string; a = string.ascii_letters + string.digits; print(''.join(secrets.choice(a) for _ in range(32)))"
 # PROVIDER_AUTH_ENCRYPTION_KEY
 python3 -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
@@ -128,10 +128,10 @@ MONGODB_PORT=27018
 If you are working on campaigns, the knowledge base, or call artifacts, add the services those need:
 
 ```bash
-docker compose -f docker-compose.yaml up postgres ferretdb redis minio minio-init
+docker compose --profile local-minio up postgres ferretdb redis minio minio-init
 ```
 
-Redis backs the ARQ queue, the campaign event bus, and concurrency slots. MinIO holds recordings, transcripts, campaign CSVs, and knowledge-base PDFs. `minio-init` creates the bucket named by `MINIO_BUCKET` and then exits.
+Redis backs the ARQ queue, the campaign event bus, and concurrency slots. Object storage holds recordings, transcripts, campaign CSVs, and knowledge-base PDFs. `minio-init` creates the bucket named by `S3_BUCKET` (default `voicera-local-dev`) and then exits. Prefer `make application-up` so `STORAGE_PROVIDER` and secrets are wired correctly.
 
 ## Running the API
 

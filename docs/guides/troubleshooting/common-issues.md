@@ -58,7 +58,7 @@ Every published port is overridable in `.env`:
 | `8000` | `API_HOST_PORT` |
 | `7860` | `RUNTIME_HOST_PORT` |
 | `27018` | `FERRETDB_HOST_PORT` |
-| `9000` / `9001` | `MINIO_API_PORT` / `MINIO_CONSOLE_PORT` |
+| `9000` / `9001` | `S3_API_PORT` / `S3_CONSOLE_PORT` |
 
 Find the offender:
 
@@ -105,7 +105,7 @@ mongosh "mongodb://admin:<MONGODB_PASSWORD>@localhost:27018/voicera"
 
 Two causes.
 
-**Compose overrides some variables deliberately.** Values under a service's `environment:` beat `env_file`, so `MONGODB_HOST`, `API_BASE_URL`, and `MINIO_ENDPOINT` are pinned to in-network addresses regardless of `.env`. That is intended — see [Environment variables](../../developer/reference/environment-variables).
+**Compose overrides some variables deliberately.** Values under a service's `environment:` beat `env_file`, so `MONGODB_HOST`, `API_BASE_URL`, and `S3_ENDPOINT` are pinned to in-network addresses regardless of `.env`. That is intended — see [Environment variables](../../developer/reference/environment-variables).
 
 **Containers read `.env` at start.** Restart after editing:
 

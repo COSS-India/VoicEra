@@ -21,10 +21,12 @@ make application-up
 `make application-up` (which wraps `./scripts/start-application-services.sh`) must run from the repository root. It:
 
 1. Creates `.env` from `.env.example` if missing.
-2. Generates `SECRET_KEY` and `INTERNAL_API_KEY` if either is blank.
-3. Generates `PROVIDER_AUTH_ENCRYPTION_KEY` (a Fernet key) if blank.
-4. Prints the URLs it is about to expose, and asks to confirm.
-5. Runs `docker compose -f docker-compose.yaml up --build -d`.
+2. Selects `STORAGE_PROVIDER` (`minio` / `rustfs` / `seaweedfs` / `ceph`) — prompts when unset; override with `STORAGE_PROVIDER=rustfs make application-up`.
+3. Generates `SECRET_KEY` and `INTERNAL_API_KEY` if either is blank.
+4. Generates `PROVIDER_AUTH_ENCRYPTION_KEY` (a Fernet key) if blank.
+5. Generates object-storage credentials and wires `S3_ENDPOINT` (or, for `STORAGE_PROVIDER=s3`, asks for `S3_BUCKET` and uses AWS).
+6. Prints the URLs it is about to expose, and asks to confirm.
+7. Runs `docker compose -f docker-compose.yaml --profile local-<provider> up --build -d` (or without a profile for `s3`).
 
 Existing values are never overwritten — rerunning is safe.
 
@@ -46,7 +48,7 @@ make application-up ARGS="-- --no-build"
 make application-ps
 ```
 
-Ten containers:
+Core containers plus one object-storage backend:
 
 | Container | Purpose | Published |
 | --- | --- | --- |
@@ -57,11 +59,11 @@ Ten containers:
 | `voicera_oss_arq_worker` | Campaign batches | No |
 | `voicera_oss_campaign_orchestrator` | Campaign scheduling | No |
 | `voicera_oss_redis` | Queue, events, concurrency | No |
-| `voicera_oss_minio` | Recordings and transcripts | `9000`, `9001` |
-| `voicera_oss_minio_init` | One-shot bucket creation, then exits | No |
+| `voicera_oss_minio` / `_rustfs` / `_seaweedfs` / `_ceph` | S3 object storage (`STORAGE_PROVIDER`) | `9000` (+ console when applicable) |
+| `voicera_oss_object_storage_init` | One-shot bucket creation, then exits | No |
 | `voicera_oss_frontend` | The web dashboard | `3000` |
 
-`minio-init` exiting with code 0 is correct — it creates the bucket and stops.
+`object-storage-init` exiting with code 0 is correct — it creates the buckets and stops.
 
 ## 4. Verify
 
@@ -92,7 +94,7 @@ Open the dashboard at [http://localhost:3000](http://localhost:3000), or drive t
 | OpenAPI console | `http://localhost:8000/docs` |
 | ReDoc | `http://localhost:8000/redoc` |
 | Runtime | `http://localhost:7860` |
-| MinIO console | `http://localhost:9001` — `minioadmin` / `MINIO_ROOT_PASSWORD` from `.env` |
+| MinIO console | `http://localhost:9001` — `S3_ACCESS_KEY` / `S3_SECRET_KEY` from `.env` |
 | FerretDB | `mongodb://admin:<MONGODB_PASSWORD>@localhost:27018/voicera` |
 
 ## 5. Create the first user

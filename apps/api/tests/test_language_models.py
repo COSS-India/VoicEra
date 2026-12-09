@@ -8,9 +8,12 @@ import pytest
 from pydantic import ValidationError
 
 from app.models.schemas import AgentConfigPayload, AgentCreateRequest
+from apps.providers.base import Kind
+
 from app.services.agent_config_validation import (
     AgentConfigValidationError,
     validate_agent_config,
+    validate_persisted_model_config,
 )
 
 
@@ -203,14 +206,14 @@ def test_validate_accepts_vendor_wire_code_in_nested_language():
             "models": {
                 "hi": {
                     "stt_config": {
-                        "provider": "openai",
-                        "model": "gpt-4o-transcribe",
+                        "provider": "sarvam",
+                        "model": "saaras:v3",
                         "language": "hi-IN",
                     },
                     "tts_config": {
-                        "provider": "openai",
-                        "model": "gpt-4o-mini-tts",
-                        "voice": "alloy",
+                        "provider": "sarvam",
+                        "model": "bulbul:v3",
+                        "voice": "shubh",
                         "language": "hi-IN",
                     },
                     "llm_config": {"provider": "openai", "model": "gpt-4o-mini"},
@@ -220,3 +223,53 @@ def test_validate_accepts_vendor_wire_code_in_nested_language():
     )
     validated = validate_agent_config(config)
     assert validated.models["hi"].tts_config["language"] == "hi-IN"
+
+
+def test_persisted_sarvam_tts_accepts_vendor_code():
+    out = validate_persisted_model_config(
+        Kind.TTS,
+        {"provider": "sarvam", "model": "bulbul:v3", "language": "hi-IN", "voice": "shubh"},
+    )
+    assert out["language"] == "hi-IN"
+
+
+def test_persisted_sarvam_stt_accepts_vendor_code():
+    validate_persisted_model_config(
+        Kind.STT, {"provider": "sarvam", "model": "saaras:v3", "language": "en-IN"}
+    )
+
+
+def test_persisted_sarvam_tts_accepts_canonical_id():
+    validate_persisted_model_config(
+        Kind.TTS,
+        {"provider": "sarvam", "model": "bulbul:v3", "language": "hi", "voice": "shubh"},
+    )
+
+
+def test_persisted_openai_tts_rejects_foreign_vendor_code():
+    with pytest.raises(AgentConfigValidationError, match="BCP 47"):
+        validate_persisted_model_config(
+            Kind.TTS,
+            {
+                "provider": "openai",
+                "model": "gpt-4o-mini-tts",
+                "language": "hi-IN",
+                "voice": "alloy",
+            },
+        )
+
+
+def test_persisted_sarvam_tts_rejects_unknown_language():
+    with pytest.raises(AgentConfigValidationError, match="BCP 47"):
+        validate_persisted_model_config(
+            Kind.TTS,
+            {"provider": "sarvam", "model": "bulbul:v3", "language": "xx-YY", "voice": "shubh"},
+        )
+
+
+def test_persisted_sarvam_tts_rejects_legacy_id():
+    with pytest.raises(AgentConfigValidationError, match="legacy"):
+        validate_persisted_model_config(
+            Kind.TTS,
+            {"provider": "sarvam", "model": "bulbul:v3", "language": "od", "voice": "shubh"},
+        )

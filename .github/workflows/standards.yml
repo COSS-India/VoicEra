@@ -22,7 +22,7 @@ jobs:
         with:
           python-version: "3.11"
       - name: Install API dependencies and validator
-        run: pip install -r apps/api/requirements.txt openapi-spec-validator
+        run: pip install -r apps/api/requirements.lock openapi-spec-validator
       - name: Generate openapi.json from the FastAPI app
         working-directory: apps/api
         env:
