@@ -15,12 +15,12 @@ from urllib.parse import unquote
 
 import redis
 from botocore.exceptions import ClientError
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import StreamingResponse
 
 from app.auth import get_current_user, verify_api_key
 from app.config import settings
-from app.services.eventlog import Actor, Resource, Target, emit, request_context
+from app.services.eventlog import Actor, Resource, Target, emit
 from app.services.eventlog.registry import (
     CALL_PROVIDER_RECORDING_DOWNLOADED,
     CALL_PROVIDER_RECORDING_VIEWED,
@@ -480,7 +480,6 @@ def _download_disposition(call: dict[str, Any], artifact: _Artifact, object_name
 
 
 def _serve_artifact(
-    request: Request,
     current_user: dict[str, Any],
     call_id: str,
     artifact_name: str,
@@ -495,7 +494,6 @@ def _serve_artifact(
         org_id=org_id,
         actor=Actor.from_user(current_user),
         target=Target("call", call_id),
-        context=request_context(request),
     )
     try:
         call = get_call_log(org_id, call_id)
@@ -527,34 +525,31 @@ def _serve_artifact(
 @router.get("/{call_id}/recording")
 def get_call_recording(
     call_id: str,
-    request: Request,
     mode: ArtifactMode = Query("view"),
     current_user: dict[str, Any] = Depends(get_current_user),
 ) -> StreamingResponse:
     """Stream the system (Pipecat) call recording from object storage."""
-    return _serve_artifact(request, current_user, call_id, "recording", mode)
+    return _serve_artifact(current_user, call_id, "recording", mode)
 
 
 @router.get("/{call_id}/provider-recording")
 def get_call_provider_recording(
     call_id: str,
-    request: Request,
     mode: ArtifactMode = Query("view"),
     current_user: dict[str, Any] = Depends(get_current_user),
 ) -> StreamingResponse:
     """Stream the carrier / provider recording from object storage."""
-    return _serve_artifact(request, current_user, call_id, "provider_recording", mode)
+    return _serve_artifact(current_user, call_id, "provider_recording", mode)
 
 
 @router.get("/{call_id}/transcript")
 def get_call_transcript(
     call_id: str,
-    request: Request,
     mode: ArtifactMode = Query("view"),
     current_user: dict[str, Any] = Depends(get_current_user),
 ) -> StreamingResponse:
     """Stream the call transcript from object storage."""
-    return _serve_artifact(request, current_user, call_id, "transcript", mode)
+    return _serve_artifact(current_user, call_id, "transcript", mode)
 
 
 def _resolve_transcript_object(org_id: str, call_id: str) -> tuple[str, str]:

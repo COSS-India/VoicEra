@@ -4,6 +4,16 @@ import { Button } from "@/components/ui/Button";
 import { Select } from "@/components/ui/Select";
 import { todayIso, type DatePreset } from "@/lib/history-filters";
 
+const PRESET_LABELS: Record<DatePreset, string> = {
+  all: "All time",
+  today: "Today",
+  "7d": "Last 7 days",
+  "30d": "Last 30 days",
+  custom: "Custom range",
+};
+
+const ALL_PRESETS: DatePreset[] = ["all", "today", "7d", "30d", "custom"];
+
 const dateInputClass =
   "h-9 rounded-v-lg border border-v-line-strong bg-white px-3.5 text-xs text-v-fg transition-colors duration-[120ms] hover:border-v-accent focus:border-v-accent focus:outline-none";
 
@@ -16,6 +26,12 @@ interface HistoryDateFilterProps {
   onDraftFromChange: (from: string) => void;
   onDraftToChange: (to: string) => void;
   onApply: () => void;
+  /** Presets offered, in order. Defaults to all of them. */
+  presets?: DatePreset[];
+  /** Earliest selectable From date (YYYY-MM-DD), e.g. to cap the range length. */
+  fromMin?: string;
+  /** Latest selectable To date (YYYY-MM-DD); defaults to today. */
+  toMax?: string;
 }
 
 /** Date preset + custom from/to drafts. Filtering only happens after Apply. */
@@ -28,6 +44,9 @@ export function HistoryDateFilter({
   onDraftFromChange,
   onDraftToChange,
   onApply,
+  presets = ALL_PRESETS,
+  fromMin,
+  toMax,
 }: HistoryDateFilterProps) {
   const max = todayIso();
 
@@ -41,11 +60,11 @@ export function HistoryDateFilter({
         value={preset}
         onChange={(e) => onPresetChange(e.target.value as DatePreset)}
       >
-        <option value="all">All time</option>
-        <option value="today">Today</option>
-        <option value="7d">Last 7 days</option>
-        <option value="30d">Last 30 days</option>
-        <option value="custom">Custom range</option>
+        {presets.map((p) => (
+          <option key={p} value={p}>
+            {PRESET_LABELS[p]}
+          </option>
+        ))}
       </Select>
       {preset === "custom" ? (
         <>
@@ -53,6 +72,7 @@ export function HistoryDateFilter({
             type="date"
             aria-label="From date"
             value={draftFrom}
+            min={fromMin}
             max={draftTo || max}
             onChange={(e) => onDraftFromChange(e.target.value)}
             className={dateInputClass}
@@ -63,7 +83,7 @@ export function HistoryDateFilter({
             aria-label="To date"
             value={draftTo}
             min={draftFrom || undefined}
-            max={max}
+            max={toMax ?? max}
             onChange={(e) => onDraftToChange(e.target.value)}
             className={dateInputClass}
           />

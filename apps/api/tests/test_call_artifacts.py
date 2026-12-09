@@ -450,7 +450,6 @@ def test_artifact_access_is_recorded(
     assert event["related"] == [{"type": "agent", "id": "agent-1", "name": "Support Bot"}]
     assert event["resource_keys"] == ["call:call-abc-123", "agent:agent-1"]
     assert event["data"] == {"object_key": f"org-1/call-abc-123/{_ARTIFACT_URLS[path][1]}"}
-    assert event["context"]["user_agent"] == "pytest"
 
 
 @_patch_db("app.services.call_log_service.get_database")

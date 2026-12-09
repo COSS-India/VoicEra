@@ -48,7 +48,6 @@ The range from `from` to `to` can be at most 366 days.
         { "type": "campaign", "id": "camp_1", "name": "Diwali OBD" }
       ],
       "outcome": "success",
-      "context": { "ip": "203.0.113.7", "user_agent": "Mozilla/5.0 ..." },
       "data": { "object_key": "transcripts/call_abc.txt" }
     }
   ],
@@ -64,7 +63,6 @@ The range from `from` to `to` can be at most 366 days.
 | `actor.role` | The role in the caller's token at the time. It can lag a membership change by up to the token lifetime |
 | `target`, `related` | `type`, `id`, and `name` when known. Names are as they were when the event was recorded. For artifact access the target is the call, and `related` holds the call's agent and, for campaign calls, its campaign. `related` is empty when the call was not found |
 | `outcome` | `success`: the access was authorised and streaming began. `failure`: refused, with the reason in `data.reason` (`call_not_found`, `artifact_missing`, `invalid_artifact_url`, `storage_unavailable`) |
-| `context` | Client IP and user agent. The IP is only the real client address when `FORWARDED_ALLOW_IPS` is configured. See [Security hardening](../guides/deployment/security-hardening) |
 | `data` | Type-specific. For artifact access, `object_key` |
 
 Errors: `400` for an invalid range, an unknown type, or an invalid cursor. `422` for a `limit` or filter value outside its bounds.
@@ -86,7 +84,7 @@ Listing events with `GET /events` is not recorded; exports are.
 
 The same filters as `GET /events`, streamed as CSV, newest first.
 
-* Columns: `id`, `ts`, `type`, `outcome`, `actor_type`, `actor_id`, `actor_role`, `target_type`, `target_id`, `target_name`, `related` (`type:id (name)` entries separated by `; `), `ip`, `user_agent`, `data`.
+* Columns: `id`, `timestamp_utc` (the event's `ts`), `type`, `outcome`, `actor_type`, `actor_id`, `actor_role`, `target_type`, `target_id`, `target_name`, `related` (`type:id (name)` entries separated by `; `), `data`.
 * Capped at `EVENTLOG_EXPORT_MAX_ROWS` (default 100,000). When rows were cut, the last line is `# truncated: export is limited to N rows`.
 * Cells starting with `=`, `+`, `-`, `@`, tab, or carriage return are prefixed with `'`, so spreadsheets do not evaluate them.
 * Each export is recorded as `events.exported` before the file streams.
