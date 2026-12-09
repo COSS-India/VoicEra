@@ -35,7 +35,11 @@ several subsystems are new.
   test panel receives. Numbers spoken as words are read as digits (English,
   Hindi and Kannada in full, digits 0–9 in eight more Indian languages), and the
   stored transcript is redacted with the whole call as context, so a number
-  split over two turns or repeated in part is caught (VE-122, VE-221).
+  split over two turns or repeated in part is caught (VE-122, VE-221). English
+  number words that speech recognition writes in Devanagari or Kannada script
+  on Hindi, Marathi and Kannada calls (`नाइन एट सेवन ...`, `फिफ्टीन ट्वेल्व
+  ट्वेंटी ट्वेंटी वन`) are read as digits too, and a spoken email whose "at"
+  was dropped is redacted when the agent asked for an email (VE-221 retest).
 - **Call recording switch and PII muting in recordings** (#243) —
   `CALL_RECORDING_ENABLED=false` turns call recording off: no system recording
   and no carrier recording. With `PII_REDACTION_ENABLED=true`, every caller

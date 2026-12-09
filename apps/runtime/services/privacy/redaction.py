@@ -3,7 +3,8 @@
 Pattern-based and dependency-free. Indic digits (Devanagari, Bengali, Gujarati,
 Tamil, Telugu, Kannada, Malayalam, Gurmukhi, Odia) and Arabic-Indic digits (Arabic,
 Urdu/Persian) are matched like ASCII digits. Numbers spoken as words ("nine eight
-seven ...", "नौ आठ ...", "ಒಂಬತ್ತು ಎಂಟು ...") are read as digits first; see
+seven ...", "नौ आठ ...", "ಒಂಬತ್ತು ಎಂಟು ...", and English said on a Hindi or
+Kannada call, "नाइन एट सेवन ...", "ನೈನ್ ಎಯ್ಟ್ ...") are read as digits first; see
 ``number_words``.
 
 Every detected item is replaced with the same placeholder, ``[REDACTED_TEXT]``,
@@ -40,7 +41,8 @@ Controlled by two environment variables, read on every call:
 
 Known limits: names and postal addresses are not detected; romanised Hindi number
 words ("ek do teen") and pair-read numbers in languages other than English, Hindi
-and Kannada are not read as digits.
+and Kannada are not read as digits. A spoken email whose "at" the speech
+recognition dropped is redacted only next to, or in reply to, the word "email".
 """
 
 from __future__ import annotations
@@ -48,6 +50,7 @@ from __future__ import annotations
 import os
 import re
 import traceback
+import unicodedata
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
@@ -117,25 +120,57 @@ _TLD = _alternation(
 )
 _SPOKEN_SEPARATOR = re.compile(rf"\s(?:{_DOT_WORD}|{_SEP_WORD})\s", re.IGNORECASE)
 _MAIL_PROVIDERS = frozenset(
-    ("gmail", "googlemail", "yahoo", "ymail", "outlook", "hotmail", "live", "msn",
-     "rediffmail", "rediff", "icloud", "me", "protonmail", "proton", "zoho", "aol")
+    fold(word)
+    for word in (
+        "gmail", "googlemail", "yahoo", "ymail", "outlook", "hotmail", "live", "msn",
+        "rediffmail", "rediff", "icloud", "me", "protonmail", "proton", "zoho", "aol",
+        # As speech recognition writes them on Hindi, Marathi and Kannada calls
+        "जीमेल", "जिमेल", "याहू", "आउटलुक", "हॉटमेल", "रेडिफमेल", "रेडिफ़मेल", "रेडिफ",
+        "आईक्लाउड", "ज़ोहो", "जोहो",
+        "ಜೀಮೇಲ್", "ಜಿಮೇಲ್", "ಜಿಮೈಲ್", "ಯಾಹೂ", "ಔಟ್ಲುಕ್", "ಹಾಟ್ಮೇಲ್", "ರೆಡಿಫ್ಮೇಲ್",
+    )
 )
 
+# Precomposed Devanagari letters with a nukta (U+0958-U+095F). Speech recognition
+# may write either these or the letter followed by the nukta sign, and NFC keeps
+# them apart, so a month written with a nukta is listed in both forms.
+_NUKTA = chr(0x093C)
+_PRECOMPOSED = {base + _NUKTA: chr(code) for base, code in zip("कखगजडढफय", range(0x0958, 0x0960))}
+
+
+def _nukta_forms(words: Iterable[str]) -> list[str]:
+    forms = []
+    for word in words:
+        decomposed = unicodedata.normalize("NFD", word)
+        composed = decomposed
+        for pair, single in _PRECOMPOSED.items():
+            composed = composed.replace(pair, single)
+        forms += [word, decomposed, composed, decomposed.replace(_NUKTA, "")]
+    return forms
+
+
 _MONTH = _alternation(
-    (
-        "january", "february", "march", "april", "may", "june", "july", "august",
-        "september", "october", "november", "december", "jan", "feb", "mar", "apr",
-        "jun", "jul", "aug", "sep", "sept", "oct", "nov", "dec",
-        # Hindi
-        "जनवरी", "फरवरी", "फ़रवरी", "मार्च", "अप्रैल", "अप्रेल", "मई", "जून", "जुलाई",
-        "अगस्त", "सितंबर", "सितम्बर", "अक्टूबर", "अक्तूबर", "नवंबर", "नवम्बर",
-        "दिसंबर", "दिसम्बर",
-        # Marathi
-        "जानेवारी", "फेब्रुवारी", "एप्रिल", "मे", "जुलै", "ऑगस्ट", "सप्टेंबर",
-        "ऑक्टोबर", "नोव्हेंबर", "डिसेंबर",
-        # Kannada
-        "ಜನವರಿ", "ಫೆಬ್ರವರಿ", "ಫೆಬ್ರುವರಿ", "ಮಾರ್ಚ್", "ಏಪ್ರಿಲ್", "ಮೇ", "ಜೂನ್", "ಜುಲೈ",
-        "ಆಗಸ್ಟ್", "ಸೆಪ್ಟೆಂಬರ್", "ಅಕ್ಟೋಬರ್", "ನವೆಂಬರ್", "ಡಿಸೆಂಬರ್",
+    _nukta_forms(
+        (
+            "january", "february", "march", "april", "may", "june", "july", "august",
+            "september", "october", "november", "december", "jan", "feb", "mar", "apr",
+            "jun", "jul", "aug", "sep", "sept", "oct", "nov", "dec",
+            # Hindi
+            "जनवरी", "फरवरी", "फ़रवरी", "मार्च", "अप्रैल", "अप्रेल", "मई", "जून", "जुलाई",
+            "अगस्त", "सितंबर", "सितम्बर", "अक्टूबर", "अक्तूबर", "नवंबर", "नवम्बर",
+            "दिसंबर", "दिसम्बर",
+            # Marathi
+            "जानेवारी", "फेब्रुवारी", "एप्रिल", "मे", "जुलै", "ऑगस्ट", "सप्टेंबर",
+            "ऑक्टोबर", "नोव्हेंबर", "डिसेंबर",
+            # English month names as speech recognition writes them in Devanagari
+            "जनुअरी", "जेनुअरी", "जैनुअरी", "फ़ेब्रुअरी", "फेब्रुअरी", "अगस्ट",
+            "सेप्टेंबर", "सेप्टेम्बर", "सेपटेम्बर", "अक्टोबर",
+            "नवेंबर", "नवेम्बर", "नोवेंबर", "नोवेम्बर", "डिसेम्बर", "दिसेंबर", "दिसेम्बर",
+            # Kannada
+            "ಜನವರಿ", "ಫೆಬ್ರವರಿ", "ಫೆಬ್ರುವರಿ", "ಮಾರ್ಚ್", "ಏಪ್ರಿಲ್", "ಮೇ", "ಜೂನ್", "ಜುಲೈ",
+            "ಆಗಸ್ಟ್", "ಸೆಪ್ಟೆಂಬರ್", "ಅಕ್ಟೋಬರ್", "ನವೆಂಬರ್", "ಡಿಸೆಂಬರ್",
+            "ಜನುವರಿ", "ಜಾನುವರಿ", "ಫೆಬ್ರುಅರಿ", "ಅಗಸ್ಟ್", "ಆಕ್ಟೋಬರ್", "ನೊವೆಂಬರ್",
+        )
     )
 )
 _DAY = r"(?:0?[1-9]|[12]\d|3[01])"
@@ -166,9 +201,17 @@ _EMAIL_WORDS = re.compile(
     rf"{_AT}(?P<domain>{_TOKEN}(?:{_DOT}{_TOKEN}){{0,3}}){_DOT}{_TLD}{_NOT_WORD_AFTER}",
     re.IGNORECASE,
 )
+# A spoken email whose "at" the speech recognition dropped: "asha dot rao example
+# dot com", "आशा डॉट राव जीमेल डॉट कॉम" (VE-221 retest). Accepted only next to,
+# or in reply to, the word "email"; see _email_no_at_ok.
+_EMAIL_NO_AT = re.compile(
+    rf"{_NOT_WORD_BEFORE}(?P<local>(?:[a-z0-9] ){{1,29}}[a-z0-9]|{_TOKEN}(?:{_LOCAL_SEP}{_TOKEN}){{0,4}})"
+    rf"\s+(?P<domain>{_TOKEN}(?:{_DOT}{_TOKEN}){{0,3}}){_DOT}{_TLD}{_NOT_WORD_AFTER}",
+    re.IGNORECASE,
+)
 
 _PATTERNS: dict[str, tuple[re.Pattern[str], ...]] = {
-    "EMAIL": (_EMAIL_TYPED, _EMAIL_WORDS),
+    "EMAIL": (_EMAIL_TYPED, _EMAIL_WORDS, _EMAIL_NO_AT),
     # 13-19 digits together, 4-4-4-4, 4-6-5, or one digit at a time; Luhn-checked.
     "CARD": (
         re.compile(
@@ -378,8 +421,26 @@ def _email_words_ok(match: re.Match[str], hints: set[str]) -> bool:
         return True
     if _SPOKEN_SEPARATOR.search(local):
         return True
-    provider = re.split(r"[\s.]+", match.group("domain").strip())[0].casefold()
-    return provider in _MAIL_PROVIDERS or "EMAIL" in hints
+    return _mail_provider(match) or "EMAIL" in hints
+
+
+def _mail_provider(match: re.Match[str]) -> bool:
+    return fold(re.split(r"[\s.]+", match.group("domain").strip())[0]) in _MAIL_PROVIDERS
+
+
+def _email_no_at_ok(match: re.Match[str], hints: set[str]) -> bool:
+    """An email with no "at" needs the word "email" nearby, and a name that looks
+    like one (a dot, underscore, digits, or spelled out) or a known mail provider.
+
+    Without "at", "visit voicera dot world" and "use gmail dot com" have the same
+    shape as an email, so the bar is higher than for ``_email_words_ok``.
+    """
+    if "EMAIL" not in hints:
+        return False
+    local = match.group("local")
+    if re.fullmatch(r"(?:\w )+\w", local) or re.search(r"[\d._-]", local):
+        return True
+    return bool(_SPOKEN_SEPARATOR.search(local)) or _mail_provider(match)
 
 
 def _pairable(run: Run) -> bool:
@@ -474,6 +535,8 @@ def _find(text: str, wanted: Sequence[str], *, mode: Mode, hints: set[str]) -> _
                 if entity == "AADHAAR" and not _verhoeff_ok(digits):
                     continue
                 if pattern is _EMAIL_WORDS and not _email_words_ok(match, hints):
+                    continue
+                if pattern is _EMAIL_NO_AT and not _email_no_at_ok(match, hints):
                     continue
                 if entity == "NUMBER" and _is_amount(norm.text, *match.span()):
                     continue

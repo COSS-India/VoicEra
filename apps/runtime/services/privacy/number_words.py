@@ -16,9 +16,17 @@ Covered:
 - English, Hindi and Kannada: digits, teens, tens and their compounds
   ("ninety eight", "अट्ठानवे", "ತೊಂಬತ್ತೆಂಟು"), "double"/"triple", and years
   ("twenty twenty one", "two thousand five", "दो हज़ार इक्कीस").
+- English number words written in Devanagari or Kannada script, which is how
+  speech recognition writes English said on a Hindi, Marathi or Kannada call:
+  "नाइन एट सेवन सिक्स", "फिफ्टीन ... ट्वेंटी ट्वेंटी वन", "ನೈನ್ ಎಯ್ಟ್ ಸೆವೆನ್".
+  Digits, teens, tens, "double"/"triple", "thousand" and "hundred", the same as
+  English in Latin letters.
 - Marathi, Bengali, Gujarati, Punjabi, Odia, Tamil, Telugu and Malayalam:
   the digits zero to nine, the way phone numbers and IDs are usually read out.
 - English ordinals ("fifteenth"), so dates like "fifteenth December" resolve.
+
+"एट" is both "eight" and "at" in Devanagari. In a spoken email ("नाम एट जीमेल
+डॉट कॉम", "एट द रेट") it is left as a word, so the email can still be found.
 
 Quantities are left alone: spoken numbers right before a quantity word
 ("hundred", "सौ", "लाख", "ನೂರು") or a unit ("rupees", "किलो", "ರೂಪಾಯಿ"), or right
@@ -124,6 +132,10 @@ UNIT_WORDS = frozenset(
         "रुपये", "रुपए", "रुपया", "रुपयों", "रु", "पैसे", "किलो", "ग्राम", "क्विंटल", "टन",
         "लीटर", "एकड़", "एकर", "हेक्टेयर", "बोरी", "प्रतिशत", "दिन", "महीने", "साल",
         "ರೂಪಾಯಿ", "ರೂ", "ಕೆಜಿ", "ಕಿಲೋ", "ಕ್ವಿಂಟಾಲ್", "ಎಕರೆ", "ಲೀಟರ್", "ದಿನ", "ವರ್ಷ",
+        # English units written in Devanagari or Kannada script
+        "रुपीज़", "रुपीस", "रूपीज़", "किलोज़", "ग्राम्स", "लीटर्स", "एकड़्स", "परसेंट",
+        "डेज़", "मंथ्स", "इयर्स", "ईयर्स", "मिनट्स", "आवर्स",
+        "ರುಪೀಸ್", "ಕಿಲೋಸ್", "ಪರ್ಸೆಂಟ್", "ಡೇಸ್", "ಮಂತ್ಸ್", "ಇಯರ್ಸ್",
     )
 )
 # Words before a number that make it an amount.
@@ -203,6 +215,84 @@ for _tens, _words in _KANNADA_TENS.items():
                 # "ಇಪ್ಪತ್ಮೂರು" as well as "ಇಪ್ಪತ್ತಮೂರು".
                 _add(_PAIR, _tens + _unit, _word[:-2] + _endings[0])
 
+# English number words written in Devanagari (Hindi, Marathi) and Kannada
+# script. On a Hindi or Kannada call the speech recognition writes English the
+# caller says in that script: "nine eight seven six" comes back as
+# "नाइन एट सेवन सिक्स" (VE-221 retest, 03 Dec 2026). Common spelling variants
+# are listed; nukta, chandrabindu and joiner differences are handled by fold().
+_ENGLISH_IN_DEVANAGARI: dict[int, tuple[str, ...]] = {
+    0: ("जीरो", "ज़ीरो", "जिरो", "ज़िरो", "झिरो", "झीरो", "जेरो", "ज़ेरो"),
+    1: ("वन", "वॅन"),
+    2: ("टू", "टु"),
+    3: ("थ्री", "थ्रि"),
+    4: ("फोर", "फ़ोर", "फॉर", "फ़ॉर"),
+    5: ("फाइव", "फ़ाइव", "फाईव", "फाइव्ह", "फाईव्ह"),
+    6: ("सिक्स",),
+    7: ("सेवन", "सेवेन", "सेव्हन"),
+    8: ("एट", "एइट", "एईट"),
+    9: ("नाइन", "नाईन", "नायन"),
+    10: ("टेन",),
+    11: ("इलेवन", "इलेवेन", "इलेव्हन"),
+    12: ("ट्वेल्व", "ट्वेल्व्ह", "ट्वेल्भ", "ट्वेल्फ"),
+    13: ("थर्टीन", "थर्टिन"),
+    14: ("फोर्टीन", "फ़ोर्टीन", "फोर्टिन"),
+    15: ("फिफ्टीन", "फ़िफ़्टीन", "फिफ्टिन"),
+    16: ("सिक्सटीन", "सिक्स्टीन", "सिक्सटिन"),
+    17: ("सेवनटीन", "सेवेनटीन", "सेवंटीन", "सेव्हनटीन"),
+    18: ("एटीन", "एइटीन", "एट्टीन"),
+    19: ("नाइनटीन", "नाइंटीन", "नाईनटीन"),
+    20: ("ट्वेंटी", "ट्वेन्टी", "ट्वेंटि", "ट्वेन्टि"),
+    30: ("थर्टी", "थर्टि"),
+    40: ("फोर्टी", "फ़ोर्टी", "फोर्टि"),
+    50: ("फिफ्टी", "फ़िफ़्टी", "फिफ्टि"),
+    60: ("सिक्सटी", "सिक्स्टी"),
+    70: ("सेवंटी", "सेवेंटी", "सेवनटी", "सेवेन्टी", "सेव्हंटी"),
+    80: ("एटी", "एइटी", "एट्टी"),
+    90: ("नाइंटी", "नाइनटी", "नाइन्टी", "नाईंटी"),
+}
+_ENGLISH_IN_KANNADA: dict[int, tuple[str, ...]] = {
+    0: ("ಜೀರೋ", "ಝೀರೋ", "ಜಿರೋ", "ಝಿರೋ"),
+    1: ("ವನ್", "ಒನ್"),
+    2: ("ಟೂ", "ಟು"),
+    3: ("ತ್ರೀ", "ಥ್ರೀ"),
+    4: ("ಫೋರ್", "ಫೊರ್"),
+    5: ("ಫೈವ್",),
+    6: ("ಸಿಕ್ಸ್",),
+    7: ("ಸೆವೆನ್", "ಸೆವನ್"),
+    8: ("ಎಯ್ಟ್", "ಏಟ್", "ಎಟ್"),
+    9: ("ನೈನ್",),
+    10: ("ಟೆನ್",),
+    11: ("ಇಲೆವೆನ್", "ಇಲೆವನ್"),
+    12: ("ಟ್ವೆಲ್ವ್",),
+    13: ("ಥರ್ಟೀನ್", "ತರ್ಟೀನ್"),
+    14: ("ಫೋರ್ಟೀನ್",),
+    15: ("ಫಿಫ್ಟೀನ್",),
+    16: ("ಸಿಕ್ಸ್ಟೀನ್",),
+    17: ("ಸೆವೆಂಟೀನ್", "ಸೆವೆನ್ಟೀನ್"),
+    18: ("ಎಯ್ಟೀನ್", "ಏಟೀನ್"),
+    19: ("ನೈನ್ಟೀನ್", "ನೈಂಟೀನ್"),
+    20: ("ಟ್ವೆಂಟಿ", "ಟ್ವೆನ್ಟಿ"),
+    30: ("ಥರ್ಟಿ", "ತರ್ಟಿ"),
+    40: ("ಫೋರ್ಟಿ",),
+    50: ("ಫಿಫ್ಟಿ",),
+    60: ("ಸಿಕ್ಸ್ಟಿ",),
+    70: ("ಸೆವೆಂಟಿ", "ಸೆವೆನ್ಟಿ"),
+    80: ("ಎಯ್ಟಿ", "ಏಟಿ"),
+    90: ("ನೈಂಟಿ", "ನೈನ್ಟಿ"),
+}
+for _table in (_ENGLISH_IN_DEVANAGARI, _ENGLISH_IN_KANNADA):
+    for _value, _words in _table.items():
+        _add(_kind_for(_value), _value, *_words)
+_add(_OH, 0, "ओ", "ಓ")
+_add(_THOUSAND, 1000, "थाउज़ेंड", "थाउजेंड", "थाउसेंड", "थाउज़ंड", "थाउजंड", "ಥೌಸಂಡ್", "ಥೌಸೆಂಡ್")
+_add(_AND, 0, "एंड", "ऐंड", "ಅಂಡ್", "ಆಂಡ್")
+_add(_SCALE, 100, "हंड्रेड", "हन्ड्रेड", "ಹಂಡ್ರೆಡ್", "लाख्स", "क्रोर")
+
+# "एट" (eight) is also how "at" is written in a spoken email: "नाम एट जीमेल डॉट
+# कॉम", "एट द रेट". Followed by "the rate", or by a word and a spoken "dot", it is
+# "at", so the email pattern can still find it.
+_AT_LOOKALIKES = frozenset(fold(word) for word in ("एट", "एइट", "एईट", "ಎಟ್", "ಏಟ್", "ಎಯ್ಟ್"))
+
 # Other supported Indic languages: digits zero to nine.
 _OTHER_DIGITS: dict[str, tuple[tuple[str, ...], ...]] = {
     "marathi": (("शून्य",), ("एक",), ("दोन",), ("तीन",), ("चार",), ("पाच",),
@@ -239,6 +329,12 @@ _add(_TEEN, 10, "दहा")
 WORD_CHAR = r"[^\W\d_]|[\u0900-\u0963\u0966-\u0d7f\u200c\u200d]"
 WORD = rf"(?:{WORD_CHAR})+"
 _TOKEN = re.compile(rf"(?P<word>{WORD})|(?P<digits>\d+)")
+# What follows "at" in a spoken email: "the rate", or a domain word and a spoken
+# "dot" ("एट जीमेल डॉट कॉम"). See _AT_LOOKALIKES.
+_AFTER_EMAIL_AT = re.compile(
+    rf"\s+(?:(?:the|द|दी|ದ)\s+(?:rate|रेट|ರೇಟ್)|{WORD}\s+(?:dot|period|डॉट|डोट|डाट|ಡಾಟ್)\s)",
+    re.IGNORECASE,
+)
 # Between two number tokens of one run: spaces, commas, hyphens, full stops.
 _JOINABLE_GAP = re.compile(r"[ \t,.\-–]*")
 
@@ -326,7 +422,10 @@ def _tokens(text: str) -> list[_Token]:
         if match.group("digits"):
             token = _Token(match.start(), match.end(), "digits", 0, match.group())
         else:
-            kind, value = _LEXICON.get(fold(match.group()), ("", 0))
+            key = fold(match.group())
+            kind, value = _LEXICON.get(key, ("", 0))
+            if key in _AT_LOOKALIKES and _AFTER_EMAIL_AT.match(text, match.end()):
+                kind, value = "", 0  # "at" in a spoken email, not "eight"
             token = _Token(match.start(), match.end(), kind, value, match.group())
         # "twenty first" is one ordinal, 21st.
         previous = tokens[-1] if tokens else None
