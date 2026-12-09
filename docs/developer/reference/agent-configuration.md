@@ -91,7 +91,7 @@ Online detection speaks `user_online_detection_message` up to `user_online_detec
 `vad` is read by `vad_params_from_behaviour()` in `apps/runtime/services/pipecat/vad.py` and passed into Pipecat's `SileroVADAnalyzer`. Missing or partial objects fall back to the VoicEra defaults above so existing agents without a `vad` block keep the previous hardcoded behaviour.
 
 <Note>
-`call_timeout_seconds` is accepted, validated, and stored, but nothing in `apps/runtime` reads it. There is no hard call-duration limit in the pipeline. Enforce a ceiling at your telephony provider if you need one.
+`call_timeout_seconds` is a hard limit: the runtime ends the call this many seconds after it starts (for phone calls, from when the media stream opens, so ringing doesn't count). At the limit no new model reply starts, the agent's `user_online_detection_closing_message` is said if set, and the call ends gracefully; if it hasn't ended 20 seconds later it is cancelled. `null` or `0` = no limit.
 </Note>
 
 ### Example from the model

@@ -49,6 +49,7 @@ class PipelineComponents:
     context: LLMContext
     transcript_writer: TranscriptWriter | None = None
     metrics_writer: CallMetricsWriter | None = None
+    call_ending_gate: Any | None = None
 
 
 def build_pipeline_components(
@@ -192,4 +193,5 @@ def build_pipeline_components(
         llm=llm,
         audiobuffer=audiobuffer,
         context=context,
+        call_ending_gate=call_ending_gate,
     )

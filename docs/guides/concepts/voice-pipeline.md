@@ -84,7 +84,7 @@ The behaviour fields are defined on `AgentBehaviour` in `apps/api/app/models/sch
 | `vad` | `VadSettings` | `{confidence: 0.3, start_secs: 0.1, stop_secs: 0.4, min_volume: 0.5}` | see nested | Silero VAD params for turn detection via `vad_params_from_behaviour()`. |
 
 <Note>
-`call_timeout_seconds` is accepted and stored by the API but no code in `apps/runtime` reads it. There is currently no hard call-duration cap enforced by the pipeline. Cap call length at your telephony provider, or by [campaign](campaigns) controls, until this lands.
+`call_timeout_seconds` is a hard limit: the runtime ends the call this many seconds after it starts (for phone calls, from when the media stream opens, so ringing doesn't count). At the limit no new model reply starts, the agent's `user_online_detection_closing_message` is said if set, and the call ends gracefully; if it hasn't ended 20 seconds later it is cancelled. `null` or `0` = no limit.
 </Note>
 
 The runtime coerces missing values rather than rejecting them. `user_online_detection_seconds` falls back to `10`, `user_online_detection_repeats` to `1`, and `user_silence_hangup_seconds` to `0` — see `online_detection_from_behaviour()` in `idle.py`.
