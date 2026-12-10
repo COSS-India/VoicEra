@@ -18,8 +18,10 @@ the stack requires. See [`docs/guides/quickstart/install-and-run.md`](docs/guide
 There is no `pip install -e .`; `pyproject.toml` is a placeholder. Install per app:
 
 ```bash
-pip install -r apps/api/requirements.txt
-pip install -r apps/runtime/requirements.txt
+python -m venv .venv-api
+.venv-api/bin/pip install -r apps/api/requirements.lock
+python -m venv .venv-runtime
+.venv-runtime/bin/pip install -r apps/runtime/requirements.txt
 ```
 
 ## 🔁 Workflow

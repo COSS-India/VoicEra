@@ -229,7 +229,7 @@ def _default_cases(provider: str) -> list[tuple[str, str, str, str]]:
 
 _CLOUD_CASES = [
     case
-    for provider in ("cartesia", "deepgram", "elevenlabs", "openai", "sarvam")
+    for provider in ("cartesia", "deepgram", "elevenlabs", "gnani", "openai", "sarvam")
     for case in _default_cases(provider)
 ]
 

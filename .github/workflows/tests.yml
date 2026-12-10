@@ -44,7 +44,7 @@ jobs:
           - suite: runtime
             python: "3.11"
             workdir: .
-            install: -r apps/api/requirements.lock -r apps/runtime/requirements.txt pytest pytest-asyncio pytest-cov
+            install: -r apps/runtime/requirements.txt pytest pytest-asyncio pytest-cov
             tests: apps/runtime/tests
             cov: apps/runtime
             #  - Indic Orpheus TTS sample-rate handling changed (12bc440,
@@ -57,7 +57,7 @@ jobs:
           - suite: providers
             python: "3.11"
             workdir: .
-            install: -r apps/api/requirements.lock -r apps/runtime/requirements.txt pytest pytest-asyncio pytest-cov
+            install: -r apps/runtime/requirements.txt google-auth[requests] pytest pytest-asyncio pytest-cov
             tests: apps/providers/tests
             cov: apps/providers
             #  - Same bulbul:v2 -> bulbul:v3 catalogue change as the api suite.
@@ -67,7 +67,7 @@ jobs:
           - suite: telephony
             python: "3.11"
             workdir: .
-            install: -r apps/api/requirements.lock -r apps/runtime/requirements.txt pytest pytest-asyncio pytest-cov
+            install: -r apps/runtime/requirements.txt pytest pytest-asyncio pytest-cov
             tests: apps/telephony/tests
             cov: apps/telephony
             #  - Vodafone Idea schema gained pull_username / pull_password
