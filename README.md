@@ -50,7 +50,7 @@ cd VoicEra
 
 `./scripts/start-application-services.sh $(ARGS)` creates the environment, generates required secrets, and starts the stack.
 
-> **Security:** Do not deploy to any internet-facing environment before rotating all secrets in `.env`. On a fresh clone the script generates `SECRET_KEY`, `INTERNAL_API_KEY`, `PROVIDER_AUTH_ENCRYPTION_KEY`, and the MongoDB, MinIO, and Redis passwords automatically — but only for values left blank, so never copy a `.env` from another install. Installs created before these were blanked in `.env.example` must rotate them; see [Environment variables](docs/developer/reference/environment-variables.md).
+> **Security:** Do not deploy to any internet-facing environment before rotating all secrets in `.env`. On a fresh clone the script generates `SECRET_KEY`, `INTERNAL_API_KEY`, `PROVIDER_AUTH_ENCRYPTION_KEY`, and the MongoDB, object storage, and Redis passwords automatically — but only for values left blank, so never copy a `.env` from another install. Installs created before these were blanked in `.env.example` must rotate them; see [Environment variables](docs/developer/reference/environment-variables.md).
 
 Once running:
 
@@ -60,7 +60,7 @@ Once running:
 | API | `http://localhost:8000` |
 | OpenAPI | `http://localhost:8000/docs` |
 | Runtime | `http://localhost:7860` |
-| MinIO | `http://localhost:9001` |
+| MinIO console (`STORAGE_PROVIDER=minio`) | `http://localhost:9001` |
 | FerretDB | `http://localhost:27018` |
 
 ```bash
@@ -86,7 +86,7 @@ flowchart LR
   A --> R
 
   A --> DB[("FerretDB<br/>PostgreSQL")]
-  A --> S[("MinIO<br/>Media & artifacts")]
+  A --> S[("S3 object storage<br/>Media & artifacts")]
   A --> Q[("Redis")]
   Q --> W["Workers"]
 
@@ -165,6 +165,36 @@ Model Server
   ├── TTS
   └── LLM
 ```
+
+### Object storage
+
+The API and runtime use **boto3** against S3-compatible storage for call recordings, transcripts, campaign CSVs, and knowledge-base PDFs. Short voice-preview clips from the agent builder use a **separate** bucket (`TTS_PREVIEW_BUCKET`) so a 7-day expiry rule never deletes call artifacts.
+
+Pick a backend when you start the stack (`make application-up` prompts if unset, or pass `STORAGE_PROVIDER=…`):
+
+| Provider | What runs |
+|---|---|
+| `minio` (default) | Local MinIO via Compose profile `local-minio` |
+| `rustfs` / `seaweedfs` / `ceph` | Compose profiles in `docker-compose.yaml` (`local-rustfs`, …) |
+| `s3` | External bucket (e.g. AWS S3); no storage container |
+
+Config uses `S3_*` (each falls back to the older `MINIO_*` name): `S3_BUCKET`, `TTS_PREVIEW_BUCKET`, `S3_REGION`, `S3_ENDPOINT` (empty for AWS), `S3_ACCESS_KEY` / `S3_SECRET_KEY` (or leave both empty for an IAM role), and `S3_SECURE`.
+
+**Local (`minio`):** keep the defaults. `minio-init` creates both buckets and the preview lifecycle rule.
+
+**External (`s3`):** set the vars in `.env` first. The start script rejects `S3_BUCKET=voicera-local-dev` and `S3_ACCESS_KEY=minioadmin`. Selecting `s3` does **not** create buckets by itself.
+
+After the stack (or API image) exists, create and verify buckets with:
+
+```bash
+make s3-setup-bucket
+```
+
+That command uses your `.env` credentials to create `S3_BUCKET` and `TTS_PREVIEW_BUCKET` if missing, put/get/delete a probe object in each, and apply the 7-day expiry on the preview bucket. Skip creation with `ARGS=--verify-only`, or skip the preview bucket with `ARGS=--no-tts`. Not required if both buckets already exist and are writable; still useful as a connectivity check.
+
+To switch providers, change `STORAGE_PROVIDER` and re-run `make application-up`. Bundled stores rewrite `S3_ENDPOINT` / `S3_SECURE`; existing keys and bucket names are reused — swap AWS credentials back to local ones (or the reverse) when you change backends.
+
+[Environment variables →](https://voicera.mintlify.app/docs/developer/reference/environment-variables) · [Production S3 →](https://voicera.mintlify.app/docs/guides/deployment/production)
 
 ## Built for low-resource languages
 

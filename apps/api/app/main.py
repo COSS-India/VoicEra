@@ -26,6 +26,7 @@ from app.routers import (
     phone_numbers,
     rag,
     sla,
+    tts_preview,
     users,
 )
 
@@ -168,6 +169,7 @@ app.include_router(sla.router, prefix=settings.API_V1_PREFIX)
 app.include_router(knowledge.router, prefix=settings.API_V1_PREFIX)
 app.include_router(rag.router, prefix=settings.API_V1_PREFIX)
 app.include_router(events.router, prefix=settings.API_V1_PREFIX)
+app.include_router(tts_preview.router, prefix=settings.API_V1_PREFIX)
 
 
 @app.get("/", tags=["system"])

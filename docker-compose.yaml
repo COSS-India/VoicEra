@@ -1,13 +1,19 @@
 # Voicera local stack — prefer the helper script over a bare `docker compose up`.
 #
-#   ./scripts/start_docker.sh
+#   ./scripts/start-application-services.sh
 #
-# The script ensures a root .env with required secrets, then starts this compose
-# file. Running `docker compose up` against a fresh checkout without .env will
-# fail or come up misconfigured (SECRET_KEY / INTERNAL_API_KEY / PROVIDER_AUTH_ENCRYPTION_KEY).
-# MONGODB_PASSWORD, MINIO_ROOT_PASSWORD, MINIO_SECRET_KEY and REDIS_PASSWORD have no
-# fallback either: Compose refuses to start until they are set, rather than
-# running on publicly known passwords.
+# The script ensures a root .env with required secrets and selects
+# STORAGE_PROVIDER (Compose profiles in this file):
+#   s3                         external S3 bucket; no storage profile
+#   minio                      --profile local-minio
+#   rustfs                     --profile local-rustfs
+#   seaweedfs                  --profile local-seaweedfs
+#   ceph                       --profile local-ceph (demo image; linux/amd64)
+# Running `docker compose up` against a fresh checkout without .env will fail or
+# come up misconfigured (SECRET_KEY / INTERNAL_API_KEY / PROVIDER_AUTH_ENCRYPTION_KEY).
+# MONGODB_PASSWORD, the bundled store secret (S3_SECRET_KEY / MINIO_SECRET_KEY)
+# and REDIS_PASSWORD have no fallback either: Compose refuses to start until
+# they are set, rather than running on publicly known passwords.
 #
 # Container names use the voicera_oss_* prefix for a stable, unique identity.
 
@@ -79,11 +85,14 @@ services:
       INTERNAL_API_KEY: "${INTERNAL_API_KEY:-}"
       PROVIDER_AUTH_ENCRYPTION_KEY: "${PROVIDER_AUTH_ENCRYPTION_KEY:-}"
       FRONTEND_URL: "${FRONTEND_URL:-http://localhost:3000}"
-      MINIO_ENDPOINT: minio:9000
-      MINIO_ACCESS_KEY: "${MINIO_ACCESS_KEY:-minioadmin}"
-      MINIO_SECRET_KEY: "${MINIO_SECRET_KEY:?MINIO_SECRET_KEY must be set (run scripts/start-application-services.sh to generate it)}"
-      MINIO_BUCKET: "${MINIO_BUCKET:-voicera-calls}"
-      MINIO_SECURE: "false"
+      S3_ENDPOINT: "${S3_ENDPOINT:-${MINIO_ENDPOINT:-}}"
+      S3_ACCESS_KEY: "${S3_ACCESS_KEY:-${MINIO_ACCESS_KEY:-}}"
+      S3_SECRET_KEY: "${S3_SECRET_KEY:-${MINIO_SECRET_KEY:-}}"
+      S3_BUCKET: "${S3_BUCKET:-${MINIO_BUCKET:-voicera-local-dev}}"
+      S3_SECURE: "${S3_SECURE:-${MINIO_SECURE:-false}}"
+      S3_REGION: "${S3_REGION:-us-east-1}"
+      S3_LEGACY_KEY_PREFIX: "${S3_LEGACY_KEY_PREFIX:-}"
+      TTS_PREVIEW_BUCKET: "${TTS_PREVIEW_BUCKET:-voicera-tts-preview}"
       CHROMA_BASE_DIR: /app/app/rag/chroma_data
       KB_EMBEDDING_API_KEY: "${KB_EMBEDDING_API_KEY:-}"
       KB_EMBEDDING_MODEL: "${KB_EMBEDDING_MODEL:-text-embedding-3-small}"
@@ -111,52 +120,6 @@ services:
     networks:
       - app-network
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
-
-  minio:
-    image: pgsty/silo:RELEASE.2026-09-16T00-00-00Z
-    container_name: voicera_oss_minio
-    restart: unless-stopped
-    command: server /data --console-address ":9001"
-    ports:
-      - "${MINIO_API_PORT:-9000}:9000"
-      - "${MINIO_CONSOLE_PORT:-9001}:9001"
-    environment:
-      MINIO_ROOT_USER: "${MINIO_ROOT_USER:-minioadmin}"
-      MINIO_ROOT_PASSWORD: "${MINIO_ROOT_PASSWORD:?MINIO_ROOT_PASSWORD must be set (run scripts/start-application-services.sh to generate it)}"
-      MINIO_KMS_SECRET_KEY: "${MINIO_KMS_SECRET_KEY:-}"
-    logging:
-      driver: "json-file"
-      options:
-        max-size: "10m"
-        max-file: "3"
-    volumes:
-      - voicera_oss_minio_data:/data
-    networks:
-      - app-network
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
-      start_period: 10s
-
-  minio-init:
-    image: pgsty/mc:RELEASE.2026-09-16T00-00-00Z
-    container_name: voicera_oss_minio_init
-    depends_on:
-      minio:
-        condition: service_healthy
-    environment:
-      MINIO_ROOT_USER: "${MINIO_ROOT_USER:-minioadmin}"
-      MINIO_ROOT_PASSWORD: "${MINIO_ROOT_PASSWORD:?MINIO_ROOT_PASSWORD must be set (run scripts/start-application-services.sh to generate it)}"
-      MINIO_BUCKET: "${MINIO_BUCKET:-voicera-calls}"
-    entrypoint: >
-      /bin/sh -c "
-      mc alias set local http://minio:9000 $$MINIO_ROOT_USER $$MINIO_ROOT_PASSWORD &&
-      mc mb local/$$MINIO_BUCKET --ignore-existing
-      "
-    networks:
-      - app-network
 
   redis:
     image: redis:7
@@ -196,11 +159,13 @@ services:
       SECRET_KEY: "${SECRET_KEY:?SECRET_KEY must be set to a strong secret}"
       INTERNAL_API_KEY: "${INTERNAL_API_KEY:-}"
       PROVIDER_AUTH_ENCRYPTION_KEY: "${PROVIDER_AUTH_ENCRYPTION_KEY:-}"
-      MINIO_ENDPOINT: minio:9000
-      MINIO_ACCESS_KEY: "${MINIO_ACCESS_KEY:-minioadmin}"
-      MINIO_SECRET_KEY: "${MINIO_SECRET_KEY:?MINIO_SECRET_KEY must be set (run scripts/start-application-services.sh to generate it)}"
-      MINIO_BUCKET: "${MINIO_BUCKET:-voicera-calls}"
-      MINIO_SECURE: "false"
+      S3_ENDPOINT: "${S3_ENDPOINT:-${MINIO_ENDPOINT:-}}"
+      S3_ACCESS_KEY: "${S3_ACCESS_KEY:-${MINIO_ACCESS_KEY:-}}"
+      S3_SECRET_KEY: "${S3_SECRET_KEY:-${MINIO_SECRET_KEY:-}}"
+      S3_BUCKET: "${S3_BUCKET:-${MINIO_BUCKET:-voicera-local-dev}}"
+      S3_SECURE: "${S3_SECURE:-${MINIO_SECURE:-false}}"
+      S3_REGION: "${S3_REGION:-us-east-1}"
+      S3_LEGACY_KEY_PREFIX: "${S3_LEGACY_KEY_PREFIX:-}"
       REDIS_URL: "redis://:${REDIS_PASSWORD:?REDIS_PASSWORD must be set (run scripts/start-application-services.sh to generate it)}@redis:6379"
       VOICE_SERVER_BASE_URL: "${VOICE_SERVER_BASE_URL:-http://localhost:7860}"
     logging:
@@ -272,7 +237,17 @@ services:
       - "host.docker.internal:host-gateway"
     environment:
       API_BASE_URL: http://api:8000/api/v1
-      MINIO_ENDPOINT: minio:9000
+      S3_ENDPOINT: "${S3_ENDPOINT:-${MINIO_ENDPOINT:-}}"
+      S3_ACCESS_KEY: "${S3_ACCESS_KEY:-${MINIO_ACCESS_KEY:-}}"
+      S3_SECRET_KEY: "${S3_SECRET_KEY:-${MINIO_SECRET_KEY:-}}"
+      S3_BUCKET: "${S3_BUCKET:-${MINIO_BUCKET:-voicera-local-dev}}"
+      S3_SECURE: "${S3_SECURE:-${MINIO_SECURE:-false}}"
+      S3_REGION: "${S3_REGION:-us-east-1}"
+      S3_LEGACY_KEY_PREFIX: "${S3_LEGACY_KEY_PREFIX:-}"
+      S3_ENCRYPTION: "${S3_ENCRYPTION:-${MINIO_ENCRYPTION:-none}}"
+      STORAGE_PROVIDER: "${STORAGE_PROVIDER:-minio}"
+      # Private dir; NLTK refuses the group-writable tree under /app.
+      NLTK_DATA: /usr/local/share/nltk_data
       INTERNAL_API_KEY: "${INTERNAL_API_KEY:-}"
       MODEL_SERVER_WS_URL: ws://host.docker.internal:8100/v1/asr/ws
       # OpenAI Realtime transcription (indic_conformer, indic_transcribe).
@@ -288,6 +263,252 @@ services:
         condition: service_started
       minio:
         condition: service_healthy
+        required: false
+      rustfs:
+        condition: service_healthy
+        required: false
+      seaweedfs:
+        condition: service_healthy
+        required: false
+      ceph:
+        condition: service_healthy
+        required: false
+    networks:
+      - app-network
+
+  # Bundled MinIO for local development (STORAGE_PROVIDER=minio).
+  # Production points S3_* at a real bucket (STORAGE_PROVIDER=s3).
+  minio:
+    profiles: ["local-minio"]
+    image: pgsty/silo:RELEASE.2026-09-16T00-00-00Z
+    container_name: voicera_oss_minio
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    ports:
+      - "${S3_API_PORT:-${MINIO_API_PORT:-9000}}:9000"
+      - "${S3_CONSOLE_PORT:-${MINIO_CONSOLE_PORT:-9001}}:9001"
+    environment:
+      MINIO_ROOT_USER: "${S3_ACCESS_KEY:-${MINIO_ROOT_USER:-${MINIO_ACCESS_KEY:-minioadmin}}}"
+      # No `:?` guard: Compose interpolates profile-disabled services too, which
+      # would break STORAGE_PROVIDER=s3. MinIO itself refuses a blank password.
+      MINIO_ROOT_PASSWORD: "${S3_SECRET_KEY:-${MINIO_ROOT_PASSWORD:-}}"
+      MINIO_KMS_SECRET_KEY: "${MINIO_KMS_SECRET_KEY:-}"
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    volumes:
+      - voicera_oss_minio_data:/data
+    networks:
+      app-network:
+        aliases:
+          - object-storage
+          - minio
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  minio-init:
+    profiles: ["local-minio"]
+    image: pgsty/mc:RELEASE.2026-09-16T00-00-00Z
+    container_name: voicera_oss_minio_init
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      S3_ACCESS_KEY: "${S3_ACCESS_KEY:-${MINIO_ROOT_USER:-${MINIO_ACCESS_KEY:-minioadmin}}}"
+      S3_SECRET_KEY: "${S3_SECRET_KEY:-${MINIO_ROOT_PASSWORD:-}}"
+      S3_BUCKET: "${S3_BUCKET:-${MINIO_BUCKET:-voicera-local-dev}}"
+      TTS_PREVIEW_BUCKET: "${TTS_PREVIEW_BUCKET:-voicera-tts-preview}"
+    # Preview expiry lives on its own bucket so a lifecycle rule can never
+    # touch call recordings. `ilm import` replaces the whole lifecycle config,
+    # so re-running on every start stays idempotent.
+    entrypoint: >
+      /bin/sh -c "
+      mc alias set local http://minio:9000 $$S3_ACCESS_KEY $$S3_SECRET_KEY &&
+      mc mb local/$$S3_BUCKET --ignore-existing &&
+      mc mb local/$$TTS_PREVIEW_BUCKET --ignore-existing &&
+      echo '{\"Rules\":[{\"ID\":\"tts-preview-7d\",\"Status\":\"Enabled\",\"Expiration\":{\"Days\":7}}]}' | mc ilm import local/$$TTS_PREVIEW_BUCKET
+      "
+    networks:
+      - app-network
+
+  # RustFS (STORAGE_PROVIDER=rustfs). No `:?` on secrets: Compose interpolates
+  # profile-disabled services too.
+  rustfs:
+    profiles: ["local-rustfs"]
+    image: rustfs/rustfs:1.0.0-alpha.70
+    container_name: voicera_oss_rustfs
+    restart: unless-stopped
+    command: ["/data"]
+    ports:
+      - "${S3_API_PORT:-${MINIO_API_PORT:-9000}}:9000"
+      - "${S3_CONSOLE_PORT:-${MINIO_CONSOLE_PORT:-9001}}:9001"
+    environment:
+      RUSTFS_ACCESS_KEY: "${S3_ACCESS_KEY:-${MINIO_ACCESS_KEY:-minioadmin}}"
+      RUSTFS_SECRET_KEY: "${S3_SECRET_KEY:-}"
+      RUSTFS_ADDRESS: ":9000"
+      RUSTFS_CONSOLE_ADDRESS: ":9001"
+      RUSTFS_CONSOLE_ENABLE: "true"
+      RUSTFS_OBS_LOGGER_LEVEL: error
+      RUSTFS_SSE_S3_MASTER_KEY: "${RUSTFS_SSE_S3_MASTER_KEY:-}"
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    volumes:
+      - voicera_oss_rustfs_data:/data
+    networks:
+      app-network:
+        aliases:
+          - object-storage
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+      start_period: 15s
+
+  rustfs-init:
+    profiles: ["local-rustfs"]
+    image: pgsty/mc:RELEASE.2026-09-16T00-00-00Z
+    container_name: voicera_oss_rustfs_init
+    depends_on:
+      rustfs:
+        condition: service_healthy
+    environment:
+      S3_ACCESS_KEY: "${S3_ACCESS_KEY:-${MINIO_ACCESS_KEY:-minioadmin}}"
+      S3_SECRET_KEY: "${S3_SECRET_KEY:-}"
+      S3_BUCKET: "${S3_BUCKET:-${MINIO_BUCKET:-voicera-local-dev}}"
+      TTS_PREVIEW_BUCKET: "${TTS_PREVIEW_BUCKET:-voicera-tts-preview}"
+    entrypoint: >
+      /bin/sh -c "
+      mc alias set local http://object-storage:9000 $$S3_ACCESS_KEY $$S3_SECRET_KEY &&
+      mc mb local/$$S3_BUCKET --ignore-existing &&
+      mc mb local/$$TTS_PREVIEW_BUCKET --ignore-existing &&
+      (echo '{\"Rules\":[{\"ID\":\"tts-preview-7d\",\"Status\":\"Enabled\",\"Expiration\":{\"Days\":7}}]}' | mc ilm import local/$$TTS_PREVIEW_BUCKET) || true
+      "
+    networks:
+      - app-network
+
+  # SeaweedFS S3 gateway (STORAGE_PROVIDER=seaweedfs).
+  seaweedfs:
+    profiles: ["local-seaweedfs"]
+    image: chrislusf/seaweedfs:4.06
+    container_name: voicera_oss_seaweedfs
+    restart: unless-stopped
+    command: ["mini", "-dir=/data", "-ip.bind=0.0.0.0"]
+    ports:
+      - "${S3_API_PORT:-${MINIO_API_PORT:-9000}}:8333"
+    environment:
+      AWS_ACCESS_KEY_ID: "${S3_ACCESS_KEY:-${MINIO_ACCESS_KEY:-minioadmin}}"
+      AWS_SECRET_ACCESS_KEY: "${S3_SECRET_KEY:-}"
+      S3_BUCKET: "${S3_BUCKET:-${MINIO_BUCKET:-voicera-local-dev}},${TTS_PREVIEW_BUCKET:-voicera-tts-preview}"
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    volumes:
+      - voicera_oss_seaweedfs_data:/data
+    networks:
+      app-network:
+        aliases:
+          - object-storage
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:9333/cluster/status || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+
+  seaweedfs-init:
+    profiles: ["local-seaweedfs"]
+    image: chrislusf/seaweedfs:4.06
+    container_name: voicera_oss_seaweedfs_init
+    depends_on:
+      seaweedfs:
+        condition: service_healthy
+    environment:
+      S3_BUCKET: "${S3_BUCKET:-${MINIO_BUCKET:-voicera-local-dev}}"
+      TTS_PREVIEW_BUCKET: "${TTS_PREVIEW_BUCKET:-voicera-tts-preview}"
+    entrypoint: >
+      /bin/sh -c "
+      echo \"s3.bucket.create -name $$S3_BUCKET\" | weed shell -master=object-storage:9333 || true;
+      echo \"s3.bucket.create -name $$TTS_PREVIEW_BUCKET\" | weed shell -master=object-storage:9333 || true
+      "
+    networks:
+      - app-network
+
+  # Ceph RGW demo (STORAGE_PROVIDER=ceph). Dev only: linux/amd64, memory-heavy.
+  ceph:
+    profiles: ["local-ceph"]
+    image: quay.io/ceph/demo:latest-squid
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        if [ -f /var/lib/ceph/I_AM_A_DEMO ]; then
+          mkdir -p /opt/ceph-container/tmp
+          touch /opt/ceph-container/tmp/ceph-demo-user
+        fi
+        exec /opt/ceph-container/bin/demo
+    platform: linux/amd64
+    container_name: voicera_oss_ceph
+    hostname: object-storage
+    restart: unless-stopped
+    ports:
+      - "${S3_API_PORT:-${MINIO_API_PORT:-9000}}:8080"
+    environment:
+      MON_IP: 127.0.0.1
+      CEPH_PUBLIC_NETWORK: 0.0.0.0/0
+      DEMO_DAEMONS: osd,rgw
+      CEPH_DEMO_UID: voicera
+      CEPH_DEMO_ACCESS_KEY: "${S3_ACCESS_KEY:-${MINIO_ACCESS_KEY:-minioadmin}}"
+      CEPH_DEMO_SECRET_KEY: "${S3_SECRET_KEY:-}"
+      CEPH_DEMO_BUCKET: "${S3_BUCKET:-${MINIO_BUCKET:-voicera-local-dev}}"
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    volumes:
+      - voicera_oss_ceph_etc:/etc/ceph
+      - voicera_oss_ceph_data:/var/lib/ceph
+    networks:
+      app-network:
+        aliases:
+          - object-storage
+    healthcheck:
+      test: ["CMD-SHELL", "curl -s -o /dev/null -H 'Host: object-storage' http://localhost:8080/ || exit 1"]
+      interval: 10s
+      timeout: 10s
+      retries: 30
+      start_period: 60s
+
+  ceph-init:
+    profiles: ["local-ceph"]
+    image: pgsty/mc:RELEASE.2026-09-16T00-00-00Z
+    container_name: voicera_oss_ceph_init
+    depends_on:
+      ceph:
+        condition: service_healthy
+    environment:
+      S3_ACCESS_KEY: "${S3_ACCESS_KEY:-${MINIO_ACCESS_KEY:-minioadmin}}"
+      S3_SECRET_KEY: "${S3_SECRET_KEY:-}"
+      S3_BUCKET: "${S3_BUCKET:-${MINIO_BUCKET:-voicera-local-dev}}"
+      TTS_PREVIEW_BUCKET: "${TTS_PREVIEW_BUCKET:-voicera-tts-preview}"
+    entrypoint: >
+      /bin/sh -c "
+      mc alias set local http://object-storage:8080 $$S3_ACCESS_KEY $$S3_SECRET_KEY &&
+      mc mb local/$$S3_BUCKET --ignore-existing &&
+      mc mb local/$$TTS_PREVIEW_BUCKET --ignore-existing &&
+      (echo '{\"Rules\":[{\"ID\":\"tts-preview-7d\",\"Status\":\"Enabled\",\"Expiration\":{\"Days\":7}}]}' | mc ilm import local/$$TTS_PREVIEW_BUCKET) || true
+      "
     networks:
       - app-network
 
@@ -334,11 +555,19 @@ services:
 volumes:
   voicera_oss_ferretdb_postgres_data:
     driver: local
-  voicera_oss_minio_data:
-    driver: local
   voicera_oss_chroma_data:
     driver: local
   voicera_oss_redis_data:
+    driver: local
+  voicera_oss_minio_data:
+    driver: local
+  voicera_oss_rustfs_data:
+    driver: local
+  voicera_oss_seaweedfs_data:
+    driver: local
+  voicera_oss_ceph_etc:
+    driver: local
+  voicera_oss_ceph_data:
     driver: local
 
 networks:

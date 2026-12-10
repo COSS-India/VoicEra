@@ -1,7 +1,7 @@
 """Event log: org-scoped, append-only records of who did what.
 
 Producers import only ``emit``, ``emit_many``, ``Actor``, ``Resource`` (alias
-``Target``), ``request_context`` and registered event types from this package.
+``Target``) and registered event types from this package.
 
 An event is about one ``target`` and optionally some ``related`` resources, e.g.
 a call (target) handled by an agent in a campaign (related). Every resource can
@@ -21,7 +21,6 @@ from datetime import datetime, timezone
 from typing import Any, Literal
 
 from bson import ObjectId, json_util
-from fastapi import Request
 
 from app.auth import BOT_SERVICE_EMAIL
 from app.services.eventlog import store
@@ -35,7 +34,6 @@ __all__ = [
     "Target",
     "emit",
     "emit_many",
-    "request_context",
     "resource_key",
 ]
 
@@ -44,10 +42,9 @@ logger = logging.getLogger("voicera.eventlog")
 ENVELOPE_VERSION = 1
 SOURCE = "api"
 EVENT_LOOP_WARNING = "eventlog emit() called on the event loop thread"
-# Length caps for request-supplied values (path ids, names, User-Agent).
+# Length caps for request-supplied values (path ids, names).
 MAX_TARGET_ID_LENGTH = 256
 MAX_RESOURCE_NAME_LENGTH = 256
-MAX_CONTEXT_VALUE_LENGTH = 512
 # Related resources per event; each one adds an index entry to the write.
 MAX_RELATED = 8
 # Events per insert_many() call in emit_many().
@@ -92,17 +89,6 @@ def resource_key(resource_type: str, resource_id: str) -> str:
     return f"{resource_type}:{resource_id[:MAX_TARGET_ID_LENGTH]}"
 
 
-def request_context(request: Request) -> dict[str, str]:
-    """Client IP and user agent of ``request``, omitting absent values."""
-    context: dict[str, str] = {}
-    if request.client and request.client.host:
-        context["ip"] = request.client.host
-    user_agent = request.headers.get("user-agent")
-    if user_agent:
-        context["user_agent"] = user_agent
-    return context
-
-
 def emit(
     event_type: EventType,
     *,
@@ -112,7 +98,6 @@ def emit(
     related: Sequence[Resource] = (),
     outcome: Outcome = "success",
     data: Mapping[str, Any] | None = None,
-    context: Mapping[str, str] | None = None,
 ) -> None:
     """Record one event. Never raises.
 
@@ -120,7 +105,7 @@ def emit(
     Call it from sync code or a worker thread, never directly on the event loop.
     """
     try:
-        event = _build(event_type, org_id, actor, target, related, outcome, data, context)
+        event = _build(event_type, org_id, actor, target, related, outcome, data)
     except Exception as exc:
         _fallback("build_failed", exc, None)
         return
@@ -142,7 +127,6 @@ def emit_many(
     items: Iterable[tuple[Resource | None, Mapping[str, Any] | None]],
     related: Sequence[Resource] = (),
     outcome: Outcome = "success",
-    context: Mapping[str, str] | None = None,
 ) -> None:
     """Record one action an actor took on many targets, e.g. a bulk export. Never raises.
 
@@ -161,7 +145,7 @@ def emit_many(
     for target, data in items:
         try:
             batch.append(
-                _build(event_type, org_id, actor, target, related, outcome, data, context)
+                _build(event_type, org_id, actor, target, related, outcome, data)
             )
         except Exception as exc:
             _fallback("build_failed", exc, None)
@@ -201,7 +185,6 @@ def _build(
     related: Sequence[Resource],
     outcome: str,
     data: Mapping[str, Any] | None,
-    context: Mapping[str, str] | None,
 ) -> dict[str, Any]:
     if REGISTRY.get(event_type.name) is not event_type:
         raise ValueError(f"unregistered event type: {event_type.name!r}")
@@ -238,10 +221,6 @@ def _build(
         event["related"] = related_docs
     if keys:
         event["resource_keys"] = keys
-    if context:
-        event["context"] = {
-            key: str(value)[:MAX_CONTEXT_VALUE_LENGTH] for key, value in context.items()
-        }
     if data:
         event["data"] = dict(data)
     return event

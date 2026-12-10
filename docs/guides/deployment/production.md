@@ -90,7 +90,27 @@ The in-stack `postgres`, `redis`, and `minio` are conveniences. In production pr
 | --- | --- |
 | PostgreSQL | A managed Postgres with the DocumentDB extension, or a dedicated server. FerretDB still fronts it. |
 | Redis | A managed Redis. Use `rediss://` for TLS — the ARQ settings enable TLS when the scheme is `rediss`. |
-| MinIO | Any S3-compatible store, including S3 itself. |
+| MinIO | AWS S3 or any S3-compatible store (`STORAGE_PROVIDER=s3`). |
+
+### Object storage in production
+
+Set these in `.env`, then create and verify the bucket:
+
+```bash
+STORAGE_PROVIDER=s3
+S3_BUCKET=<your-prod-bucket>       # never voicera-local-dev
+S3_REGION=<bucket-region>
+S3_ENDPOINT=                       # empty for AWS; set for another S3-compatible service
+S3_ACCESS_KEY=                     # empty to use the instance/task IAM role
+S3_SECRET_KEY=
+S3_ENCRYPTION=sse-s3               # optional
+
+make s3-setup-bucket               # creates S3_BUCKET and TTS_PREVIEW_BUCKET if missing, then put/get/delete-checks them
+```
+
+The credentials need `s3:ListBucket`, `s3:GetObject`, `s3:PutObject`, and `s3:DeleteObject` on both buckets, plus `s3:CreateBucket` and `s3:PutLifecycleConfiguration` if `make s3-setup-bucket` should create them (otherwise pass `ARGS=--verify-only`).
+
+If you are moving from MinIO, copy the old bucket into the new one. Existing call logs keep their `minio://voicera-calls/...` links. Set `S3_LEGACY_KEY_PREFIX` to the prefix you copied the objects under (for example `voicera-calls/`), and those links resolve to `S3_BUCKET`. New artifacts are written as `s3://` URIs.
 
 ## Scaling
 
@@ -143,7 +163,7 @@ Keep them out of `.env` on disk. Use your platform's secret manager and inject a
 | `SECRET_KEY` | Must be **identical** across API replicas |
 | `INTERNAL_API_KEY` | Shared by API and runtime |
 | `PROVIDER_AUTH_ENCRYPTION_KEY` | Back it up. Losing it orphans every stored credential, permanently. |
-| Database, Redis, MinIO passwords | Change from the shipped defaults |
+| Database and Redis passwords, S3 credentials | Change from the shipped defaults; prefer an IAM role for S3 |
 
 Every variable the stack reads, with defaults and which service consumes it, is in [Environment variables](../../developer/reference/environment-variables).
 
@@ -153,7 +173,7 @@ Back up all three durable stores together — a database restored without its re
 
 ```bash
 docker exec voicera_oss_postgres pg_dump -U admin postgres | gzip > db.sql.gz
-# plus MinIO contents and the Chroma volume
+# plus the S3 bucket (or bundled storage volume) and the Chroma volume
 ```
 
 Redis is ephemeral. Store `PROVIDER_AUTH_ENCRYPTION_KEY` with the backup — the credentials are useless without it. See [Daily operations](../operator/operations).
@@ -175,7 +195,8 @@ There is no migration tool; schema is enforced by Pydantic at the edge.
 - [ ] `VOICE_SERVER_BASE_URL` set to the public host before creating agents
 - [ ] CORS restricted
 - [ ] All default passwords changed
-- [ ] MinIO console not publicly reachable
+- [ ] `STORAGE_PROVIDER=s3` with a production `S3_BUCKET`, verified by `make s3-setup-bucket`
+- [ ] MinIO console (if bundled storage is used) not publicly reachable
 - [ ] `SECRET_KEY` identical across API replicas
 - [ ] `PROVIDER_AUTH_ENCRYPTION_KEY` backed up
 - [ ] Exactly one campaign orchestrator

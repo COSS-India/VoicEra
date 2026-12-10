@@ -1,1 +1,1 @@
-"""Call artifact storage (MinIO + CallLog linking)."""
+"""Call artifact storage (S3 object storage + CallLog linking)."""

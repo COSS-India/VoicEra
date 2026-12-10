@@ -108,8 +108,8 @@ MinIO copies out with the `mc` client, using the same image the stack already pu
 docker run --rm --network voicera_app-network \
   -v "$PWD/minio-backup:/backup" \
   minio/mc:latest sh -c \
-  "mc alias set src http://minio:9000 minioadmin <MINIO_ROOT_PASSWORD> && \
-   mc mirror --overwrite src/voicera-calls /backup"
+  "mc alias set src http://minio:9000 <S3_ACCESS_KEY> <S3_SECRET_KEY> && \
+   mc mirror --overwrite src/<S3_BUCKET> /backup"
 ```
 
 Check the network name with `docker network ls` — Compose prefixes `app-network` with the project name, which defaults to the directory name.
@@ -151,8 +151,8 @@ MinIO, mirroring back:
 docker run --rm --network voicera_app-network \
   -v "$PWD/minio-backup:/backup" \
   minio/mc:latest sh -c \
-  "mc alias set dst http://minio:9000 minioadmin <MINIO_ROOT_PASSWORD> && \
-   mc mirror --overwrite /backup dst/voicera-calls"
+  "mc alias set dst http://minio:9000 <S3_ACCESS_KEY> <S3_SECRET_KEY> && \
+   mc mirror --overwrite /backup dst/<S3_BUCKET>"
 ```
 
 Chroma, with the whole stack down:
@@ -187,38 +187,93 @@ Three generated secrets, three very different rotation stories.
 
 Rotating the Fernet key has no migration path in the code: `apps/api/app/services/secret_crypto.py` decrypts with exactly one key and raises `Failed to decrypt ProviderAuth credentials` for anything the current key cannot open. To rotate deliberately, export the credentials you need first (`GET /api/v1/auth/{provider}` returns secrets unmasked to an admin), change the key, restart, and re-upsert.
 
-Infrastructure passwords — `MONGODB_PASSWORD`, `MINIO_ROOT_PASSWORD`, `REDIS_PASSWORD` — need coordinated changes because Compose interpolates each into more than one place. `MONGODB_PASSWORD` is also `POSTGRES_PASSWORD`, and changing it against an initialised Postgres volume does not change the existing database user. `REDIS_PASSWORD` is the easy one: Compose rebuilds `REDIS_URL` from it, so changing it and recreating is enough. Details in [Security hardening](../deployment/security-hardening).
+Infrastructure passwords — `MONGODB_PASSWORD`, `S3_SECRET_KEY`, `REDIS_PASSWORD` — need coordinated changes because Compose interpolates each into more than one place. `MONGODB_PASSWORD` is also `POSTGRES_PASSWORD`, and changing it against an initialised Postgres volume does not change the existing database user. `REDIS_PASSWORD` is the easy one: Compose rebuilds `REDIS_URL` from it, so changing it and recreating is enough. Details in [Security hardening](../deployment/security-hardening).
 
 ## Redacting PII in transcripts
 
-Set `PII_REDACTION_ENABLED=true` in `.env` and restart the `runtime` service. From then on each transcript line is redacted before it is written to MinIO, so the transcript download and the translate endpoint only ever see redacted text.
+Set `PII_REDACTION_ENABLED=true` in `.env`, then recreate the runtime with `docker compose up -d runtime`. `docker compose restart runtime` does not re-read `.env`, so the old setting would stay in effect. Check it took with `docker compose exec runtime printenv PII_REDACTION_ENABLED`.
 
-The same redaction applies to the transcript text the runtime writes to its logs: the per-turn `user:` / `assistant:` lines and the final and interim transcripts logged by the Bhashini (streaming, Socket.IO, Bhili) and Raya STT adapters. Keep `RUNTIME_LOG_LEVEL` at its default, `INFO`. At `DEBUG`, Pipecat logs the assistant's text before speech synthesis (`Generating TTS [...]`), and that line is not redacted.
+Redaction then applies in three places:
 
-| Placeholder | What it replaces |
+| Where | What is redacted |
 | --- | --- |
-| `[REDACTED_EMAIL]` | Email addresses |
-| `[REDACTED_PHONE]` | Indian mobile numbers, with or without `+91` |
-| `[REDACTED_AADHAAR]` | 12-digit Aadhaar-style numbers |
-| `[REDACTED_PAN]` | PAN numbers |
-| `[REDACTED_CARD]` | Payment card numbers (Luhn-checked) |
-| `[REDACTED_DOB]` | Dates written as `DD/MM/YYYY` |
-| `[REDACTED_NUMBER]` | Any other run of nine or more digits |
+| Stored transcript (`transcript.txt` in MinIO) | Every line, when the call ends, using the whole call as context. The History page, transcript download, OBD report and translate endpoint only ever see this redacted text. |
+| Runtime logs | Every line the runtime writes through its logger: its own lines, Pipecat's (including `DEBUG` output such as `Generating TTS [...]`) and the STT adapters'. Digits inside long letter-and-digit tokens such as call IDs, UUIDs and object IDs are left intact so logs stay traceable. Tracebacks are redacted too (the error text often repeats the failing value) and are written without local variable values. Uvicorn's request lines do not pass through it; they carry paths and IDs, not transcript text. |
+| Browser test panel | The live caller and agent text, as each line arrives. The agent's token-by-token text streams (`bot-llm-text`, `bot-tts-text`) are not sent while redaction is on; the panel does not use them. |
 
-Digits count as one identifier only when they are written together (`9876543210`), one digit at a time (`9 8 7 6 5 4 3 2 1 0`), or in the grouping that identifier is read out in: phone 5-5, Aadhaar 4-4-4, card 4-4-4-4 or 4-6-5. Aadhaar numbers must also pass the Verhoeff check and card numbers the Luhn check. Several numbers spoken in a row, such as prices (`2400 2500 2600`), are left as they are.
+Every detected item is replaced with the same placeholder, `[REDACTED_TEXT]`, whatever its type. A per-type label such as `[REDACTED_PHONE]` would tell anyone reading the transcript what kind of detail was there, which helps them guess it from the rest of the conversation. The types below are what is detected; their names are used only to choose types in `PII_REDACTION_ENTITIES`, and never appear in redacted text.
+
+| Type | What is detected |
+| --- | --- |
+| `EMAIL` | Email addresses, typed (`a.b@example.com`) or spoken (`a dot b at example dot com`) |
+| `PHONE` | Indian mobile numbers, with or without `+91` |
+| `AADHAAR` | 12-digit Aadhaar-style numbers (Verhoeff-checked) |
+| `PAN` | PAN numbers, including spelled out (`a b c d e 1 2 3 4 f`) |
+| `CARD` | Payment card numbers (Luhn-checked) |
+| `DOB` | Full dates: `15/12/2021`, `15-12-2021`, `15 12 2021`, `15 December 2021`, `December 15, 2021`, `15 दिसंबर 2021`, `15 ಡಿಸೆಂಬರ್ 2021` |
+| `OTP` | Four to eight digits right after "OTP", or given in reply to the agent asking for one |
+| `NUMBER` | Any other run of nine or more digits, or seven or more read out one digit at a time (landlines, account numbers, partial identifiers) |
+
+**Numbers spoken as words.** Speech recognition writes numbers the way they were said ("nine eight seven six ...", `नौ आठ सात ...`, `ಒಂಬತ್ತು ಎಂಟು ...`). The redaction reads these as digits first. English, Hindi and Kannada are covered in full: digits, teens, tens and compounds (`ninety eight`, `अट्ठानवे`, `ತೊಂಬತ್ತೆಂಟು`), "double"/"triple", and years (`twenty twenty one`, `दो हज़ार इक्कीस`). Marathi, Bengali, Gujarati, Punjabi, Odia, Tamil, Telugu and Malayalam are covered for the digits zero to nine, which is how phone numbers and IDs are normally read out.
+
+**Digit grouping.** Digits count as one identifier only when they are written together (`9876543210`, `9,876,543,210`), one digit at a time (`9 8 7 6 5 4 3 2 1 0`, `9, 8, 7, 6, ...`), in a grouping that identifier is read out in (phone 5-5, 3-3-4, 4-3-3 or in pairs; Aadhaar 4-4-4; card 4-4-4-4 or 4-6-5), or, when spoken as words, in pairs (`ninety eight seventy six ...`). A phone number in any other grouping (`9876 54 3210`) is redacted when the turn, or the speaker's previous turn, mentions a phone or number (`number`, `mobile`, `phone`, `नंबर`, `ಮೊಬೈಲ್`, ...). Aadhaar numbers must also pass the Verhoeff check and card numbers the Luhn check. Several numbers spoken in a row, such as prices (`2400 2500 2600`, `twenty four hundred, twenty five hundred`), are left as they are.
+
+**Prices and quantities.** Numbers spoken with a quantity word or unit are amounts, not identifiers, and are not read as digits: `two thousand four hundred rupees`, `दो हज़ार चार सौ रुपये`, `पांच छह सात आठ नौ दस किलो`, `ಎರಡು ಸಾವಿರ ನಾಲ್ಕು ನೂರು ರೂಪಾಯಿ`. The same goes for numbers after `Rs` or `₹`, and for a long digit run followed by a unit (`123456789 rupees`). Words treated as quantities include hundred, lakh, crore, सौ, लाख, करोड़, ನೂರು, ಲಕ್ಷ, ಕೋಟಿ, and units such as rupees, kilo, quintal, acre, litre, percent, days and years in English, Hindi and Kannada.
+
+**Whole-call context (stored transcript only).** Because the transcript is redacted when the call ends, it also catches:
+
+- a number split over turns by the same speaker, for example `nine eight seven six` and then `five four three two one zero`, with up to one turn by the other speaker in between. A part typed in groups (`98`, then `76 54 32 10`) is joined when the call mentions a phone or number there;
+- part of a number given in full elsewhere in the call, such as the agent repeating the last eight digits (five or more digits);
+- an OTP, or a spoken email, given in reply to the agent asking for one.
+
+The logs and the test panel are redacted line by line as the call happens, so they cannot wait for the rest of a split number. Instead they also mask any run of four or more digits read out one digit at a time, typed or as words (`nine eight seven six`, `1, 2, 3, 4`). Numbers said in pairs or as years (`twenty twenty five`) are not masked by this rule.
 
 To redact only some of these, list them in `PII_REDACTION_ENTITIES`, for example `PHONE,EMAIL`.
 
 Limits to know about:
 
-- Redaction is permanent. The original text is not kept anywhere.
+- Redaction is permanent. The original text is not kept anywhere. During a call the text is held in the runtime's memory, as it already is in the LLM context, and dropped once the transcript is written.
 - The setting applies to the whole deployment, not to individual organisations.
 - Transcripts stored before the setting was turned on are not changed.
-- Numbers spoken as words (`नौ आठ सात ...`), names and postal addresses are not detected.
-- Identifiers read out in unusual groupings (for example a phone number as 3-3-4) are not detected.
+- Names and postal addresses are not detected.
+- Romanised Hindi number words (`ek do teen`) are not read as digits, because `do`, `teen` and `char` are also English words. Pair-read numbers in languages other than English, Hindi and Kannada are not either.
+- A spoken email of the form `name at domain dot org` is redacted only with a sign that it is an email: a dot, underscore or digits in the name, "at the rate", a known mail provider (`gmail`, `yahoo`, `outlook`, ...), or the word "email" in the same or the previous turn. Otherwise it could be a website.
+- A six-digit PIN code read out one digit at a time is kept; seven or more digits read that way are redacted. The last four digits of a number on their own are kept.
+- A phone number in an unusual grouping of digits (`9876 54 3210`) is detected only with a phone or number word nearby. Other identifiers in unusual groupings are not detected.
+- A number said right before a unit is kept even if it is an identifier (`nine eight seven six rupees`).
 - Three price-like groups of four digits that happen to pass the Aadhaar check (about 1 in 10) are still redacted as Aadhaar.
-- Call recordings are not redacted.
-- Logs written by anything other than the runtime transcript lines listed above, including `DEBUG`-level Pipecat output, are not redacted.
+- Call recordings are covered separately: see [Call recordings](#call-recordings).
+- Logs from other services (API, worker, model server) are not redacted.
+
+## Call recordings
+
+Each call can have two recordings:
+
+- **The system recording** (`recording.wav` in MinIO), made by the runtime itself, with the caller and the agent mixed into one track.
+- **The carrier recording**, made by the telephony provider (Plivo, Vi, Vobiz, Go2Market) and downloaded into MinIO after the call. The carrier also keeps its own copy on its side.
+
+Two settings in `.env` decide what is recorded. As with PII redaction, recreate the runtime after a change with `docker compose up -d runtime`; `restart` does not re-read `.env`.
+
+| `CALL_RECORDING_ENABLED` | `PII_REDACTION_ENABLED` | System recording | Carrier recording |
+| --- | --- | --- | --- |
+| `true` (default) | `false` | Stored as recorded | Started and stored |
+| `true` | `true` | Stored with PII muted | Not started, not stored |
+| `false` | either | Not made | Not started, not stored |
+
+**How muting works.** When the call ends, the transcript is redacted first. Every caller utterance, and every agent sentence (or word, see below) that had something redacted, is then replaced with a quiet 1 kHz tone in the recording, on that speaker's side only, with a short margin either side. The tone is the same whatever was removed, like `[REDACTED_TEXT]` in the transcript. Caller utterances with four or more digits read out are muted too, even where the transcript keeps them. Only the muted recording is uploaded: the unmuted audio stays in the runtime's memory and is dropped. If muting fails for any reason, or the transcript could not be redacted, the recording is not stored at all rather than stored unmuted, and the runtime logs an error saying so. A failure in an earlier call-end step, such as the transcript upload, does not stop the recording from being muted and stored. The recording keeps its full length, so the transcript's timestamps still line up with it.
+
+**Why carrier recordings are not stored with redaction on.** A carrier recording starts on the carrier's clock and uses its own audio processing, so the muting cannot be lined up with it reliably, and the carrier keeps its own copy anyway. Carrier recording webhooks are acknowledged with `200` and not downloaded.
+
+Limits to know about:
+
+- Muting follows the text redaction. Whatever it does not detect (names, postal addresses), or what the speech recognition misheard, is not muted either.
+- On the caller's side, the unit is a whole utterance: speech recognition gives no word timings.
+- On the agent's side, the unit depends on the TTS. Services that send word timings (Cartesia, ElevenLabs) are muted word by word, from each word's start to the next word's start. The others (Bhashini and the model-server TTS services) are muted a sentence at a time.
+- Caller speech that never becomes a transcript turn is not muted, because there is no text to redact: for example, speech the speech recognition returned nothing for. Caller audio while the caller is muted (`ignore_user_speech_before_greeting`) is not recorded at all, because the pipeline drops it before the recorder.
+- An agent sentence that was cut off by an interruption is muted if anything in that agent turn was redacted.
+- Recordings stored before the setting was turned on are not changed.
+- A carrier can still record a call if recording is configured in your own carrier account or dashboard. Turn it off there too, and delete copies the carrier already holds. That is outside VoicEra.
+- Links to recordings in carrier reports (for example Vi's call report) point to the carrier's copy.
 
 ## Capacity signals
 

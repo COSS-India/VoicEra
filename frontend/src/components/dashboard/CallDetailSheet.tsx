@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { Activity, ArrowLeft, Download, Pause, Play } from "lucide-react";
+import { Activity, ArrowLeft, Download, Languages, Pause, Play } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { CallTypeBadge } from "@/components/ui/CallTypeBadge";
@@ -16,11 +16,12 @@ import {
   availableCallRecordings,
   type CallRecordingSource,
 } from "@/lib/call-recordings";
-import { formatClockLabel, parseTranscript, type TranscriptLine } from "@/lib/transcript";
+import { formatClockLabel, parseTranscript, translationTargetLang, type TranscriptLine } from "@/lib/transcript";
 import { displayFromNumber, displayToNumber, formatDateTime, formatDuration } from "@/lib/format";
 import { downloadCallRecording, downloadCallTranscript } from "@/lib/campaign-exports";
 import type { AuditEvent, CallLogItem } from "@/lib/api-types";
 import { isOrgAdmin } from "@/lib/auth-storage";
+import { useTranscriptTranslation } from "@/hooks/useTranscriptTranslation";
 
 function fmtClock(t: number): string {
   if (!Number.isFinite(t)) return "0:00";
@@ -490,6 +491,22 @@ export function CallDetailSheet({
   const [syncPlayback, setSyncPlayback] = useState({ playing: false, current: 0 });
   const [hasLatencyData, setHasLatencyData] = useState(false);
 
+  // The backend caches each translation beside the call's transcript in the
+  // org's own storage (keyed by language + prompt version), so reopening a
+  // call doesn't re-pay the LLM cost. `translation.result.lines` holds
+  // already-structured TranscriptLine[], not free text: the LLM path
+  // parses + validates its response before ever setting the result, so
+  // rendering never needs to re-parse or guess at a possibly-corrupted shape.
+  const translation = useTranscriptTranslation<TranscriptLine>();
+  // Always the viewer's own browser language — no manual picker. General LLMs
+  // don't reliably support low-resource
+  // languages like Bhili or Dogri; letting users pick from the full catalog
+  // silently produced wrong-language output (e.g. Marathi/Bhojpuri substituted
+  // for Bhili) instead of a clear error. Restricting to the browser's own
+  // language avoids that gap entirely. Guarded for a future server-rendered
+  // variant of this component, though today it only ever mounts client-side.
+  const targetLang = translationTargetLang();
+
   useEffect(() => {
     let cancelled = false;
     setHasLatencyData(false);
@@ -509,6 +526,11 @@ export function CallDetailSheet({
     let cancelled = false;
     setTranscript(null);
     setTranscriptError("");
+    // Reset translation state on call change too — a stale translation from
+    // the previous call must never leak into the newly-opened one. `targetLang`
+    // is deliberately NOT reset here: it's derived once from the browser's
+    // locale, not a user choice, so there's nothing to re-derive per call.
+    translation.reset();
     fetchCallTranscriptText(call.call_id)
       .then((text) => {
         if (cancelled) return;
@@ -520,7 +542,10 @@ export function CallDetailSheet({
     return () => {
       cancelled = true;
     };
-  }, [call.call_id]);
+    // translation.reset is stable (useCallback with no deps inside the hook);
+    // depending on the whole translation object would rerun this on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [call.call_id, translation.reset]);
 
   const activeIndex = useMemo(() => {
     if (!transcript || !syncPlayback.playing) return -1;
@@ -565,6 +590,40 @@ export function CallDetailSheet({
     downloadCallTranscript(call.call_id)
       .catch((err) => reportDownloadError(err instanceof Error ? err.message : "Download failed."))
       .finally(() => setDownloadingTranscript(false));
+  }
+
+  /** Translates the whole transcript in one LLM request so every line is
+   * translated with the full conversation as context. A response that
+   * doesn't parse back into the same number of
+   * transcript lines surfaces an explicit error rather than silently
+   * reverting to the original transcript, since a spinner that stops with
+   * nothing visibly different looks exactly like the app doing nothing. */
+  async function handleTranslate() {
+    if (!transcript || transcript.length === 0) return;
+
+    await translation.translate(targetLang, {
+      originalLines: transcript,
+      callId: call.call_id,
+      fromParsedLine: (line) => line,
+    });
+  }
+
+  // A cached translation is only valid for the language it was produced in —
+  // if targetLang ever changed mid-session (it currently doesn't; there's no
+  // picker, it's fixed from navigator.language), this check keys off the
+  // language so a stale-language result is never shown as current.
+  const hasCachedTranslation = translation.hasCachedTranslation(targetLang);
+
+  function translateButtonLabel(): string {
+    if (translation.showing) return "Show original";
+    if (hasCachedTranslation) return "Show translation";
+    return "Translate";
+  }
+
+  function onTranslateButtonClick(): void {
+    if (translation.showing) translation.setShowing(false);
+    else if (hasCachedTranslation) translation.setShowing(true);
+    else handleTranslate();
   }
 
   return (
@@ -665,15 +724,26 @@ export function CallDetailSheet({
               ))}
             </div>
             {tab === "transcript" && transcript && transcript.length > 0 ? (
-              <button
-                type="button"
-                onClick={downloadTranscript}
-                disabled={downloadingTranscript}
-                className="mb-2 flex cursor-pointer items-center gap-1.5 text-xs font-medium text-v-muted hover:text-v-accent disabled:cursor-wait disabled:opacity-60"
-              >
-                <Download className="size-3.5" strokeWidth={1.75} />
-                Export
-              </button>
+              <div className="mb-2 flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={onTranslateButtonClick}
+                  disabled={translation.loading}
+                  className="flex cursor-pointer items-center gap-1.5 text-xs font-medium text-v-muted hover:text-v-accent disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  {translation.loading ? <Spinner light={false} /> : <Languages className="size-3.5" strokeWidth={1.75} />}
+                  {translateButtonLabel()}
+                </button>
+                <button
+                  type="button"
+                  onClick={downloadTranscript}
+                  disabled={downloadingTranscript}
+                  className="flex cursor-pointer items-center gap-1.5 text-xs font-medium text-v-muted hover:text-v-accent disabled:cursor-wait disabled:opacity-60"
+                >
+                  <Download className="size-3.5" strokeWidth={1.75} />
+                  Export
+                </button>
+              </div>
             ) : null}
           </div>
           {visibleDownloadError ? (
@@ -694,8 +764,12 @@ export function CallDetailSheet({
             ) : transcript.length === 0 ? (
               <p className="py-8 text-center text-sm text-v-muted">No transcript for this call.</p>
             ) : (
+              <>
+              {translation.error ? (
+                <p className="py-2 text-center text-xs text-v-danger">{translation.error}</p>
+              ) : null}
               <div className="flex flex-col gap-4 rounded-v-md bg-v-soft/40 p-4">
-                {transcript.map((line, i) => (
+                {(translation.showing && translation.result ? translation.result.lines : transcript).map((line, i) => (
                   <TranscriptBubble
                     key={i}
                     line={line}
@@ -706,6 +780,7 @@ export function CallDetailSheet({
                   />
                 ))}
               </div>
+              </>
             )
           ) : tab === "activity" ? (
             <CallActivity key={call.call_id} callId={call.call_id} />

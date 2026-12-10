@@ -5,6 +5,7 @@ import { Input, Select, Textarea } from "@/components/ui/Field";
 import { SearchSelect } from "@/components/ui/SearchSelect";
 import { Switch } from "@/components/ui/Switch";
 import { InfoTip } from "@/components/ui/Tooltip";
+import { VoiceSelect } from "@/components/wizard/VoicePreview";
 import type { CatalogField } from "@/lib/catalog-types";
 import { humanizeFieldKey, resolvedModelFields } from "@/lib/catalog-utils";
 import type { LanguageStack } from "@/lib/language-stacks";
@@ -197,6 +198,8 @@ interface LanguageStackEditorProps {
   onStackChange: (patch: Partial<LanguageStack>) => void;
   sections?: StackEditorSection[];
   catalogsLoading?: boolean;
+  /** The agent's greeting. When passed, each voice gets a play button that speaks it. */
+  welcome?: string;
 }
 
 /** Inline STT / LLM / TTS controls for one language stack. */
@@ -207,6 +210,7 @@ export function LanguageStackEditor({
   onStackChange,
   sections = ["stt", "llm", "tts"],
   catalogsLoading = false,
+  welcome,
 }: LanguageStackEditorProps) {
   const sttOpts = searchableProviderOptions(catalogs.sttProviders);
   const ttsOpts = searchableProviderOptions(catalogs.ttsProviders);
@@ -382,14 +386,13 @@ export function LanguageStackEditor({
           {voices.length > 0 ? (
             <label className="flex flex-col gap-1.5 text-[13px] font-medium">
               Voice
-              <Select value={stack.voice} onChange={(e) => onStackChange({ voice: e.target.value })}>
-                <option value="">Select voice…</option>
-                {voices.map((v) => (
-                  <option key={v.id} value={v.id}>
-                    {v.name}
-                  </option>
-                ))}
-              </Select>
+              <VoiceSelect
+                value={{ ...stack, langs: [lang] }}
+                catalogs={catalogs}
+                voices={voices}
+                onChange={(v) => onStackChange({ voice: v })}
+                welcome={welcome}
+              />
             </label>
           ) : voiceIsFreeText ? (
             <label className="flex flex-col gap-1.5 text-[13px] font-medium">
