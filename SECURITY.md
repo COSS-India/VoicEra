@@ -18,7 +18,7 @@ You will receive an acknowledgement and an initial assessment. Please allow reas
 
 ## Supported versions
 
-Security fixes are supported on the latest tagged release and on the `main` and `staging` branches. Fixes land on `staging` and flow to `main`. Older tags are not patched. Watch this repository to track new releases.
+The project has not cut a tagged release. Security fixes land on `dev` and flow to `main`. Watch this repository or track releases when they ship.
 
 <div align="center">
 

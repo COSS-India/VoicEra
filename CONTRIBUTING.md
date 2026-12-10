@@ -50,7 +50,6 @@ python -m pytest apps/api/tests
 python -m pytest apps/runtime/tests
 python -m pytest apps/telephony/tests
 python -m pytest apps/providers/tests
-python -m pytest apps/evals/tests
 cd model-server && python -m pytest tests   # no GPU needed
 ```
 
