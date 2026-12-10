@@ -100,7 +100,9 @@ def _default_voice(provider: str) -> tuple[str, str, str]:
     return model, language, (resolve_settings(tree, model, language).get("voice") or {}).get("default")
 
 
-@pytest.mark.parametrize("provider", ["cartesia", "deepgram", "elevenlabs", "gnani", "openai", "sarvam"])
+@pytest.mark.parametrize(
+    "provider", ["cartesia", "deepgram", "elevenlabs", "gnani", "openai", "sarvam"]
+)
 def test_configured_provider_default_voice_returns_audio(api, configured, provider):
     if provider not in configured:
         pytest.skip(f"{provider} not configured for org {TEST_ORG_ID}")
