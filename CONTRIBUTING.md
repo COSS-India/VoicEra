@@ -42,8 +42,9 @@ Enhance call log patching functionality and introduce new endpoint
 
 ## 🧪 Running the tests
 
-CI (`standards.yml`) checks OpenAPI, language tags, Dockerfiles, Compose and dependencies, but does not run
-the unit tests, so please run these yourself:
+CI runs all five pytest suites on every pull request (`tests.yml`), and `standards.yml` checks OpenAPI,
+language tags, Dockerfiles, Compose and dependencies. See [Testing](docs/developer/guides/testing.md) for
+what each suite covers. To run the suites locally before you push:
 
 ```bash
 python -m pytest apps/api/tests

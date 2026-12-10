@@ -18,7 +18,7 @@ You will receive an acknowledgement and an initial assessment. Please allow reas
 
 ## Supported versions
 
-The project has not cut a tagged release. Security fixes land on `dev` and flow to `main`. Watch this repository or track releases when they ship.
+Security fixes land on `staging` and flow to `main`. Watch this repository or track releases when they ship.
 
 <div align="center">
 

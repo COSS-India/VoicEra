@@ -71,7 +71,7 @@ Match the surrounding code. The repository favours explicit registries over if/e
 
 ## Run the checks
 
-CI (`standards.yml`) checks OpenAPI, language tags, Dockerfiles, Compose and dependencies, but does **not** run the unit tests. Run them before opening a pull request:
+CI runs all five pytest suites on every pull request (`tests.yml`), and `standards.yml` checks OpenAPI, language tags, Dockerfiles, Compose and dependencies. To run the suites locally before you push:
 
 ```bash
 python -m pytest apps/api/tests
