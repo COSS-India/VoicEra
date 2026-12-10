@@ -25,10 +25,10 @@ pip install -r apps/runtime/requirements.txt
 ## 🔁 Workflow
 
 1. Open an issue first for anything substantial.
-2. Branch from `dev`: `git checkout -b your-change`.
+2. Branch from `staging`: `git checkout staging && git checkout -b your-change`.
 3. Make the change, with tests where behaviour changes.
 4. Run the suites (below).
-5. Open a pull request against `dev`.
+5. Open a pull request against `staging`.
 
 ## ✍️ Commit messages
 
@@ -42,7 +42,9 @@ Enhance call log patching functionality and introduce new endpoint
 
 ## 🧪 Running the tests
 
-There is no CI, so please run these yourself:
+CI runs all five pytest suites on every pull request (`tests.yml`), and `standards.yml` checks OpenAPI,
+language tags, Dockerfiles, Compose and dependencies. See [Testing](docs/developer/guides/testing.md) for
+what each suite covers. To run the suites locally before you push:
 
 ```bash
 python -m pytest apps/api/tests
@@ -77,8 +79,6 @@ There are three tabs: Guides, Developer, and API Reference. Add a new page to th
 matching group in `docs.json`, or it will not appear in the sidebar.
 
 Preview locally with `npx mint dev` from the repository root.
-
-`.docs-meta/STYLE.md` is the style contract.
 
 ## 🔒 Security
 
