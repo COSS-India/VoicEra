@@ -22,8 +22,21 @@ from pipecat.processors.frame_processor import FrameDirection
 from pipecat.services.llm_service import LLMService
 from pipecat.utils.tracing.service_decorators import traced_llm
 
+from apps.providers.adapters.kenpath_dls.language_markers import (
+    canonical_to_wire,
+    extract_lang_marker,
+    flush_speakable,
+    strip_lang_marker_for_tts,
+    wire_to_canonical,
+)
+from apps.runtime.services.language_switch.frames import LanguageSwitchFrame
+
 from .call_ending import KenpathCallEndingMixin, response_requests_end_call, strip_goodbye_for_tts
-from .catalog import BHARAT_VISTAAR_CHAT_MODEL, BHARAT_VISTAAR_JWT_ISS
+from .catalog import (
+    BHARAT_VISTAAR_CHAT_MODEL,
+    BHARAT_VISTAAR_DEV_MODEL,
+    BHARAT_VISTAAR_JWT_ISS,
+)
 from .llm import extract_last_user_message
 
 
@@ -92,8 +105,10 @@ class BharatVistaarLLMService(KenpathCallEndingMixin, LLMService):
         **kwargs: Any,
     ) -> None:
         super().__init__(**kwargs)
-        if not private_key.strip():
-            raise ValueError("Bharat Vistaar requires private_key")
+        # Dev (dev-vistaar) does not check a bearer token. Prod does.
+        self._send_auth = model != BHARAT_VISTAAR_DEV_MODEL
+        if self._send_auth and not private_key.strip():
+            raise ValueError("Bharat Vistaar prod requires private_key")
         completions_path = completions_path.strip()
         if not completions_path:
             raise ValueError("Bharat Vistaar requires completions_path from catalog")
@@ -102,10 +117,12 @@ class BharatVistaarLLMService(KenpathCallEndingMixin, LLMService):
         self._base_url = base_url.rstrip("/")
         self._completions_path = completions_path
         self._model = model
-        self._source_lang = source_lang
+        self._source_lang = canonical_to_wire(source_lang)
+        self._active_lang = wire_to_canonical(self._source_lang)
         self._call_id: str | None = None
         self._client: httpx.AsyncClient | None = None
         self._stream_end_interaction = False
+        self._stream_hold = ""
         self._kenpath_init_call_ending()
 
         logger.info(
@@ -143,6 +160,24 @@ class BharatVistaarLLMService(KenpathCallEndingMixin, LLMService):
 
     def can_generate_metrics(self) -> bool:
         return True
+
+    async def _emit_language_switch_if_needed(self, raw_text: str) -> None:
+        """Switch STT/TTS when the reply names a new voice. Same marker path as Vistaar DLS."""
+        wire = extract_lang_marker(raw_text)
+        if not wire:
+            return
+        self._source_lang = canonical_to_wire(wire)
+        canonical = wire_to_canonical(wire)
+        if self._active_lang == canonical:
+            return
+        self._active_lang = canonical
+        frame = LanguageSwitchFrame(language=canonical)
+        await self.pipeline_worker.queue_frame(frame, FrameDirection.DOWNSTREAM)
+        logger.info(
+            "Bharat Vistaar queued LanguageSwitchFrame language={} wire={}",
+            canonical,
+            wire,
+        )
 
     async def process_frame(self, frame: Frame, direction: FrameDirection) -> None:
         await super().process_frame(frame, direction)
@@ -194,17 +229,28 @@ class BharatVistaarLLMService(KenpathCallEndingMixin, LLMService):
         first_chunk = True
         chunk_count = 0
         parts: list[str] = []
+        self._stream_hold = ""
         self._kenpath_begin_assistant_turn()
         async for chunk in self._stream_chat(messages):
             if first_chunk:
                 first_chunk = False
                 await self.stop_ttfb_metrics()
             parts.append(chunk)
-            tts_text = strip_goodbye_for_tts(chunk)
+            await self._emit_language_switch_if_needed("".join(parts))
+            self._stream_hold += chunk
+            speakable, self._stream_hold = flush_speakable(self._stream_hold)
+            tts_text = strip_goodbye_for_tts(strip_lang_marker_for_tts(speakable))
             if tts_text:
                 self._kenpath_had_tts = True
                 await self._push_llm_text(tts_text)
             chunk_count += 1
+
+        if self._stream_hold:
+            tts_text = strip_goodbye_for_tts(strip_lang_marker_for_tts(self._stream_hold))
+            self._stream_hold = ""
+            if tts_text:
+                self._kenpath_had_tts = True
+                await self._push_llm_text(tts_text)
 
         end_interaction = self._stream_end_interaction
         logger.info("Bharat Vistaar completed — {} chunks streamed", chunk_count)
@@ -218,13 +264,14 @@ class BharatVistaarLLMService(KenpathCallEndingMixin, LLMService):
         url = f"{self._base_url}{self._completions_path}"
         headers = {
             "Content-Type": "application/json",
-            "Authorization": f"Bearer {self._generate_jwt()}",
             "X-Tenant-ID": call_id,
             "X-User-ID": call_id,
             "X-Session-ID": call_id,
             "X-Language": self._source_lang,
             "Accept": "text/event-stream",
         }
+        if self._send_auth:
+            headers["Authorization"] = f"Bearer {self._generate_jwt()}"
         body = {
             "model": BHARAT_VISTAAR_CHAT_MODEL,
             "messages": messages,

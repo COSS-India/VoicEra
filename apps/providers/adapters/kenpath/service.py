@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from ...registry import register_llm
 from .catalog import (
+    BHARAT_VISTAAR_DEV_MODEL,
     MODEL_VOICE_BHILI_URLS,
     resolve_auth_secret,
     resolve_backend,
@@ -37,7 +38,13 @@ def create_llm(cfg: KenpathLLMConfig):
         )
 
     base_url = resolve_base_url(cfg.model, cfg.base_url)
-    private_key = _require_auth_pem(cfg, cfg.model)
+    # Dev chat completions accept the session headers with no bearer token.
+    # Prod still verifies an RS256 JWT.
+    private_key = (
+        ""
+        if backend == "bharatvistaar" and cfg.model == BHARAT_VISTAAR_DEV_MODEL
+        else _require_auth_pem(cfg, cfg.model)
+    )
 
     if backend == "bharatvistaar":
         from .bharat_vistaar_llm import BharatVistaarLLMService
