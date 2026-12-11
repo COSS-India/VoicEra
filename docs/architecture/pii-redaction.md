@@ -51,7 +51,7 @@ flowchart LR
 ```mermaid
 flowchart TD
   input["Text from one turn"] --> digits["Indic digits to 0-9<br/>(eleven scripts, one character each,<br/>so offsets do not move)"]
-  digits --> words["Number words to digits<br/>services/privacy/number_words.py<br/>English, Hindi, Kannada in full;<br/>digits 0-9 in eight more languages"]
+  digits --> words["Number words to digits<br/>services/privacy/number_words.py<br/>English, Hindi, Kannada in full;<br/>English words in Devanagari and Kannada script;<br/>digits 0-9 in eight more languages"]
   words --> qty{"Price, quantity<br/>or year?"}
   qty -- "yes: two thousand four hundred rupees,<br/>दो हज़ार चार सौ रुपये, twenty twenty five" --> keep["Left as words"]
   qty -- no --> norm["Normalised text<br/>nine eight seven six becomes 9 8 7 6"]

@@ -771,3 +771,236 @@ def test_grouped_typed_numbers_need_a_phone_hint_to_join() -> None:
     assert redact_turns(turns) == ["price 98", "76 54 32 10"]
     # Single typed numbers join without a hint, as before.
     assert redact_turns([("user", "98765"), ("user", "43210")]) == ["[REDACTED_TEXT]", "[REDACTED_TEXT]"]
+
+
+# --------------------------------------------------------------------------- #
+# VE-221 retest (03 Dec 2026): English number words in Devanagari and Kannada
+# script, and emails whose "at" the speech recognition dropped.
+# Every number, name and address below is made up.
+# --------------------------------------------------------------------------- #
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        # What the speech recognition wrote on the Hindi call, digit by digit
+        ("मेरा नंबर है नाइन एट सेवन सिक्स फाइव फोर थ्री टू वन जीरो",
+         "मेरा नंबर है [REDACTED_TEXT]"),
+        ("नाइन एट सेवन सिक्स डबल फाइव फोर थ्री टू वन", "[REDACTED_TEXT]"),
+        ("नाइन ओ एट सेवन सिक्स फाइव फोर थ्री टू वन", "[REDACTED_TEXT]"),
+        # In pairs
+        ("नाइंटी एट सेवंटी सिक्स फिफ्टी फोर थर्टी टू टेन", "[REDACTED_TEXT]"),
+        # Marathi spellings
+        ("माझा नंबर नाईन एट सेव्हन सिक्स फाइव्ह फोर थ्री टू वन झिरो", "माझा नंबर [REDACTED_TEXT]"),
+        # Kannada script
+        ("ನನ್ನ ನಂಬರ್ ನೈನ್ ಎಯ್ಟ್ ಸೆವೆನ್ ಸಿಕ್ಸ್ ಫೈವ್ ಫೋರ್ ತ್ರೀ ಟೂ ವನ್ ಜೀರೋ",
+         "ನನ್ನ ನಂಬರ್ [REDACTED_TEXT]"),
+        ("ನೈಂಟಿ ಎಯ್ಟ್ ಸೆವೆಂಟಿ ಸಿಕ್ಸ್ ಫಿಫ್ಟಿ ಫೋರ್ ಥರ್ಟಿ ಟೂ ಟೆನ್", "[REDACTED_TEXT]"),
+        # Aadhaar (Verhoeff still applies)
+        ("मेरा आधार टू थ्री फोर फाइव सिक्स सेवन एट नाइन जीरो वन टू फोर है",
+         "मेरा आधार [REDACTED_TEXT] है"),
+        # Date of birth: numbers, a month name, an English month in Devanagari
+        ("मेरी डेट ऑफ बर्थ है फिफ्टीन ट्वेल्व ट्वेंटी ट्वेंटी वन", "मेरी डेट ऑफ बर्थ है [REDACTED_TEXT]"),
+        ("मेरी डेट ऑफ बर्थ है फिफ्टीन दिसंबर ट्वेंटी ट्वेंटी वन", "मेरी डेट ऑफ बर्थ है [REDACTED_TEXT]"),
+        ("फिफ्टीन डिसेम्बर टू थाउज़ेंड ट्वेंटी वन", "[REDACTED_TEXT]"),
+        ("ಫಿಫ್ಟೀನ್ ಡಿಸೆಂಬರ್ ಟ್ವೆಂಟಿ ಟ್ವೆಂಟಿ ವನ್", "[REDACTED_TEXT]"),
+        # OTP said right after the word
+        ("ओटीपी है फोर टू सिक्स सेवन", "ओटीपी है [REDACTED_TEXT]"),
+        # "एट" as the last digit, before the end of the sentence
+        ("नंबर है नाइन एट सेवन सिक्स फाइव फोर थ्री टू वन एट. धन्यवाद", "नंबर है [REDACTED_TEXT]. धन्यवाद"),
+    ],
+)
+@pytest.mark.parametrize("mode", _ALL_MODES)
+def test_english_number_words_in_indic_script(text: str, expected: str, mode: str) -> None:
+    assert redact_text(text, mode=mode) == expected
+
+
+@pytest.mark.parametrize(
+    ("words", "digits"),
+    [
+        ("सिक्स सेवन फ़ोर जीरो", "6740"),
+        ("डबल टू", "22"),
+        ("ट्वेंटी ट्वेंटी वन", "2021"),
+        ("टू थाउज़ेंड फाइव", "2005"),
+        ("फिफ्टीन", "15"),
+        ("सेवंटी सिक्स", "76"),
+        ("ಟ್ವೆಂಟಿ ಟ್ವೆಂಟಿ ವನ್", "2021"),
+        ("ನೈನ್ ಸೆವೆನ್", "97"),
+    ],
+)
+def test_english_number_words_in_indic_script_read_as_digits(words: str, digits: str) -> None:
+    assert normalise(words).runs[0].digits == digits
+
+
+@pytest.mark.parametrize("letter", ["फ़", "फ़", "फ"])
+def test_nukta_spellings_are_equivalent(letter: str) -> None:
+    # फ़ as one character, as फ + nukta, or without the nukta.
+    assert normalise(f"सिक्स सेवन {letter}ोर जीरो").text == "6 7 4 0"
+    assert redact_text(f"फिफ्टीन {letter}ेब्रुअरी ट्वेंटी ट्वेंटी वन") == "[REDACTED_TEXT]"
+
+
+def test_hindi_user_lines_from_the_retest_across_a_call() -> None:
+    turns = [
+        ("assistant", "कृपया अपना मोबाइल नंबर बताइए"),
+        ("user", "नाइन एट सेवन सिक्स"),
+        ("user", "फाइव फोर थ्री टू वन जीरो"),
+        ("assistant", "कृपया अपनी जन्म तिथि बताइए"),
+        ("user", "फिफ्टीन ट्वेल्व ट्वेंटी ट्वेंटी वन"),
+        ("assistant", "कृपया अपना ओटीपी बताइए"),
+        ("user", "फोर टू सिक्स सेवन"),
+    ]
+    assert redact_turns(turns) == [
+        "कृपया अपना मोबाइल नंबर बताइए",
+        "[REDACTED_TEXT]",
+        "[REDACTED_TEXT]",
+        "कृपया अपनी जन्म तिथि बताइए",
+        "[REDACTED_TEXT]",
+        "कृपया अपना ओटीपी बताइए",
+        "[REDACTED_TEXT]",
+    ]
+
+
+def test_rtvi_user_transcription_in_devanagari_is_redacted(enabled: None) -> None:
+    message = {"type": "user-transcription", "data": {"text": "नाइन एट सेवन सिक्स", "final": True}}
+    assert redact_rtvi_message(message)["data"]["text"] == "[REDACTED_TEXT]"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "दवा का सेवन दिन में दो बार करें",  # सेवन: intake
+        "वन विभाग से संपर्क करें",  # वन: forest
+        "थैंक यू फॉर कॉलिंग",  # फॉर: for
+        "वेलकम टू वॉइसएरा",
+        "मुझे टू व्हीलर लोन चाहिए",
+        "नाइन टू फाइव जॉब है",
+        "सेवन स्टार होटल में फाइव डेज़ रुके",
+        "टू थाउज़ेंड फाइव हंड्रेड रुपीज़",
+        "फाइव किलो चावल और टू लीटर तेल",
+        "मैं ट्वेंटी फाइव इयर्स का हूं",
+        "ट्वेंटी ट्वेंटी फाइव सीज़न में",
+        "फ़ोर्टी परसेंट सब्सिडी मिलेगी",
+        "ओ भाई, वन मिनट",
+        "ಟೂ ವೀಲರ್ ಲೋನ್ ಬೇಕು",
+        "ಫೈವ್ ಸ್ಟಾರ್ ಹೋಟೆಲ್",
+    ],
+)
+@pytest.mark.parametrize("mode", _ALL_MODES)
+def test_english_number_words_in_indic_script_that_are_not_pii_stay(text: str, mode: str) -> None:
+    assert redact_text(text, mode=mode) == text
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        # "एट" is "at" here, not "eight"
+        ("मेरा ईमेल है आशा डॉट राव एट एग्ज़ाम्पल डॉट कॉम", "मेरा ईमेल है [REDACTED_TEXT]"),
+        ("आशा डॉट राव एट द रेट एग्ज़ाम्पल डॉट कॉम", "[REDACTED_TEXT]"),
+        ("रवि एट जीमेल डॉट कॉम", "[REDACTED_TEXT]"),
+        ("ರವಿ ಅಟ್ ಜೀಮೇಲ್ ಡಾಟ್ ಕಾಮ್", "[REDACTED_TEXT]"),
+        # Digits in the name are read as digits; "एट" before the domain stays "at"
+        ("मेरा ईमेल रवि वन टू थ्री एट जीमेल डॉट कॉम है", "मेरा ईमेल रवि [REDACTED_TEXT] है"),
+    ],
+)
+def test_spoken_email_in_devanagari_and_kannada(text: str, expected: str) -> None:
+    assert redact_text(text) == expected
+
+
+def test_at_before_an_email_domain_is_not_eight() -> None:
+    assert normalise("आशा एट जीमेल डॉट कॉम").text == "आशा एट जीमेल डॉट कॉम"
+    assert normalise("आशा एट द रेट जीमेल डॉट कॉम").text == "आशा एट द रेट जीमेल डॉट कॉम"
+    assert normalise("नाइन एट सेवन").text == "9 8 7"
+
+
+@pytest.mark.parametrize(
+    ("turns", "expected"),
+    [
+        # The speech recognition dropped "at"; the agent had asked for the email.
+        ([("assistant", "अपनी ईमेल आईडी बताइए"), ("user", "आशा डॉट राव एग्ज़ाम्पल डॉट कॉम")],
+         ["अपनी ईमेल आईडी बताइए", "[REDACTED_TEXT]"]),
+        ([("assistant", "What is your email?"), ("user", "asha dot rao example dot com")],
+         ["What is your email?", "[REDACTED_TEXT]"]),
+        ([("assistant", "What is your email?"), ("user", "it is ravi123 example dot co dot in")],
+         ["What is your email?", "it is [REDACTED_TEXT]"]),
+        ([("assistant", "अपना ईमेल बताइए"), ("user", "रवि जीमेल डॉट कॉम")],
+         ["अपना ईमेल बताइए", "[REDACTED_TEXT]"]),
+        ([("assistant", "Your email please"), ("user", "r a v i gmail dot com")],
+         ["Your email please", "[REDACTED_TEXT]"]),
+    ],
+)
+def test_email_with_at_dropped_by_speech_recognition(
+    turns: list[tuple[str, str]], expected: list[str]
+) -> None:
+    assert redact_turns(turns) == expected
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # No "email" nearby: could be a website
+        "asha dot rao example dot com",
+        "आशा डॉट राव एग्ज़ाम्पल डॉट कॉम",
+        "visit voicera dot world for details",
+        "मैं जीमेल डॉट कॉम यूज़ करता हूं",
+        # "email" nearby, but a plain word and a website, not a name and a domain
+        "email us or visit voicera dot world",
+        "मेरी ईमेल हमारी वेबसाइट वॉइसएरा डॉट वर्ल्ड पर है",
+    ],
+)
+def test_email_shape_without_at_needs_an_email_hint_and_a_name(text: str) -> None:
+    assert redact_text(text) == text
+
+
+# --------------------------------------------------------------------------- #
+# PR #301 review: speed of the no-"at" email pattern
+# --------------------------------------------------------------------------- #
+
+_KANNADA_MANDI = (
+    "ಇಂದು ಹುಬ್ಬಳ್ಳಿ ಮಾರುಕಟ್ಟೆಯಲ್ಲಿ ಈರುಳ್ಳಿ ಕ್ವಿಂಟಾಲ್‌ಗೆ ಎರಡು ಸಾವಿರ ನಾಲ್ಕು ನೂರು ರೂಪಾಯಿ, "
+    "ಟೊಮೆಟೊ ಕ್ವಿಂಟಾಲ್‌ಗೆ ಒಂದು ಸಾವಿರ ಎಂಟು ನೂರು ರೂಪಾಯಿ ಇದೆ. "
+)
+
+
+def _best_ms(text: str, mode: str, runs: int = 5) -> float:
+    import time
+
+    redact_text(text, mode=mode)  # warm up
+    best = float("inf")
+    for _ in range(runs):
+        start = time.perf_counter()
+        redact_text(text, mode=mode)
+        best = min(best, (time.perf_counter() - start) * 1000)
+    return best
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        (_KANNADA_MANDI * 20)[:1040],
+        ("my email is " + _KANNADA_MANDI * 20)[:1000] + " asha dot rao gmail dot com",
+    ],
+    ids=["kannada-1040", "kannada-email-hint-and-ending"],
+)
+@pytest.mark.parametrize("mode", ("live", "log"))
+def test_long_indic_text_redacts_quickly(text: str, mode: str) -> None:
+    # Before the fix: about 90-140 ms per call. Now about 2 ms; the bound leaves
+    # room for slow CI machines while still catching a regression.
+    assert _best_ms(text, mode) < 40
+
+
+def test_no_at_email_search_needs_the_email_hint_and_an_ending() -> None:
+    from apps.runtime.services.privacy.redaction import _may_be_email_no_at
+
+    assert not _may_be_email_no_at("asha dot rao gmail dot com", set())
+    assert not _may_be_email_no_at("please tell me your email address", {"EMAIL"})
+    assert _may_be_email_no_at("asha dot rao gmail dot com", {"EMAIL"})
+    assert _may_be_email_no_at("ಆಶಾ ಡಾಟ್ ರಾವ್ ಜಿಮೇಲ್ ಡಾಟ್ ಕಾಮ್", {"EMAIL"})
+
+
+def test_no_at_email_is_still_redacted_after_the_speed_fix() -> None:
+    assert redact_text("my email is asha dot rao gmail dot com", mode="log") == "my email is [REDACTED_TEXT]"
+    assert redact_turns([("assistant", "What is your email?"), ("user", "asha dot rao gmail dot com")]) == [
+        "What is your email?",
+        "[REDACTED_TEXT]",
+    ]
+    assert redact_text("visit voicera dot world", mode="log") == "visit voicera dot world"
