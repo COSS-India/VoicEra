@@ -41,13 +41,13 @@ Run one at a time (see the warning below), the `staging` branch on 27 Nov 2026 g
 | `apps/runtime/tests` | 264 passed, 3 known failures | 79% |
 | `apps/providers/tests` | 107 passed, 1 known failure | 54% |
 | `apps/telephony/tests` | 189 passed, 2 known failures | 81% |
-| `model-server/tests` | 654 passed, 56 skipped, 2 known failures. See the Docker and NOT VERIFIED notes below. | 84% |
+| `model-server/tests` | 654 passed, 56 skipped, 1 known failure. See the Docker and NOT VERIFIED notes below. | 84% |
 
 The counts move as tests are added. Coverage is lines executed by the suite, not a measure of how well behaviour is checked.
 
 ## Known failures
 
-These nine tests fail on `staging` today. In each case the code changed and the test was not updated, so the test is out of date rather than the code being broken. `tests.yml` skips them by name with `--deselect`, and each has a comment there saying why. When you fix one, delete its line from `tests.yml` in the same pull request.
+These eight tests fail on `staging` today. In each case the code changed and the test was not updated, so the test is out of date rather than the code being broken. `tests.yml` skips them by name with `--deselect`, and each has a comment there saying why. When you fix one, delete its line from `tests.yml` in the same pull request.
 
 | Suite | Test | Why it fails |
 | --- | --- | --- |
@@ -55,7 +55,6 @@ These nine tests fail on `staging` today. In each case the code changed and the 
 | providers | `test_settings_by_model_language.py::test_sarvam_voice_options_split_by_model` | Same `bulbul:v2` to `bulbul:v3` change. |
 | runtime | `test_orpheus_sample_rate_label.py` (three tests) | The Indic Orpheus TTS service no longer pins its sample rate to 24 kHz the way the tests expect. |
 | telephony | `test_schema.py::test_vi_secrets_and_dni_flow_fields` and `::test_telephony_settings_and_auth_split` | The Vodafone Idea schema gained `pull_username` and `pull_password`. The expected field sets were not updated. |
-| model-server | `test_env_example.py::test_every_variable_compose_reads_is_documented` | The compose files read variables that `.env.example` does not document (`ORPHEUS_*`, `NEMOTRON_*`, `STT_GRPC_*` and others). |
 | model-server | `test_grpc_facade.py::test_the_facade_folder_is_hidden_from_the_model_menu_and_the_catalogue` | The test looks for `model-server/setup.sh`, which was deleted. |
 
 Before treating any of these as stale, check the runtime Orpheus case: if callers hear audio at the wrong speed, the old test was right and the code is wrong.
