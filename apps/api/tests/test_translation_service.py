@@ -232,18 +232,26 @@ def test_raises_when_model_drops_a_transcript_line(monkeypatch):
             translate_transcript(two_lines, "en", ORG_ID)
 
 
-def test_accepts_a_bracketed_uncertainty_note_appended_to_a_line(monkeypatch):
-    """The prompt allows one specific escape hatch — a trailing bracketed note
-    on an otherwise-normal line — for garbled source content, so this must
-    not trip the line-structure check (it's still one line, same count)."""
+@pytest.mark.parametrize(
+    "translated, expected",
+    [
+        ("[00:01] user: unclear speech, [note: possible transcription error]", "[00:01] user: unclear speech"),
+        ("[00:01] user: t 6, 5 (note: garbled) and 7.", "[00:01] user: t 6, 5 and 7."),
+        ("[00:01] user: Thank you [unclear].", "[00:01] user: Thank you."),
+        ("[00:01] user: [Inaudible] Hello.", "[00:01] user: Hello."),
+        ("[00:01] user: [note: inaudible]", "[00:01] user: "),
+        ("[00:01] user: Price [10 rupees] (approx).", "[00:01] user: Price [10 rupees] (approx)."),
+    ],
+)
+def test_strips_notes_from_a_line(monkeypatch, translated, expected):
+    """QA wants pure translation: notes the model adds anywhere in a line are
+    stripped, the timestamp and role survive, and other brackets are kept."""
     _configure_openai(monkeypatch)
-    one_line = "[00:01] user: garbled audio here"
-    translated = "[00:01] user: unclear speech [note: possible transcription error]"
     with patch("apps.providers.one_shot_llm.OpenAI") as mock_openai_cls:
         client = mock_openai_cls.return_value
         client.chat.completions.create.return_value = _mock_openai_response(translated)
-        result = translate_transcript(one_line, "en", ORG_ID)
-    assert result == translated
+        result = translate_transcript("[00:01] user: garbled audio here", "en", ORG_ID)
+    assert result == expected
 
 
 def test_accepts_response_with_matching_line_count(monkeypatch):
@@ -327,7 +335,7 @@ def test_system_prompt_gives_conversation_context():
     assert "I am speaking from <Name>" in _SYSTEM_PROMPT
     assert "must not reframe a sentence" in _SYSTEM_PROMPT
     # 'हलो नमस्ते' came back as 'Hello Hello'.
-    assert "write it once" in _SYSTEM_PROMPT
+    assert "is written once" in _SYSTEM_PROMPT
     assert "never 'Gee'" in _SYSTEM_PROMPT
     assert "repeats stays repeated" in _SYSTEM_PROMPT
     # '...तीन दो एक है मेरा' came back as '...three, two, mine'.
