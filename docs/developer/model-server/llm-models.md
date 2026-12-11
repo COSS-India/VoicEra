@@ -3,10 +3,10 @@ title: LLM models
 description: The LLM slot and the model that fills it.
 ---
 
-The LLM slot is the third of the model server's three slots, on internal port 8003, answering `POST /v1/chat/completions`. It is the only slot that ships turned off — `LLM_MODEL` is empty in `.env.example` — and it is the one part of the model server that has never been run on hardware.
+The LLM slot is the third of the model server's three slots, on internal port 8003, answering `POST /v1/chat/completions`. It is the only slot that ships turned off — `LLM_MODEL` is empty in `.env.example`. Two models can fill it: `gemma-4-26b-a4b`, which has run on hardware, and `qwen3.5-4b`, which has not.
 
 <Note>
-**The LLM slot has not been run on hardware at all.** `model-server/README.md` states it plainly: `llm/qwen3.5-4b/` is written but has never been built or started, so the vLLM flags in it are unverified against a live model. `models.yaml` repeats it against the catalogue entry. Everything on this page describes intended behaviour that no live model has confirmed.
+**`qwen3.5-4b` has not been run on hardware.** `llm/qwen3.5-4b/` is written but has never been built or started, so its vLLM flags are unverified against a live model, and the Qwen section below describes intended behaviour. `gemma-4-26b-a4b` has run on an H200 NVL; see its section.
 </Note>
 
 ## qwen3.5-4b
@@ -23,7 +23,7 @@ The LLM slot is the third of the model server's three slots, on internal port 80
 | Thinking | on by default in the model; the runtime sends `enable_thinking=false` per request |
 | Languages | 201 languages and dialects |
 
-Two other LLM ids are catalogued as `planned`: `gemma` and `llama`, both vLLM.
+One other LLM id is catalogued as `planned`: `llama`, on vLLM.
 
 Every flag in the Dockerfile is there for a reason:
 
@@ -36,7 +36,31 @@ Every flag in the Dockerfile is there for a reason:
 | `--enable-chunked-prefill` | Interleaves prefill with decode, which is what holds time-to-first-token down when several calls are in flight. |
 | no `--quantization` | At 4B the weights are ~8 GB in bf16. FP8 saves about 4 GB this box can spare, and small-model quantisation degrades hardest in exactly the Indic languages this serves. Set `VLLM_QUANTIZATION=fp8` in `.env` if memory ever becomes the constraint. |
 
-Runtime limits come from `.env` and apply to whichever model fills the slot: `VLLM_MAX_MODEL_LEN` (8192), `VLLM_MAX_NUM_SEQS` (20), `VLLM_GPU_MEMORY_UTILIZATION` (0.10), `VLLM_QUANTIZATION` (empty means bf16). Which model and which model-specific flags live in `llm/<model>/Dockerfile`, not in `.env`.
+## gemma-4-26b-a4b
+
+| | |
+| --- | --- |
+| Catalogue id | `gemma-4-26b-a4b` |
+| Name | Gemma 4 26B A4B |
+| Status | `ready` — run on an H200 NVL: streaming and tool calls verified; at 0.35 the KV cache holds 90,663 tokens (~11 requests at 8k context) |
+| Runtime | vLLM `v0.27.1`, with `transformers==5.14.1` pinned in the Dockerfile ([vllm#51744](https://github.com/vllm-project/vllm/issues/51744)) |
+| HuggingFace model | `google/gemma-4-26B-A4B-it` |
+| Architecture | mixture of experts: 25.2B parameters, ~3.8B active per token |
+| Quantization | int8 weight-only, set in the Dockerfile; weights plus overhead ~30 GiB |
+| Context | 8192, capped for telephony; the model natively does 262,144 |
+| Thinking | off unless a request enables it; the `gemma4` reasoning parser is set anyway |
+| Limits | `llm/gemma-4-26b-a4b/slot.env`: `VLLM_GPU_MEMORY_UTILIZATION=0.35`, `VLLM_MAX_NUM_SEQS=50`. At 0.25 the KV cache held only 24,152 tokens (~3 requests at 8k) |
+| Provider | `apps/providers/local/gemma4`, listed in the LLM dropdown only while the slot is served |
+
+The flags and the reasons for each are in `llm/gemma-4-26b-a4b/README.md`. Without a system prompt the model can answer in markdown, so agents using it need a prompt that asks for plain spoken text.
+
+## Limits
+
+Runtime limits come from `.env` and apply to whichever model fills the slot: `VLLM_MAX_MODEL_LEN`, `VLLM_MAX_NUM_SEQS` and `VLLM_GPU_MEMORY_UTILIZATION`. Compose falls back to 8192, 20 and 0.10.
+
+A model that needs other values ships them in `llm/<model>/slot.env`. `scripts/start-model-server.sh` writes them into `.env` when that model is chosen. A variable exported when running the script always wins, and a re-run with the same model keeps what `.env` already says, so tuning survives. Only `VLLM_*` keys are honoured. Which model and which model-specific flags live in `llm/<model>/Dockerfile`.
+
+`VLLM_QUANTIZATION` is not passed into the container by Compose, so setting it in `.env` has no effect. A model that needs quantisation sets it in its own Dockerfile, as `gemma-4-26b-a4b` does.
 
 `GPU_MEMORY_UTILIZATION` defaults to `0.10`, and note what that means: it is a fraction of the card's **total** memory, not of what is free. On a 143 GB H200 that is a hard ~14 GB reservation taken at startup. MPS does not partition memory, so oversizing it takes memory away from the production workers on the same GPU rather than failing cleanly. Never use vLLM's own 0.9 default here.
 
@@ -57,7 +81,7 @@ Both produce a call with dead air rather than an error, so they are worth knowin
 
 That is the clearest demonstration of what the [container contract](adding-a-model) actually asks for. Some model folders are a full server — `tts/indic-parler/` carries a paged-KV-cache engine. This one is about 30 lines of Dockerfile. Both satisfy the same interface.
 
-Adding another vLLM model is copying the folder, changing `MODEL_ID`, `SERVED_NAME` and `EXTRA_ARGS`, adding the id to `models.yaml`, and setting `LLM_MODEL` to the new folder name. It appears in `scripts/start-model-server.sh`'s menu on its own. Nothing in `compose.model-server.yml` or `gateway/` changes.
+Adding another vLLM model is copying the folder, changing `MODEL_ID`, `SERVED_NAME` and `EXTRA_ARGS`, adding the id to `models.yaml`, adding a `slot.env` if it needs limits other than the defaults, and setting `LLM_MODEL` to the new folder name. It appears in `scripts/start-model-server.sh`'s menu on its own. Nothing in `compose.model-server.yml` or `gateway/` changes.
 
 ## The model-id agreement
 

@@ -33,8 +33,8 @@ A catalogue entry is minimal:
 
 ```yaml
 llm:
-  - id: gemma
-    name: Gemma
+  - id: llama
+    name: Llama
     status: planned
     runtime: vllm
 ```
@@ -148,10 +148,13 @@ Lint applies to the whole tree, with vendored model code excluded path by path i
 
 Adding a second vLLM model is:
 
-1. Copy `llm/qwen3.5-4b/` to `llm/gemma-3-4b/`.
+1. Copy `llm/qwen3.5-4b/` to `llm/<new-id>/`.
 2. Change `MODEL_ID`, `SERVED_NAME` and `EXTRA_ARGS` in the Dockerfile. `SERVED_NAME` must equal the folder name and the catalogue id — vLLM rejects any request whose `model` field is not the name it was started with.
 3. Add the id to `models.yaml` under `llm:`.
-4. Set `LLM_MODEL=gemma-3-4b` in `.env` and `docker compose ... up -d --build llm`.
+4. Edit the folder's `slot.env` with the vLLM limits the model needs to start. `scripts/start-model-server.sh` writes them into `.env` when the model is chosen; `llm/gemma-4-26b-a4b/slot.env` is a model that needs more than the defaults.
+5. Choose it in `scripts/start-model-server.sh`, or set `LLM_MODEL=<new-id>` in `.env` and `docker compose ... up -d --build llm`.
+
+`llm/gemma-4-26b-a4b/` is this recipe done for real, including a provider under `apps/providers/local/gemma4` so the model appears in the dashboard.
 
 It appears in `scripts/start-model-server.sh`'s menu on its own.
 
