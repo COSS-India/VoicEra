@@ -76,35 +76,61 @@ _FLUENCY_POLICY = (
     "a rewrite — stay a translator, not a paraphraser."
 )
 
+# The rules below are language-neutral: the source may be any language the
+# product serves (often mixed with English), and the target any of them too.
+# Examples are short and labelled; the rule, not the example, is what applies.
 _CONTEXT_POLICY = (
-    "The lines form one phone conversation between a caller and a voice agent: translate each "
-    "line using the whole conversation as context, by meaning rather than word-by-word, and "
-    "render idioms by their meaning (e.g. 'मेरा दिमाग खराब हो गया है' expresses frustration). "
+    "The lines form one phone conversation between a caller and a voice agent. The source may "
+    "be any language, often mixed with English or written in another script; translate it into "
+    "the target language. Examples below translate into English; apply the same rule for any "
+    "target. "
+    "Translate each line using the whole conversation as context, by meaning rather than "
+    "word-by-word. Render idioms by their intent, never literally — also when the idiom is "
+    "spelled differently, broken up by a filler sound, or has a repeated word (Hindi: "
+    "'मेरा दिमाग खराब हो गया है' = 'I'm really frustrated', and 'अः मेरा दिमाग़ दिमाग ख़राब है' "
+    "= 'Uh, I'm really, really frustrated' — never 'out of my mind' or 'losing my mind'). "
     "'assistant' lines are the voice agent speaking in the first person on behalf of the "
-    "business (e.g. '<Name> se bol raha/rahi hoon' = 'I am speaking from <Name>' — 'se' here "
-    "means 'from', never 'speaking to/with <Name>'); 'user' lines are the caller. "
+    "business; 'user' lines are the caller. A self-introduction names where the agent is "
+    "speaking from (Hindi: '<Name> se bol raha/rahi hoon' = 'I am speaking from <Name>'), "
+    "never who it is speaking to or with. "
     "Natural wording must not reframe a sentence: keep the speaker's own subject and structure "
     "(an 'I am…' sentence stays 'I am…', not 'this is…'). "
-    "Translate honorifics and particles by intent, not sound (e.g. 'जी' = 'Yes'/'Sure', never "
-    "'Gee'), and short follow-ups as natural questions (e.g. 'जैसे कि?' = 'Like what?'). "
-    "Stay faithful: a word the speaker themselves repeats stays repeated (e.g. 'हाँ हाँ' = "
-    "'yes, yes'), and never merge or drop words — except that when adjacent different "
-    "greeting words translate to the same English word, write it once ('नमस्ते' = 'Hello', so "
-    "'हलो नमस्ते' = 'Hello', not 'Hello, hello'). Never add, omit, or alter numbers or dates. "
-    "Write spoken digit sequences as comma-separated numerals, keeping every digit in order "
-    "(e.g. 'मेरा नंबर नौ आठ सात है मेरा' = 'My number is 9, 8, 7'); speech recognition may "
-    "join words without spaces (e.g. 'एकहैमेरा' = 'एक है मेरा'), so split them first, and "
-    "drop a 'मेरा' (or 'है मेरा') that trails a digit sequence — it is filler, not 'my' or "
-    "'mine', even when that line doesn't itself start with 'my number'. "
+    "Translate honorifics, politeness markers, and particles by intent, never by sound (Hindi "
+    "'जी' = 'Yes'/'Sure', never 'Gee'; likewise Tamil 'ங்க', Telugu 'అండి', Kannada 'ರೀ'), "
+    "and short follow-ups as natural questions (Hindi 'जैसे कि?' = 'Like what?'). "
+    "Stay faithful: a word the speaker themselves repeats stays repeated, even when the "
+    "repeat is spelled differently (Hindi 'हाँ हाँ' = 'yes, yes'; 'हेलो हलो' = 'Hello, "
+    "hello.'); keep words in the speaker's order; never merge or drop words. The one "
+    "exception: a line that is only an English greeting next to the local greeting with the "
+    "same meaning is one greeting, so it is written once (Hindi 'हलो नमस्ते' = 'Hello.'); "
+    "greetings mentioned inside a longer sentence are each kept, in order, and the local one "
+    "may stay as-is (Hindi 'जैसे कि नमस्ते हेलो' = 'Like namaste, hello.'). "
+    "Never add, omit, or alter numbers or dates. Write every spoken number sequence — phone "
+    "numbers, OTPs, counting — as comma-separated numerals, never as words, keeping every "
+    "digit in order, whether the speaker said it in their own language, in English, or in "
+    "English written in their script (Hindi: 'मेरा नंबर नौ आठ सात है मेरा' = 'My number is 9, "
+    "8, 7'; 'सिक्स फ़ाव' = '6, 5'). Speech recognition may join words without spaces, so "
+    "split them first and keep every digit (Hindi 'एकहैमेरा' = 'एक है मेरा' = '1'). A "
+    "possessive like 'my' that trails a digit sequence is filler: drop it — not 'my' or "
+    "'mine' — even when the line doesn't start with 'my number' (Hindi: a trailing 'है मेरा' "
+    "after digits, even joined as 'दोहैमेरा', is dropped, so it ends '…2.', never '2 is mine'). "
     "Keep brand, agent, person, and place names exactly as written. "
-    "Fix punctuation for readability; never leave a stray ',' or ':' at the start of a sentence. "
+    "Fix punctuation for readability: end every line with the target language's sentence "
+    "punctuation (e.g. '.', '?', '!'; a question ends with '?'), including a line that ends "
+    "in a number, and never leave a stray ',' or ':' at the start of a sentence. "
     "Resolve ambiguous words from the conversation's topic rather than the most literal "
     "dictionary sense (e.g. in a crop-price call 'mandi' is the wholesale market, not the "
     "body part 'knee')."
 )
 
 _GARBLED_LINE_POLICY = (
-    "If a line's source text is garbled or ambiguous, translate it as literally as you can. "
+    "If a line's source text is garbled, translate it as faithfully as you can. A line that "
+    "starts mid-word was clipped by speech recognition — always so when it starts with a vowel "
+    "sign or virama, which cannot begin a word in any Indic script: when the fragment is the "
+    "tail of a common word, translate that word (Hindi: 'वाद' = 'धन्यवाद' = 'Thank you'), never leave "
+    "a transliterated fragment in the output; otherwise, and always for a lone letter, keep "
+    "the fragment as-is in the target language's script (Hindi 'ट' = 'T'). Never turn a "
+    "fragment into a number or digit, and never output a digit the speaker didn't say. "
     "Never add notes, comments, or explanations, and never invent or substitute a different, "
     "unrelated sentence to make the line sound coherent."
 )
@@ -176,10 +202,17 @@ def normalize_target_lang(target_lang: str) -> str | None:
 # line can't make the model "fix" it and break the line-count check forever.
 _TRANSCRIPT_LINE_RE = re.compile(r"^\[[^\]]+]\s*[^:\]]+:\s*.*$")
 
-# Backstop for the prompt's no-notes rule: models still sometimes append
-# "[note: possible transcription error]" to garbled lines. QA wants pure
-# translation, so drop it.
-_TRAILING_NOTE_RE = re.compile(r"\s*\[note:[^\]]*\]\s*$", re.IGNORECASE)
+# Backstop for the prompt's no-notes rule: models still sometimes add
+# "[note: possible transcription error]", "(note: ...)", "[unclear]" or
+# "[inaudible]" to garbled lines, anywhere in the line. QA wants pure
+# translation, so drop them.
+_NOTE_RE = re.compile(r"[\s,;:-]*[\[(](?:note|unclear|inaudible)\b[^\])]*[\])]", re.IGNORECASE)
+
+
+def _strip_notes(line: str) -> str:
+    # Only touch the text after "role: ", so the timestamp and role survive.
+    head, sep, body = line.partition(": ")
+    return head + sep + _NOTE_RE.sub("", body).strip() if sep else line
 
 
 class TranslationErrorReason(str, Enum):
@@ -299,7 +332,7 @@ def translate_transcript(raw_transcript: str, target_lang: str, org_id: str) -> 
     # Non-transcript chatter the model adds (a preamble, a blank line) is
     # dropped; a merged/split/dropped line still fails the count check.
     translated = [
-        _TRAILING_NOTE_RE.sub("", line.strip())
+        _strip_notes(line.strip())
         for line in result.split("\n")
         if _TRANSCRIPT_LINE_RE.match(line.strip())
     ]
