@@ -1,6 +1,6 @@
 # Providers
 
-> [![Vendors](https://img.shields.io/badge/vendors-22%20cloud%20%2B%201%20adapter-brightgreen.svg)](#layout)
+> [![Vendors](https://img.shields.io/badge/vendors-24%20cloud%20%2B%204%20adapters-brightgreen.svg)](#layout)
 [![Registry](https://img.shields.io/badge/pattern-decorator%20registry-blue.svg)](#adding-a-provider)
 
 Adding a vendor never means editing a central `if/elif` — registration is a decorator, and the schema dump follows automatically.
@@ -182,4 +182,4 @@ Bhashini adapter extra: `grpcio`, `protobuf`, `numpy`.
 
 ---
 
-Full documentation: [Provider registry](../../docs/guides/concepts/provider-registry.md) · [Adding an AI provider](../../docs/developer/guides/adding-a-provider.md) · [Providers package](../../docs/developer/services/providers.md)
+Full documentation: [Provider registry](../../docs/developer/reference/provider-registry.md) · [Adding an AI provider](../../docs/developer/guides/adding-a-provider.md) · [Providers package](../../docs/developer/services/providers.md)

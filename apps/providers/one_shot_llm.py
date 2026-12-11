@@ -53,6 +53,8 @@ from .availability import deployed_llm_model_ids, is_authenticated
 from .cloud.atlascloud.catalog import BASE_URL as ATLASCLOUD_BASE_URL
 from .cloud.atlascloud.catalog import DEFAULT_LLM_MODEL as ATLASCLOUD_DEFAULT_MODEL
 from .cloud.aws_bedrock.catalog import DEFAULT_LLM_MODEL as BEDROCK_DEFAULT_MODEL
+from .cloud.gnani import catalog as gnani
+from .cloud.gnani.llm import evon_headers
 from .cloud.google_vertex.catalog import DEFAULT_LLM_MODEL as VERTEX_DEFAULT_MODEL
 from .cloud.groq.catalog import BASE_URL as GROQ_BASE_URL
 from .cloud.groq.catalog import DEFAULT_LLM_MODEL as GROQ_DEFAULT_MODEL
@@ -73,6 +75,7 @@ OPENAI_COMPATIBLE_PROVIDERS: dict[str, tuple[str | None, str]] = {
     "groq": (GROQ_BASE_URL, GROQ_DEFAULT_MODEL),
     "openrouter": (OPENROUTER_BASE_URL, OPENROUTER_DEFAULT_MODEL),
     "atlascloud": (ATLASCLOUD_BASE_URL, ATLASCLOUD_DEFAULT_MODEL),
+    "gnani": (gnani.LLM_BASE_URL, gnani.LLM_MODEL),
 }
 NON_OPENAI_PROVIDERS = ("aws_bedrock", "google_vertex", "kenpath")
 LOCAL_MODEL_SERVER_PROVIDER = "voicera_model_server"
@@ -126,8 +129,13 @@ def call_openai_compatible(
     succeed if the real cause is output truncation, not a translation
     glitch.
     """
-    client = OpenAI(api_key=api_key or "not-required", base_url=base_url, timeout=REQUEST_TIMEOUT_SECONDS)
+    key = api_key or "not-required"
+    client = OpenAI(api_key=key, base_url=base_url, timeout=REQUEST_TIMEOUT_SECONDS)
     kwargs: dict[str, Any] = {"temperature": 0.1}
+    if base_url == gnani.LLM_BASE_URL:
+        kwargs.update(reasoning_effort="none", stream=False, extra_headers=evon_headers(key))
+        if max_tokens is not None:
+            max_tokens = min(max_tokens, gnani.LLM_MAX_OUTPUT_TOKENS)
     if max_tokens is not None:
         kwargs["max_tokens"] = max_tokens
     kwargs = apply_reasoning_params(model, kwargs)

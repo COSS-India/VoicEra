@@ -204,6 +204,7 @@ It brings together open and interoperable integrations across speech and languag
 
 * **Bhashini** — Indian-language STT and TTS
 * **AI4Bharat** — Indic speech and language models
+* [**Gnani AI**](docs/guides/dashboard/sign-up.md#use-gnani-ai-for-a-voice-agent) — Prisma speech recognition, Timbre synthesis, and Evon chat
 * **Kenpath Vistaar** — LLM support for underserved languages
 * **Cloud providers** — additional STT, TTS, and LLM options
 

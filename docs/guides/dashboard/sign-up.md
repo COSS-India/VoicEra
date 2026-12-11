@@ -57,6 +57,20 @@ Repeat for each vendor you plan to use. A vendor moves into the **Connected** se
 Don't have an API key yet? Each vendor's own website is where you get one — search "[vendor name] API key" if you're not sure where. VoicEra doesn't issue these; it only stores yours once you have one.
 </Note>
 
+### Use Gnani AI for a voice agent
+
+Connect **Gnani AI** once using the API key from your [Gnani account](https://app.gnani.ai/voice).
+If you already use `GNANI_API_KEY` locally, save that key in your organisation’s integration.
+The agent configuration contains only model settings. You can select Gnani for any of the three services independently.
+
+| Agent setting | Gnani models | What to choose |
+| --- | --- | --- |
+| Speech-to-text | `prisma-v3.0`, `prisma-v2.5` | Choose the caller’s language. Prisma v3.0 also supports automatic language detection. |
+| Language model | `evon-v3.5` | Evon streams replies and supports agent tools. You can also use it to translate saved call transcripts. |
+| Text-to-speech | `timbre-v3.0`, `timbre-v2.5` | Pick a voice and speed from the selected model’s options. Use the preview to hear the voice before a call. |
+
+For example, for a Hindi-speaking agent select Hindi, Prisma v3.0, Evon v3.5, and Timbre v3.0 with the Shivani voice. See [Gnani’s voice catalog](https://docs.gnani.ai/api/TTS/available-voices) for the other voices.
+
 ## If something isn't working
 
 | Problem | What it usually means |
