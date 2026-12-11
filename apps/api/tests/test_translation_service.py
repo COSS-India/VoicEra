@@ -232,10 +232,9 @@ def test_raises_when_model_drops_a_transcript_line(monkeypatch):
             translate_transcript(two_lines, "en", ORG_ID)
 
 
-def test_accepts_a_bracketed_uncertainty_note_appended_to_a_line(monkeypatch):
-    """The prompt allows one specific escape hatch — a trailing bracketed note
-    on an otherwise-normal line — for garbled source content, so this must
-    not trip the line-structure check (it's still one line, same count)."""
+def test_strips_bracketed_note_appended_to_a_line(monkeypatch):
+    """QA wants pure translation: a trailing '[note: ...]' the model adds to a
+    garbled line is stripped, without tripping the line-structure check."""
     _configure_openai(monkeypatch)
     one_line = "[00:01] user: garbled audio here"
     translated = "[00:01] user: unclear speech [note: possible transcription error]"
@@ -243,7 +242,7 @@ def test_accepts_a_bracketed_uncertainty_note_appended_to_a_line(monkeypatch):
         client = mock_openai_cls.return_value
         client.chat.completions.create.return_value = _mock_openai_response(translated)
         result = translate_transcript(one_line, "en", ORG_ID)
-    assert result == translated
+    assert result == "[00:01] user: unclear speech"
 
 
 def test_accepts_response_with_matching_line_count(monkeypatch):
