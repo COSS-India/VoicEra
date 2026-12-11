@@ -37,8 +37,7 @@ MAX_TRANSCRIPT_CHARS = 22_000  # ~20 min call
 # failure this cap exists to prevent, and the common case for this product's
 # audience, not an edge case. So: assume 1 char of input can produce up to 1
 # output token (the worst case across scripts we serve), plus fixed headroom
-# for the occasional bracketed [note: ...] the model appends to garbled
-# lines. Must stay ahead of MAX_TRANSCRIPT_CHARS's worst-case token-
+# for slack (punctuation, digit commas). Must stay ahead of MAX_TRANSCRIPT_CHARS's worst-case token-
 # equivalent, or completions get silently truncated mid-transcript and
 # translate_transcript's line-count check rejects the result with an error that a retry
 # can never fix.
@@ -105,20 +104,18 @@ _CONTEXT_POLICY = (
 )
 
 _GARBLED_LINE_POLICY = (
-    "If a line's source text is too garbled or ambiguous to confidently translate, translate "
-    "it as literally as you can and append a short bracketed note at the end of that same line, "
-    "e.g. ' [note: possible transcription error]' — never invent or substitute a different, "
+    "If a line's source text is garbled or ambiguous, translate it as literally as you can. "
+    "Never add notes, comments, or explanations, and never invent or substitute a different, "
     "unrelated sentence to make the line sound coherent."
 )
 
 _OUTPUT_FORMAT_POLICY = (
     "Output ONLY the translated transcript, with the exact same number of lines and the same "
     "line structure as the input: '[timestamp] role: content', translating only the content "
-    "after each colon (plus an optional bracketed note as described above) and leaving the "
-    "timestamp and role unchanged. "
+    "after each colon and leaving the timestamp and role unchanged. "
     "Do not merge, split, reorder, or drop any line. "
     "Do not include preambles, acknowledgments, standalone explanations, markdown formatting, "
-    "or code fences — the only markup allowed is the single bracketed note described above. "
+    "or code fences, and no notes or comments of any kind. "
     "Your entire response must be the translated transcript and nothing else."
 )
 
@@ -178,6 +175,11 @@ def normalize_target_lang(target_lang: str) -> str | None:
 # call_id header, a malformed line) is passed through untouched, so one odd
 # line can't make the model "fix" it and break the line-count check forever.
 _TRANSCRIPT_LINE_RE = re.compile(r"^\[[^\]]+]\s*[^:\]]+:\s*.*$")
+
+# Backstop for the prompt's no-notes rule: models still sometimes append
+# "[note: possible transcription error]" to garbled lines. QA wants pure
+# translation, so drop it.
+_TRAILING_NOTE_RE = re.compile(r"\s*\[note:[^\]]*\]\s*$", re.IGNORECASE)
 
 
 class TranslationErrorReason(str, Enum):
@@ -297,7 +299,9 @@ def translate_transcript(raw_transcript: str, target_lang: str, org_id: str) -> 
     # Non-transcript chatter the model adds (a preamble, a blank line) is
     # dropped; a merged/split/dropped line still fails the count check.
     translated = [
-        line.strip() for line in result.split("\n") if _TRANSCRIPT_LINE_RE.match(line.strip())
+        _TRAILING_NOTE_RE.sub("", line.strip())
+        for line in result.split("\n")
+        if _TRANSCRIPT_LINE_RE.match(line.strip())
     ]
     if len(translated) != len(slots):
         raise TranslationError(
