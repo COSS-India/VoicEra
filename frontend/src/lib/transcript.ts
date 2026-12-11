@@ -44,9 +44,7 @@ export function parseTranscript(raw: string): TranscriptLine[] {
   const rows: { role: string; timestamp: string; content: string; ms: number | null }[] = [];
   for (const line of raw.split("\n")) {
     const m = /^\[([^\]]+)]\s*([^:\]]+):\s*(.*)$/.exec(line);
-    // Empty STT turns would render as blank bubbles; the backend keeps them in
-    // translations too, so skipping here keeps both views aligned.
-    if (!m || !m[3]!.trim()) continue;
+    if (!m) continue;
     const timestamp = m[1]!;
     rows.push({ role: m[2]!, timestamp, content: m[3]!, ms: parseTimestampMs(timestamp) });
   }
