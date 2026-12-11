@@ -949,3 +949,58 @@ def test_email_with_at_dropped_by_speech_recognition(
 )
 def test_email_shape_without_at_needs_an_email_hint_and_a_name(text: str) -> None:
     assert redact_text(text) == text
+
+
+# --------------------------------------------------------------------------- #
+# PR #301 review: speed of the no-"at" email pattern
+# --------------------------------------------------------------------------- #
+
+_KANNADA_MANDI = (
+    "ಇಂದು ಹುಬ್ಬಳ್ಳಿ ಮಾರುಕಟ್ಟೆಯಲ್ಲಿ ಈರುಳ್ಳಿ ಕ್ವಿಂಟಾಲ್‌ಗೆ ಎರಡು ಸಾವಿರ ನಾಲ್ಕು ನೂರು ರೂಪಾಯಿ, "
+    "ಟೊಮೆಟೊ ಕ್ವಿಂಟಾಲ್‌ಗೆ ಒಂದು ಸಾವಿರ ಎಂಟು ನೂರು ರೂಪಾಯಿ ಇದೆ. "
+)
+
+
+def _best_ms(text: str, mode: str, runs: int = 5) -> float:
+    import time
+
+    redact_text(text, mode=mode)  # warm up
+    best = float("inf")
+    for _ in range(runs):
+        start = time.perf_counter()
+        redact_text(text, mode=mode)
+        best = min(best, (time.perf_counter() - start) * 1000)
+    return best
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        (_KANNADA_MANDI * 20)[:1040],
+        ("my email is " + _KANNADA_MANDI * 20)[:1000] + " asha dot rao gmail dot com",
+    ],
+    ids=["kannada-1040", "kannada-email-hint-and-ending"],
+)
+@pytest.mark.parametrize("mode", ("live", "log"))
+def test_long_indic_text_redacts_quickly(text: str, mode: str) -> None:
+    # Before the fix: about 90-140 ms per call. Now about 2 ms; the bound leaves
+    # room for slow CI machines while still catching a regression.
+    assert _best_ms(text, mode) < 40
+
+
+def test_no_at_email_search_needs_the_email_hint_and_an_ending() -> None:
+    from apps.runtime.services.privacy.redaction import _may_be_email_no_at
+
+    assert not _may_be_email_no_at("asha dot rao gmail dot com", set())
+    assert not _may_be_email_no_at("please tell me your email address", {"EMAIL"})
+    assert _may_be_email_no_at("asha dot rao gmail dot com", {"EMAIL"})
+    assert _may_be_email_no_at("ಆಶಾ ಡಾಟ್ ರಾವ್ ಜಿಮೇಲ್ ಡಾಟ್ ಕಾಮ್", {"EMAIL"})
+
+
+def test_no_at_email_is_still_redacted_after_the_speed_fix() -> None:
+    assert redact_text("my email is asha dot rao gmail dot com", mode="log") == "my email is [REDACTED_TEXT]"
+    assert redact_turns([("assistant", "What is your email?"), ("user", "asha dot rao gmail dot com")]) == [
+        "What is your email?",
+        "[REDACTED_TEXT]",
+    ]
+    assert redact_text("visit voicera dot world", mode="log") == "visit voicera dot world"

@@ -40,6 +40,9 @@ several subsystems are new.
   on Hindi, Marathi and Kannada calls (`नाइन एट सेवन ...`, `फिफ्टीन ट्वेल्व
   ट्वेंटी ट्वेंटी वन`) are read as digits too, and a spoken email whose "at"
   was dropped is redacted when the agent asked for an email (VE-221 retest).
+  The email patterns no longer backtrack inside words, so redacting a long
+  Kannada or Hindi line takes about 2 ms instead of up to 140 ms (PR #301
+  review).
 - **Call recording switch and PII muting in recordings** (#243) —
   `CALL_RECORDING_ENABLED=false` turns call recording off: no system recording
   and no carrier recording. With `PII_REDACTION_ENABLED=true`, every caller

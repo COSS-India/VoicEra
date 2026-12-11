@@ -110,7 +110,11 @@ _AT_WORD = _alternation(("at", "एट", "ऐट", "ಅಟ್"))
 _AT_THE_RATE = _alternation(
     ("at the rate of", "at the rate", "at rate", "एट द रेट", "ऐट द रेट", "ಅಟ್ ದ ರೇಟ್")
 )
-_TOKEN = rf"(?:{WORD_CHAR}|\d)+"
+# Possessive: a token never gives back characters. Whatever follows a token in
+# the email patterns starts with a space or a separator, never a word character,
+# so backtracking into a token can never help a match; it only costs time, a lot
+# of it on long Indic text (PR #301 review). Needs Python 3.11+.
+_TOKEN = rf"(?:{WORD_CHAR}|\d)++"
 _DOT = rf"(?:\s*\.\s*|\s+{_DOT_WORD}\s+)"
 _LOCAL_SEP = rf"(?:{_DOT}|\s*[_-]\s*|\s+{_SEP_WORD}\s+)"
 _AT = rf"(?:\s*@\s*|\s+(?P<rate>{_AT_THE_RATE})\s+|\s+{_AT_WORD}\s+)"
@@ -209,6 +213,11 @@ _EMAIL_NO_AT = re.compile(
     rf"\s+(?P<domain>{_TOKEN}(?:{_DOT}{_TOKEN}){{0,3}}){_DOT}{_TLD}{_NOT_WORD_AFTER}",
     re.IGNORECASE,
 )
+# Every _EMAIL_NO_AT match ends like this ("dot com", ". in"). With no "at" to
+# anchor it, _EMAIL_NO_AT tries many splits at every word, which is slow on long
+# Indic text, so it only runs when the text has the word "email" and an ending
+# like this (PR #301 review). This check is linear and cheap.
+_EMAIL_ENDING = re.compile(rf"{_DOT}{_TLD}{_NOT_WORD_AFTER}", re.IGNORECASE)
 
 _PATTERNS: dict[str, tuple[re.Pattern[str], ...]] = {
     "EMAIL": (_EMAIL_TYPED, _EMAIL_WORDS, _EMAIL_NO_AT),
@@ -428,6 +437,15 @@ def _mail_provider(match: re.Match[str]) -> bool:
     return fold(re.split(r"[\s.]+", match.group("domain").strip())[0]) in _MAIL_PROVIDERS
 
 
+def _may_be_email_no_at(text: str, hints: set[str]) -> bool:
+    """Whether ``_EMAIL_NO_AT`` can find anything ``_email_no_at_ok`` would keep.
+
+    Its matches are kept only with the EMAIL hint, and every match ends in a
+    domain ending, so without either there is nothing to search for.
+    """
+    return "EMAIL" in hints and _EMAIL_ENDING.search(text) is not None
+
+
 def _email_no_at_ok(match: re.Match[str], hints: set[str]) -> bool:
     """An email with no "at" needs the word "email" nearby, and a name that looks
     like one (a dot, underscore, digits, or spelled out) or a known mail provider.
@@ -528,6 +546,8 @@ def _find(text: str, wanted: Sequence[str], *, mode: Mode, hints: set[str]) -> _
         if entity not in wanted:
             continue
         for pattern in _PATTERNS[entity]:
+            if pattern is _EMAIL_NO_AT and not _may_be_email_no_at(norm.text, hints):
+                continue
             for match in pattern.finditer(norm.text):
                 digits = re.sub(r"\D", "", match.group())
                 if entity == "CARD" and not _luhn_ok(digits):
