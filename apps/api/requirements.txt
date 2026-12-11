@@ -20,7 +20,7 @@ openai==2.54.0
 pypdf==7.2.0
 numpy==2.4.6
 websockets==17.4
-grpcio==1.85.4
+grpcio==1.86.0
 google-auth[requests]==2.63.1
 protobuf==6.33.6
 arq==0.28.0
