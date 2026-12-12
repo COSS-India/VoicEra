@@ -36,6 +36,6 @@ Report a **security vulnerability** through the process in the [Security policy]
 
 ## Related
 
-* [Contributing](../../../CONTRIBUTING.md)
+* [Contributing](../../developer/guides/contributing-guide.md)
 * [Security policy](security.md)
 * [License](license-info.md)
