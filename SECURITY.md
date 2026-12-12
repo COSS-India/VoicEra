@@ -4,7 +4,7 @@
 
 **Please do not open a public issue for a security vulnerability.**
 
-Report privately using [GitHub's private security advisory flow](https://github.com/COSS-India/VoicEra/security/advisories/new) on this repository.
+Report privately using [GitHub's private security advisory flow](https://github.com/COSS-India/VoicEra/security/advisories/new) on this repository. Alternatively use support@ai4inclusion.org to raise an issue.
 
 Please include:
 
