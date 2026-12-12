@@ -3,10 +3,10 @@ title: Telephony (apps/telephony)
 description: The telephony package — clients, XML, serializers, and webhooks.
 ---
 
-`apps/telephony` holds provider-agnostic HTTP clients and helpers for Vobiz, Plivo, Vodafone Idea, and Go2Market. Like [`apps/providers`](providers) it is a library, not a container: it is copied into both the `api` and `runtime` images. The API uses it to provision applications and phone numbers; the runtime uses it to build answer XML (where applicable), parse webhooks, and serialize audio frames.
+`apps/telephony` holds provider-agnostic HTTP clients and helpers for Vobiz, Plivo, Vodafone Idea, and Go2Market. Like [`apps/providers`](./providers.md) it is a library, not a container: it is copied into both the `api` and `runtime` images. The API uses it to provision applications and phone numbers; the runtime uses it to build answer XML (where applicable), parse webhooks, and serialize audio frames.
 
 <Note>
-This page covers the package layout and public API. The conceptual model — applications, numbers, inbound versus outbound, what each provider owns — is in [Telephony model](../../guides/concepts/telephony-model).
+This page covers the package layout and public API. The conceptual model — applications, numbers, inbound versus outbound, what each provider owns — is in [Telephony model](../../guides/concepts/telephony-model.md).
 </Note>
 
 Credentials and `base_url` are always injected by the caller. The package never reads `ProviderAuth`, FerretDB, or environment variables for auth.
@@ -110,7 +110,7 @@ xml = build_answer_stream_xml(
 )
 ```
 
-`sample_rate` defaults to `8000` and selects the `contentType`. The XML format is identical for Vobiz and Plivo today, but each provider owns its own `xml.py` so they can diverge later. VI and Go2Market do not drive live media through this XML — see [Go To Market](go2market) and the [VI exception](../guides/adding-a-telephony-provider#vodafone-idea-vi-exception).
+`sample_rate` defaults to `8000` and selects the `contentType`. The XML format is identical for Vobiz and Plivo today, but each provider owns its own `xml.py` so they can diverge later. VI and Go2Market do not drive live media through this XML — see [Go To Market](./go2market.md) and the [VI exception](../guides/adding-a-telephony-provider.md#vodafone-idea-vi-exception).
 
 ## Per-provider layout
 
@@ -130,7 +130,7 @@ Every provider under `providers/<name>/` follows the same contract:
 
 `registry.py` keeps four maps — `TELEPHONY_CONFIGS`, `CLIENT_CREATORS`, `ANSWER_XML_BUILDERS`, and `FRAME_SERIALIZER_FACTORIES` — and rejects a duplicate registration for a provider id with a `ValueError`. Provider ids are normalised to lower case, so lookups are case-insensitive.
 
-Do not add provider `if`/`elif` chains to the package-root `xml.py`, `calls.py`, or `serializers.py`. Those three modules are thin dispatchers over the registry, and that is all they should be. To add a vendor, follow [Adding a telephony provider](../guides/adding-a-telephony-provider).
+Do not add provider `if`/`elif` chains to the package-root `xml.py`, `calls.py`, or `serializers.py`. Those three modules are thin dispatchers over the registry, and that is all they should be. To add a vendor, follow [Adding a telephony provider](../guides/adding-a-telephony-provider.md).
 
 ## Frame serializers
 
@@ -184,7 +184,7 @@ The package deliberately does not do these things. Its callers do.
 
 * Phone attach and detach against FerretDB — that is `apps/api`.
 * MinIO storage and recording submission — that is `apps/runtime`.
-* The FastAPI `/answer` route and the WebSocket endpoint — the [runtime](runtime) owns those and calls the XML helper.
+* The FastAPI `/answer` route and the WebSocket endpoint — the [runtime](./runtime.md) owns those and calls the XML helper.
 * Agent config and credential lookup — the caller injects `auth_id`, `auth_token`, and `base_url`.
 
 <Note>
@@ -193,8 +193,8 @@ The package deliberately does not do these things. Its callers do.
 
 ## Related
 
-* [Telephony model](../../guides/concepts/telephony-model) — applications, numbers, and call direction
-* [Go To Market](go2market) — OBD, DID-WebSocket, µ-law streaming
-* [Telephony agents](../clients/telephony) — connecting a number to an agent
-* [Adding a telephony provider](../guides/adding-a-telephony-provider)
-* [Telephony troubleshooting](../../guides/troubleshooting/telephony)
+* [Telephony model](../../guides/concepts/telephony-model.md) — applications, numbers, and call direction
+* [Go To Market](./go2market.md) — OBD, DID-WebSocket, µ-law streaming
+* [Telephony agents](../clients/telephony.md) — connecting a number to an agent
+* [Adding a telephony provider](../guides/adding-a-telephony-provider.md)
+* [Telephony troubleshooting](../../guides/troubleshooting/telephony.md)
