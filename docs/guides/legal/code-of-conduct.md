@@ -32,12 +32,10 @@ This code of conduct applies within all project spaces, and also when someone is
 
 Instances of unacceptable behaviour may be reported privately to the maintainers. All reports are reviewed and investigated, and will result in a response appropriate to the circumstances. Maintainers are obliged to keep the reporter's identity confidential.
 
-<Note>
-Report a **security vulnerability** through the process in the [Security policy](security) instead — not as a public issue, and not through this channel.
-</Note>
+Report a **security vulnerability** through the process in the [Security policy](security.md) instead — not as a public issue, and not through this channel.
 
 ## Related
 
 * [Contributing](../../developer/guides/contributing-guide)
-* [Security policy](security)
-* [License](license-info)
+* [Security policy](security.md)
+* [License](license-info.md)
