@@ -3,7 +3,7 @@ title: Adding a telephony provider
 description: Add a telephony vendor alongside Vobiz, Plivo, Vodafone Idea, and Go2Market.
 ---
 
-How to add a phone-network vendor to `apps/telephony`. The package ships four — Vobiz, Plivo, Vodafone Idea (VI), and Go To Market (Go2Market). Vobiz and Plivo are deliberately structured identically (answer Stream XML + Call API). VI and Go2Market are OBD exceptions: org ProviderAuth, carrier campaign dialing, and direct media WebSockets without answer XML. See the [VI exception](#vodafone-idea-vi-exception) and [Go2Market](../services/go2market) for those patterns.
+How to add a phone-network vendor to `apps/telephony`. The package ships four — Vobiz, Plivo, Vodafone Idea (VI), and Go To Market (Go2Market). Vobiz and Plivo are deliberately structured identically (answer Stream XML + Call API). VI and Go2Market are OBD exceptions: org ProviderAuth, carrier campaign dialing, and direct media WebSockets without answer XML. See the [VI exception](#vodafone-idea-vi-exception) and [Go2Market](../services/go2market.md) for those patterns.
 
 ## Quick reference
 
@@ -30,7 +30,7 @@ apps/telephony/providers/<name>/
 **Only legitimate exception:** `apps/runtime/requirements.txt`, if your frame serializer needs a Pipecat extra not already installed.
 
 <Note>
-Read [Telephony model](../../guides/concepts/telephony-model) first for what an application, an answer URL, and a frame serializer are. This page assumes those.
+Read [Telephony model](../../guides/concepts/telephony-model.md) first for what an application, an answer URL, and a frame serializer are. This page assumes those.
 </Note>
 
 <Note>
@@ -104,7 +104,7 @@ class VobizConfig(VobizAuth, VobizSettings, BaseTelephonyConfig):
 Three details that matter:
 
 * **`@register_telephony` decorates the class, not a function.** It reads the `provider` field's default and puts the class into `TELEPHONY_CONFIGS`. Registering the same id twice raises `ValueError` at import.
-* **Both credential fields are `secret: True`.** They land in `ProviderAuth`, Fernet-encrypted with `PROVIDER_AUTH_ENCRYPTION_KEY`. See [Provider credentials](../reference/provider-auth).
+* **Both credential fields are `secret: True`.** They land in `ProviderAuth`, Fernet-encrypted with `PROVIDER_AUTH_ENCRYPTION_KEY`. See [Provider credentials](../reference/provider-auth.md).
 * **`integration_model` names the legacy credential key.** Copy the pattern for a new vendor: `"integration_model": "AcmeAuthId"`.
 
 `base_url` belongs on Settings, never on Auth. Ship a `DEFAULT_*_API_BASE_URL` constant so the field is optional, and set `allow_custom_input=True` if the vendor has regional endpoints.
@@ -330,11 +330,11 @@ There is no CI. Run these yourself before opening a pull request, and test a rea
 
 ## Related
 
-* [Telephony model](../../guides/concepts/telephony-model)
-* [Telephony service](../services/telephony)
-* [Adding an AI provider](adding-a-provider)
-* [Public voice URLs](../../guides/deployment/public-voice-urls)
-* [Testing](testing)
+* [Telephony model](../../guides/concepts/telephony-model.md)
+* [Telephony service](../services/telephony.md)
+* [Adding an AI provider](./adding-a-provider.md)
+* [Public voice URLs](../../guides/deployment/public-voice-urls.md)
+* [Testing](./testing.md)
 
 ## Vodafone Idea (VI) exception
 
@@ -362,4 +362,4 @@ Go2Market also skips the Vobiz/Plivo answer-URL model for live media. Summary:
 * Media: carrier opens `wss://…/agent/{org_id}/{agent_id}`; first events may be `connected` then `start`. Wire audio is G.711 µ-law @ 8 kHz, 160-byte aligned payloads.
 * Provisioning: stub application; recordings via Pipecat AudioBuffer only.
 
-Full reference: [Go To Market](../services/go2market).
+Full reference: [Go To Market](../services/go2market.md).

@@ -79,10 +79,10 @@ There are no default passwords. They ship blank in `.env.example`, the start scr
 | Redis | — | Generated into `.env` on first run (formerly `redissecret`) | `REDIS_PASSWORD` |
 
 <Warning>
-Make sure none of them is still a former default before any deployment reachable from outside your machine. MinIO and FerretDB are both published on the host by default, so these credentials are live on `localhost:9000` and `localhost:27018` the moment the stack starts. Redis is not published, but its password is interpolated into `REDIS_URL` — changing `REDIS_PASSWORD` alone is enough, because Compose rebuilds the URL from it. See [Security hardening](../../guides/deployment/security-hardening).
+Make sure none of them is still a former default before any deployment reachable from outside your machine. MinIO and FerretDB are both published on the host by default, so these credentials are live on `localhost:9000` and `localhost:27018` the moment the stack starts. Redis is not published, but its password is interpolated into `REDIS_URL` — changing `REDIS_PASSWORD` alone is enough, because Compose rebuilds the URL from it. See [Security hardening](../../guides/deployment/security-hardening.md).
 </Warning>
 
-There is no default VoicEra login. The first `super_admin` is created by `POST /api/v1/users/signup` — see [Create the first user](../../guides/quickstart/install-and-run#5-create-the-first-user).
+There is no default VoicEra login. The first `super_admin` is created by `POST /api/v1/users/signup` — see [Create the first user](../../guides/quickstart/install-and-run.md#5-create-the-first-user).
 
 ## Changing a host port
 
@@ -100,8 +100,8 @@ If you move `FERRETDB_HOST_PORT`, also update `MONGODB_PORT` in `.env` — that 
 
 ## Related
 
-* [Environment variables](environment-variables)
-* [Endpoints cheatsheet](../../api-reference/endpoints-cheatsheet)
-* [Docker Compose](../../guides/deployment/docker-compose)
-* [Data store (FerretDB)](data-store)
-* [Overview](../model-server/overview)
+* [Environment variables](./environment-variables.md)
+* [Endpoints cheatsheet](../../api-reference/endpoints-cheatsheet.md)
+* [Docker Compose](../../guides/deployment/docker-compose.md)
+* [Data store (FerretDB)](./data-store.md)
+* [Overview](../model-server/overview.md)

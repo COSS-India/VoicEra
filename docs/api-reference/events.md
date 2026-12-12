@@ -95,7 +95,7 @@ Events are kept for `EVENTLOG_RETENTION_DAYS`, default 365, and the API refuses 
 
 ## Related
 
-* [Calls](calls)
-* [Data model](../developer/reference/data-model)
-* [Environment variables](../developer/reference/environment-variables)
-* [Security hardening](../guides/deployment/security-hardening)
+* [Calls](./calls.md)
+* [Data model](../developer/reference/data-model.md)
+* [Environment variables](../developer/reference/environment-variables.md)
+* [Security hardening](../guides/deployment/security-hardening.md)

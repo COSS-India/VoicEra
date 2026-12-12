@@ -37,7 +37,7 @@ curl -X PATCH http://localhost:8000/api/v1/agents/$AGENT_ID \
   -d '{"name": "Support Line"}'
 ```
 
-A PATCH re-provisions the application against the current value. Otherwise delete and recreate the agent. See [Public voice URLs](../deployment/public-voice-urls).
+A PATCH re-provisions the application against the current value. Otherwise delete and recreate the agent. See [Public voice URLs](../deployment/public-voice-urls.md).
 
 ## `400` from `/answer`
 
@@ -147,7 +147,7 @@ Go2Market sends `connected` before `start`. The current runtime skips `connected
 
 ## Go2Market: DID active but inbound drops
 
-List DID mappings (`GET …/did-websocket/ukey/{ukey}`). Confirm the active row's `did` matches the 10-digit service number (not a leading-`0` duplicate) and `websocketUrl` is the full `wss://…/agent/{org}/{agent}` path. Deactivate obsolete rows. See [Go To Market](../../developer/services/go2market).
+List DID mappings (`GET …/did-websocket/ukey/{ukey}`). Confirm the active row's `did` matches the 10-digit service number (not a leading-`0` duplicate) and `websocketUrl` is the full `wss://…/agent/{org}/{agent}` path. Deactivate obsolete rows. See [Go To Market](../../developer/services/go2market.md).
 
 ## Go2Market: Outbound accepted but no ring / no WSS
 
@@ -155,8 +155,8 @@ List DID mappings (`GET …/did-websocket/ukey/{ukey}`). Confirm the active row'
 
 ## Related
 
-* [Telephony model](../concepts/telephony-model)
-* [Go To Market](../../developer/services/go2market)
-* [Public voice URLs](../deployment/public-voice-urls)
-* [Calls and call artifacts](../concepts/calls)
-* [Voice and audio](voice-and-audio)
+* [Telephony model](../concepts/telephony-model.md)
+* [Go To Market](../../developer/services/go2market.md)
+* [Public voice URLs](../deployment/public-voice-urls.md)
+* [Calls and call artifacts](../concepts/calls.md)
+* [Voice and audio](./voice-and-audio.md)

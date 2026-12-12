@@ -3,7 +3,7 @@ title: Install and run
 description: Clone the repository, start the Docker stack, and verify every service is healthy.
 ---
 
-From empty terminal to your first live call, in five steps. Complete the [prerequisites](prerequisites) first.
+From empty terminal to your first live call, in five steps. Complete the [prerequisites](./prerequisites.md) first.
 
 ## 1. Clone
 
@@ -80,10 +80,10 @@ curl -s localhost:7860/health
 ```
 
 <Warning>
-`/health` returns HTTP **200 even when the database is down** — check the body, not the status code. See [Daily operations](../operator/operations#health-endpoints) for every endpoint and response shape.
+`/health` returns HTTP **200 even when the database is down** — check the body, not the status code. See [Daily operations](../operator/operations.md#health-endpoints) for every endpoint and response shape.
 </Warning>
 
-If both commands returned a body containing `"status": "ok"` (API) and a `200` (runtime), the stack is healthy — you're clear to continue. If either hangs or refuses the connection, see [Common issues](../troubleshooting/common-issues) before going further.
+If both commands returned a body containing `"status": "ok"` (API) and a `200` (runtime), the stack is healthy — you're clear to continue. If either hangs or refuses the connection, see [Common issues](../troubleshooting/common-issues.md) before going further.
 
 Open the dashboard at [http://localhost:3000](http://localhost:3000), or drive the API directly from the interactive console at [http://localhost:8000/docs](http://localhost:8000/docs).
 
@@ -153,7 +153,7 @@ make application-down
 That is `docker compose down` — containers stop, data survives.
 
 <Warning>
-`make application-down ARGS="-- -v"` (or `docker compose down -v`) also deletes the volumes: your database, recordings, RAG vectors, and queue. There is no undo. Back up first — see [Daily operations](../operator/operations).
+`make application-down ARGS="-- -v"` (or `docker compose down -v`) also deletes the volumes: your database, recordings, RAG vectors, and queue. There is no undo. Back up first — see [Daily operations](../operator/operations.md).
 </Warning>
 
 ## Running the API on your host instead
@@ -173,17 +173,17 @@ pip install -r requirements.txt
 uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 ```
 
-Point `.env` at the published database port — `MONGODB_HOST=localhost`, `MONGODB_PORT=27018`. See [Local setup](../../developer/guides/local-setup).
+Point `.env` at the published database port — `MONGODB_HOST=localhost`, `MONGODB_PORT=27018`. See [Local setup](../../developer/guides/local-setup.md).
 
 ## Troubleshooting
 
 | Symptom | Page |
 | --- | --- |
-| `SECRET_KEY must be set` | [Common issues](../troubleshooting/common-issues) |
-| Port already in use | [Ports and defaults](../../developer/reference/ports-and-defaults) |
-| Database connection errors on first boot | [Common issues](../troubleshooting/common-issues) |
+| `SECRET_KEY must be set` | [Common issues](../troubleshooting/common-issues.md) |
+| Port already in use | [Ports and defaults](../../developer/reference/ports-and-defaults.md) |
+| Database connection errors on first boot | [Common issues](../troubleshooting/common-issues.md) |
 
 ## Next
 
-* [Create your first agent](../dashboard/create-an-agent) — no terminal required from here on
-* [Recipes](../../api-reference/recipes) — the same tasks over `curl`
+* [Create your first agent](../dashboard/create-an-agent.md) — no terminal required from here on
+* [Recipes](../../api-reference/recipes.md) — the same tasks over `curl`

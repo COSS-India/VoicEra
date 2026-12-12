@@ -6,7 +6,7 @@ description: The providers package — layout, public API, and dependency model.
 `apps/providers` holds Pydantic configs and a factory that build Pipecat STT, TTS, and LLM services. It is a library, not a container: it is copied into both the `api` and `runtime` images. The API imports it to generate provider catalogs; the runtime imports it to build live services for a call.
 
 <Note>
-This page walks through the package layout and public API. Why the registry is shaped this way, and what it buys you, is in [Provider registry](../reference/provider-registry). To add a vendor, follow [Adding an AI provider](../guides/adding-a-provider).
+This page walks through the package layout and public API. Why the registry is shaped this way, and what it buys you, is in [Provider registry](../reference/provider-registry.md). To add a vendor, follow [Adding an AI provider](../guides/adding-a-provider.md).
 </Note>
 
 ## Public API
@@ -170,13 +170,13 @@ The registry treats them identically to any cloud vendor at every layer — disc
 
 ## The local providers
 
-`local/` holds providers that talk to VoicEra's own [model server](../model-server/overview) gateway instead of a third-party API. Eight ship today.
+`local/` holds providers that talk to VoicEra's own [model server](../model-server/overview.md) gateway instead of a third-party API. Eight ship today.
 
 ### Indic Orpheus (TTS)
 
 `local/indic_orpheus/` wraps the model server's OpenAI-compatible `/v1/audio/speech` endpoint. Like every local TTS provider, its `tts.py` is a small subclass of the shared client in `local/_openai_speech.py` (`ModelServerSpeechTTSService`, an `AsyncOpenAI` streaming PCM client), setting only its log label, native sample rate, whether `style` is sent as `instructions`, and whether `voice` may be empty. There is no `Auth` class — the gateway has no auth layer, so `create_tts` passes a literal `api_key="not-needed"` purely because the OpenAI SDK rejects an empty string. `resolve_base_url()` reads `MODEL_SERVER_URL` and raises `RuntimeError` if it's unset.
 
-The catalog models **one speaking style axis independent of voice** (`TTS_STYLES`, 14 options — default `news`, plus `AIR style news`, `TV style news`, `educational lecture`, and the happy/sad/anger/fear/surprise/disgust emotion tags) alongside the usual **voice implies language** rule. `TTS_SPEAKERS` maps each of 23 Orpheus vendor language codes to a fixed roster of speaker names (Hindi alone has two, `Kavya` and `Amit`; the newest addition, `bhb`/Bhili, has seven), and picking a speaker fixes the language on the wire — the same shape as the Orpheus TTS documented for Bhashini, since it's the same underlying roster. This is the `voices-v2.json` roster; see [TTS models → orpheus](../model-server/tts-models#orpheus) for the older `voices.json` this catalog no longer targets.
+The catalog models **one speaking style axis independent of voice** (`TTS_STYLES`, 14 options — default `news`, plus `AIR style news`, `TV style news`, `educational lecture`, and the happy/sad/anger/fear/surprise/disgust emotion tags) alongside the usual **voice implies language** rule. `TTS_SPEAKERS` maps each of 23 Orpheus vendor language codes to a fixed roster of speaker names (Hindi alone has two, `Kavya` and `Amit`; the newest addition, `bhb`/Bhili, has seven), and picking a speaker fixes the language on the wire — the same shape as the Orpheus TTS documented for Bhashini, since it's the same underlying roster. This is the `voices-v2.json` roster; see [TTS models → orpheus](../model-server/tts-models.md#orpheus) for the older `voices.json` this catalog no longer targets.
 
 ### Rumik OSS (TTS)
 
@@ -184,7 +184,7 @@ The catalog models **one speaking style axis independent of voice** (`TTS_STYLES
 
 `style` is the other difference. Orpheus matches `instructions` against a fixed roster and ignores anything that does not match; Rumik conditions on free text, so the catalog marks `style` as `input_type: "both"` with `allow_custom_input` — the options are a starting point, in the model's own `emotion, accent, pace` shape, not a vocabulary. A typo therefore changes how a line is read rather than being silently dropped.
 
-The language map is 21 Indic languages plus English, not the 22 the model card claims. The card never enumerates them; what Rumik publishes is WER and CER for 21, which are the Eighth Schedule languages with only Sindhi absent. Adding the missing one on the strength of an inference would mean agents configured for a language nobody has tested, so `catalog.py` leaves it out and records why — see [TTS models → rumik-oss-1](../model-server/tts-models#rumik-oss-1) for the licence, which is non-commercial.
+The language map is 21 Indic languages plus English, not the 22 the model card claims. The card never enumerates them; what Rumik publishes is WER and CER for 21, which are the Eighth Schedule languages with only Sindhi absent. Adding the missing one on the strength of an inference would mean agents configured for a language nobody has tested, so `catalog.py` leaves it out and records why — see [TTS models → rumik-oss-1](../model-server/tts-models.md#rumik-oss-1) for the licence, which is non-commercial.
 
 ### Indic Parler (TTS)
 
@@ -206,7 +206,7 @@ Indic-Mio has **not yet been run on hardware** (models.yaml). The 23 languages �
 
 **`style` is a fixed vocabulary, not free text** — the opposite of Rumik and Parler. Higgs is steered by its own control tags (`<|emotion:...|>`, `<|style:...|>`, `<|prosody:...|>`) and reads anything else aloud, so the server refuses unknown `instructions` with a 400. The catalog therefore offers `style` as a dropdown with `allow_custom_input: false`: `none` (plain delivery, the default, sent as no `instructions` at all) and each single tag in `category:value` form — 21 emotions, three styles, and eight prosody changes. `apps/providers/tests/test_higgs_tts.py` reads the server's own `tags.py` and `voices/manifest.json`, so the dropdown and the roster cannot drift from what the server accepts.
 
-The language map is 13: Boson's tier 1 Indic languages (hi, bn, ta, te, kn, ml, mr, gu, as, ne, ur), English, and Punjabi from tier 2. The rest of the Eighth Schedule is left out because the model does not support it. See [TTS models → higgs-tts-3](../model-server/tts-models#higgs-tts-3) for the licence, which is non-commercial, and for why the slot is not ready until the voices' clips are committed.
+The language map is 13: Boson's tier 1 Indic languages (hi, bn, ta, te, kn, ml, mr, gu, as, ne, ur), English, and Punjabi from tier 2. The rest of the Eighth Schedule is left out because the model does not support it. See [TTS models → higgs-tts-3](../model-server/tts-models.md#higgs-tts-3) for the licence, which is non-commercial, and for why the slot is not ready until the voices' clips are committed.
 
 <Warning>
 Higgs TTS has **not yet been run on hardware**, and its reference clips are not in the repository yet; until they are, the slot answers 503 and this provider reads as unavailable.
@@ -216,7 +216,7 @@ Higgs TTS has **not yet been run on hardware**, and its reference clips are not 
 
 `local/maya2_native/` is the shared client at 24 kHz signed 16-bit, as for Orpheus and Rumik, with no style (`SENDS_STYLE = False`) — the model has no delivery conditioning, and the server reports `instructions` as ignored. Its voices sit between Orpheus's and Rumik's: each of the 20 named voices was trained on its own set of languages (eight cover all eleven non-Assamese languages; others cover as few as one), so the per-language `voice` dropdown lists only the voices trained on that language, defaulting to Ahana. No voice was trained on Assamese, so `as` offers the eight broad voices, which speak it cross-lingually.
 
-It is the one local TTS provider that **sends the language**. The others leave it to the server, which reads the text's script; Maya takes a language token, and the script cannot tell Marathi from Hindi or Assamese from Bengali. `tts.py` keeps the wire code on `_language` and sends it as an OpenAI `extra_body` field — VoicEra's canonical Odia id is already `or`, which matches the model; the model-server still accepts legacy `od` as an alias. See [TTS models → maya2-native](../model-server/tts-models#maya2-native).
+It is the one local TTS provider that **sends the language**. The others leave it to the server, which reads the text's script; Maya takes a language token, and the script cannot tell Marathi from Hindi or Assamese from Bengali. `tts.py` keeps the wire code on `_language` and sends it as an OpenAI `extra_body` field — VoicEra's canonical Odia id is already `or`, which matches the model; the model-server still accepts legacy `od` as an alias. See [TTS models → maya2-native](../model-server/tts-models.md#maya2-native).
 
 <Warning>
 Maya 2 Native has **not yet been run on hardware** (models.yaml).
@@ -260,7 +260,7 @@ No local LLM provider exists. `model-server/llm/qwen3.5-4b/` is `status: ready` 
 
 ## Related
 
-* [Provider registry](../reference/provider-registry) — the design, and why it is self-describing
-* [Provider credentials (ProviderAuth)](../reference/provider-auth) — where the secrets live
-* [Adding an AI provider](../guides/adding-a-provider)
-* [Agent configuration](../reference/agent-configuration)
+* [Provider registry](../reference/provider-registry.md) — the design, and why it is self-describing
+* [Provider credentials (ProviderAuth)](../reference/provider-auth.md) — where the secrets live
+* [Adding an AI provider](../guides/adding-a-provider.md)
+* [Agent configuration](../reference/agent-configuration.md)

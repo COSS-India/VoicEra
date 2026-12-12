@@ -13,37 +13,37 @@ Before anything else: `make application-ps` shows which containers are up, and `
 
 | What you see | Page |
 | --- | --- |
-| Stack will not start, containers restart-looping | [Common issues](/docs/guides/troubleshooting/common-issues) |
-| `.env` not found, missing or empty secrets | [Common issues](/docs/guides/troubleshooting/common-issues) |
-| Port already allocated | [Common issues](/docs/guides/troubleshooting/common-issues) |
-| `ModuleNotFoundError: No module named 'apps'` | [Common issues](/docs/guides/troubleshooting/common-issues) |
-| Connection refused to FerretDB | [Common issues](/docs/guides/troubleshooting/common-issues) |
-| Call connects but there is no audio | [Voice and audio](/docs/guides/troubleshooting/voice-and-audio) |
-| Audio in one direction only | [Voice and audio](/docs/guides/troubleshooting/voice-and-audio) |
-| Speech is garbled, sped up, or robotic | [Voice and audio](/docs/guides/troubleshooting/voice-and-audio) |
-| Agent will not stop talking when interrupted | [Voice and audio](/docs/guides/troubleshooting/voice-and-audio) |
-| Greeting is cut off, or hold messages never play | [Voice and audio](/docs/guides/troubleshooting/voice-and-audio) |
-| No transcript or recording after the call | [Voice and audio](/docs/guides/troubleshooting/voice-and-audio) |
-| Provider cannot reach `/answer` | [Telephony](/docs/guides/troubleshooting/telephony) |
-| `/answer` returns `400` | [Telephony](/docs/guides/troubleshooting/telephony) |
-| Number will not attach or detach | [Telephony](/docs/guides/troubleshooting/telephony) |
-| Recording never arrives from the provider | [Telephony](/docs/guides/troubleshooting/telephony) |
-| Campaign stuck in a state, or paused itself | [Campaigns](/docs/guides/troubleshooting/campaigns) |
-| Circuit breaker tripped | [Campaigns](/docs/guides/troubleshooting/campaigns) |
-| Slot acquisition timeout, phone pool exhausted | [Campaigns](/docs/guides/troubleshooting/campaigns) |
-| Worker not picking up jobs | [Campaigns](/docs/guides/troubleshooting/campaigns) |
-| WSS fails behind a reverse proxy | [Deployment](/docs/guides/troubleshooting/deployment) |
-| GPU not visible to a container | [Deployment](/docs/guides/troubleshooting/deployment) |
-| Disk fills during a model build | [Deployment](/docs/guides/troubleshooting/deployment) |
-| Volume permission errors | [Deployment](/docs/guides/troubleshooting/deployment) |
+| Stack will not start, containers restart-looping | [Common issues](./common-issues.md) |
+| `.env` not found, missing or empty secrets | [Common issues](./common-issues.md) |
+| Port already allocated | [Common issues](./common-issues.md) |
+| `ModuleNotFoundError: No module named 'apps'` | [Common issues](./common-issues.md) |
+| Connection refused to FerretDB | [Common issues](./common-issues.md) |
+| Call connects but there is no audio | [Voice and audio](./voice-and-audio.md) |
+| Audio in one direction only | [Voice and audio](./voice-and-audio.md) |
+| Speech is garbled, sped up, or robotic | [Voice and audio](./voice-and-audio.md) |
+| Agent will not stop talking when interrupted | [Voice and audio](./voice-and-audio.md) |
+| Greeting is cut off, or hold messages never play | [Voice and audio](./voice-and-audio.md) |
+| No transcript or recording after the call | [Voice and audio](./voice-and-audio.md) |
+| Provider cannot reach `/answer` | [Telephony](./telephony.md) |
+| `/answer` returns `400` | [Telephony](./telephony.md) |
+| Number will not attach or detach | [Telephony](./telephony.md) |
+| Recording never arrives from the provider | [Telephony](./telephony.md) |
+| Campaign stuck in a state, or paused itself | [Campaigns](./campaigns.md) |
+| Circuit breaker tripped | [Campaigns](./campaigns.md) |
+| Slot acquisition timeout, phone pool exhausted | [Campaigns](./campaigns.md) |
+| Worker not picking up jobs | [Campaigns](./campaigns.md) |
+| WSS fails behind a reverse proxy | [Deployment](./deployment.md) |
+| GPU not visible to a container | [Deployment](./deployment.md) |
+| Disk fills during a model build | [Deployment](./deployment.md) |
+| Volume permission errors | [Deployment](./deployment.md) |
 
 ## The pages
 
-* [**Common issues**](/docs/guides/troubleshooting/common-issues) — startup, environment, ports, imports, health checks.
-* [**Voice and audio**](/docs/guides/troubleshooting/voice-and-audio) — anything you can hear, or cannot.
-* [**Telephony**](/docs/guides/troubleshooting/telephony) — the provider boundary: webhooks, applications, numbers, recordings.
-* [**Campaigns**](/docs/guides/troubleshooting/campaigns) — the orchestrator, ARQ worker, circuit breaker, and concurrency slots.
-* [**Deployment**](/docs/guides/troubleshooting/deployment) — TLS, proxies, GPUs, disk, and volumes.
+* [**Common issues**](./common-issues.md) — startup, environment, ports, imports, health checks.
+* [**Voice and audio**](./voice-and-audio.md) — anything you can hear, or cannot.
+* [**Telephony**](./telephony.md) — the provider boundary: webhooks, applications, numbers, recordings.
+* [**Campaigns**](./campaigns.md) — the orchestrator, ARQ worker, circuit breaker, and concurrency slots.
+* [**Deployment**](./deployment.md) — TLS, proxies, GPUs, disk, and volumes.
 
 ## Still stuck
 
@@ -51,5 +51,5 @@ Collect these before opening an issue: the failing command, `make application-ps
 
 ## Related
 
-* [Daily operations](/docs/guides/operator/operations) — health endpoints and which logs matter
-* [Ports and defaults](/docs/developer/reference/ports-and-defaults)
+* [Daily operations](../operator/operations.md) — health endpoints and which logs matter
+* [Ports and defaults](../../developer/reference/ports-and-defaults.md)

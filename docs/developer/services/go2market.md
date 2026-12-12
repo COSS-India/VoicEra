@@ -6,7 +6,7 @@ description: OBD outbound, DID–WebSocket mapping, and µ-law audio streaming f
 Go To Market (`go2market`) is a telephony provider under `apps/telephony/providers/go2market`. Unlike Vobiz and Plivo, it does not use answer Stream XML for live media. Outbound dials go through their OBD API with a WebSocket URL in the campaign payload; inbound DID calls open that same agent WebSocket after you register the DID via their DID-WebSocket API.
 
 <Note>
-Vobiz, Plivo, Vodafone Idea, and Go2Market are all supported. Pick a provider per agent in Integrations. This page covers Go2Market only; the shared model is in [Telephony model](../../guides/concepts/telephony-model).
+Vobiz, Plivo, Vodafone Idea, and Go2Market are all supported. Pick a provider per agent in Integrations. This page covers Go2Market only; the shared model is in [Telephony model](../../guides/concepts/telephony-model.md).
 </Note>
 
 ## Credentials (Integrations)
@@ -125,9 +125,9 @@ Outbound media from VoicEra:
 
 ## Related
 
-* [Telephony model](../../guides/concepts/telephony-model)
-* [Telephony package](telephony)
-* [Telephony agents (wire)](../clients/telephony)
-* [Adding a telephony provider](../guides/adding-a-telephony-provider)
-* [Campaigns](../../guides/concepts/campaigns) — dispatcher uses per-call outbound for Go2Market (no bulk API)
-* [Telephony troubleshooting](../../guides/troubleshooting/telephony)
+* [Telephony model](../../guides/concepts/telephony-model.md)
+* [Telephony package](./telephony.md)
+* [Telephony agents (wire)](../clients/telephony.md)
+* [Adding a telephony provider](../guides/adding-a-telephony-provider.md)
+* [Campaigns](../../guides/concepts/campaigns.md) — dispatcher uses per-call outbound for Go2Market (no bulk API)
+* [Telephony troubleshooting](../../guides/troubleshooting/telephony.md)

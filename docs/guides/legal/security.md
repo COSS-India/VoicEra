@@ -30,7 +30,7 @@ Out of scope:
 | Cloud AI provider vulnerabilities | That vendor |
 | Telephony provider vulnerabilities | That vendor |
 | Third-party dependencies | Upstream, though tell us if VoicEra is affected |
-| Your own deployment's configuration | See [Security hardening](../deployment/security-hardening) |
+| Your own deployment's configuration | See [Security hardening](../deployment/security-hardening.md) |
 | Model weights and their licences | The model publisher |
 
 ## Known design characteristics
@@ -47,7 +47,7 @@ These are documented properties, not undisclosed vulnerabilities. Reporting them
 | An unset `SECRET_KEY` generates a temporary key rather than failing | Set it explicitly. |
 | `GET /health` returns 200 even when degraded | Probes must parse the body. |
 
-Each is covered in [Security hardening](../deployment/security-hardening).
+Each is covered in [Security hardening](../deployment/security-hardening.md).
 
 ## Secrets and your data
 
@@ -63,6 +63,6 @@ Security fixes land on `staging` and flow to `main`. Track the repository for up
 
 ## Related
 
-* [Security hardening](../deployment/security-hardening)
-* [Provider credentials](../../developer/reference/provider-auth)
-* [Code of conduct](code-of-conduct)
+* [Security hardening](../deployment/security-hardening.md)
+* [Provider credentials](../../developer/reference/provider-auth.md)
+* [Code of conduct](./code-of-conduct.md)
