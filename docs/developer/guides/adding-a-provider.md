@@ -474,8 +474,8 @@ If your vendor also needs a Pipecat extra, add it to the extras list in `apps/ru
 
 ## Related
 
-* [Provider registry](../reference/provider-registry)
-* [Provider credentials (ProviderAuth)](../reference/provider-auth)
-* [Adding a telephony provider](adding-a-telephony-provider)
-* [Providers service](../services/providers)
-* [Testing](testing)
+* [Provider registry](../reference/provider-registry.md)
+* [Provider credentials (ProviderAuth)](../reference/provider-auth.md)
+* [Adding a telephony provider](adding-a-telephony-provider.md)
+* [Providers service](../services/providers.md)
+* [Testing](testing.md)
