@@ -59,7 +59,7 @@ VoicEra is self-hosted, so securing a deployment is your responsibility:
 
 ## Supported versions
 
-The project has not cut a tagged release. Security fixes land on `dev` and flow to `main`. Track the repository for updates.
+Security fixes land on `staging` and flow to `main`. Track the repository for updates.
 
 ## Related
 
