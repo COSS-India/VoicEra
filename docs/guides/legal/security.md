@@ -7,7 +7,7 @@ description: How to report a security vulnerability in VoicEra.
 
 **Do not open a public issue.** Report privately, so a fix can ship before the problem is widely known.
 
-Email the maintainers at the address in [`SECURITY.md`](https://github.com/COSS-India/voicera/blob/main/SECURITY) at the repository root, or use GitHub's private security advisory flow on the repository.
+Email the maintainers at the address in [`SECURITY.md`](https://github.com/COSS-India/voicera/blob/main/SECURITY.md) at the repository root, or use GitHub's private security advisory flow on the repository.
 
 Please include:
 
