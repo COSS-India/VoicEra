@@ -33,7 +33,7 @@ These only affect how Compose wires the stack. Nothing in application code reads
 | `API_HOST_PORT` | `8000` | No | Host port published for the API. |
 | `RUNTIME_HOST_PORT` | `7860` | No | Host port published for the runtime. |
 | `STORAGE_PROVIDER` | `minio` (prompted / defaulted by start script) | No | Object storage backend: `s3` (external bucket, no container), or a bundled Compose profile (`minio` → `local-minio`, `rustfs` → `local-rustfs`, `seaweedfs` → `local-seaweedfs`, `ceph` → `local-ceph`). |
-| `MINIO_KMS_SECRET_KEY` | empty | When encryption is `sse-s3` on MinIO | MinIO's built-in KMS key, `<name>:<base64 of 32 bytes>`. Must not change once MinIO has started with it. See [Encryption at rest](../../guides/deployment/security-hardening#encryption-at-rest). |
+| `MINIO_KMS_SECRET_KEY` | empty | When encryption is `sse-s3` on MinIO | MinIO's built-in KMS key, `<name>:<base64 of 32 bytes>`. Must not change once MinIO has started with it. See [Encryption at rest](../../guides/deployment/security-hardening.md#encryption-at-rest). |
 | `RUSTFS_SSE_S3_MASTER_KEY` | empty | When encryption is `sse-s3` on RustFS | Base64-encoded 32-byte master key for RustFS SSE-S3. |
 
 ## API
@@ -250,8 +250,8 @@ Three secrets have no usable default. Of those, `SECRET_KEY` is the only one Com
 
 ## Related
 
-* [Ports and defaults](ports-and-defaults)
-* [Endpoints cheatsheet](../../api-reference/endpoints-cheatsheet)
-* [Docker Compose](../../guides/deployment/docker-compose)
-* [Security hardening](../../guides/deployment/security-hardening)
-* [Generated secrets and defaults](../../guides/quickstart/secrets-and-defaults)
+* [Ports and defaults](./ports-and-defaults.md)
+* [Endpoints cheatsheet](../../api-reference/endpoints-cheatsheet.md)
+* [Docker Compose](../../guides/deployment/docker-compose.md)
+* [Security hardening](../../guides/deployment/security-hardening.md)
+* [Generated secrets and defaults](../../guides/quickstart/secrets-and-defaults.md)

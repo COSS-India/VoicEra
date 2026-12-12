@@ -67,21 +67,21 @@ Changing database credentials after the volume exists does not update the Postgr
 | `S3_BUCKET` | `voicera-local-dev` | Recordings, transcripts, campaign CSVs, KB PDFs |
 | `DEBUG` | `False` | Verbose logging |
 
-Full list in [Environment variables](../../developer/reference/environment-variables).
+Full list in [Environment variables](../../developer/reference/environment-variables.md).
 
 ## Before you expose this
 
 - [ ] Signed up the first user
 - [ ] Confirmed `MONGODB_PASSWORD`, `S3_SECRET_KEY`, and `REDIS_PASSWORD` are not the former defaults
-- [ ] Confirmed all three generated secrets are non-empty and are not the values older `.env.example` files shipped (see [Environment variables](../../developer/reference/environment-variables))
+- [ ] Confirmed all three generated secrets are non-empty and are not the values older `.env.example` files shipped (see [Environment variables](../../developer/reference/environment-variables.md))
 - [ ] Backed up `PROVIDER_AUTH_ENCRYPTION_KEY` somewhere safe
 - [ ] Stopped publishing the MinIO console publicly
 - [ ] Put TLS in front of the API and runtime
 
-Full guidance: [Security hardening](../deployment/security-hardening).
+Full guidance: [Security hardening](../deployment/security-hardening.md).
 
 ## Related
 
-* [Environment variables](../../developer/reference/environment-variables)
-* [Multi-tenancy and roles](../../developer/reference/multi-tenancy)
-* [Provider credentials](../../developer/reference/provider-auth)
+* [Environment variables](../../developer/reference/environment-variables.md)
+* [Multi-tenancy and roles](../../developer/reference/multi-tenancy.md)
+* [Provider credentials](../../developer/reference/provider-auth.md)

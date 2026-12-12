@@ -70,6 +70,6 @@ Bearer, `admin` or `super_admin`. Unlinks any attached number, removes the provi
 
 ## Related
 
-* [Endpoints cheatsheet](endpoints-cheatsheet) — every route on one page
-* [Authentication](authentication) — tokens, headers, and roles
-* [Errors](errors) — status codes and error shapes
+* [Endpoints cheatsheet](./endpoints-cheatsheet.md) — every route on one page
+* [Authentication](./authentication.md) — tokens, headers, and roles
+* [Errors](./errors.md) — status codes and error shapes

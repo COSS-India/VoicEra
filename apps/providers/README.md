@@ -182,4 +182,4 @@ Bhashini adapter extra: `grpcio`, `protobuf`, `numpy`.
 
 ---
 
-Full documentation: [Provider registry](../../docs/guides/concepts/provider-registry.md) · [Adding an AI provider](../../docs/developer/guides/adding-a-provider.md) · [Providers package](../../docs/developer/services/providers.md)
+Full documentation: [Provider registry](../../docs/developer/reference/provider-registry.md) · [Adding an AI provider](../../docs/developer/guides/adding-a-provider.md) · [Providers package](../../docs/developer/services/providers.md)
