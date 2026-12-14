@@ -46,7 +46,7 @@ export function NameStep({ form, onChange }: NameStepProps) {
               value={form.welcome}
               onChange={(v) => onChange("welcome", v)}
               variables={Object.keys(form.customVariables)}
-              placeholder="Namaste, VoicEra se bol raha hoon"
+              placeholder="Namaste, VoicEra se bol rahi hoon"
               rows={1}
               singleLine
             />

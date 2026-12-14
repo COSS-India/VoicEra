@@ -165,7 +165,7 @@ export function CallDetailsStep({ form, onChange }: CallDetailsStepProps) {
               <Input
                 value={phrase}
                 onChange={(e) => updateHold(i, e.target.value)}
-                placeholder="Ek minute dekh raha hoon"
+                placeholder="Ek minute dekh rahi hoon"
                 className="flex-1"
               />
               <button

@@ -270,7 +270,7 @@ export interface AgentForm {
 export const DEFAULT_FORM: AgentForm = {
   name: "",
   purpose: "",
-  welcome: "Namaste, VoicEra se bol raha hoon",
+  welcome: "Namaste, VoicEra se bol rahi hoon",
   ignoreGreetingSpeech: true,
   prompt:
     "You are a helpful agent. You help the caller with their questions. Never speak more than two sentences. Keep your answers concise.",
@@ -289,7 +289,7 @@ export const DEFAULT_FORM: AgentForm = {
   checkStillThere: true,
   silenceTimeout: 30,
   callLimit: 600,
-  holdPhrases: ["Ek minute dekh raha hoon"],
+  holdPhrases: ["Ek minute dekh rahi hoon"],
   // The filler only helps if it comes before the silence feels long.
   holdMessageTimeoutSeconds: 2,
   onlineDetectionMessage: "Are you still there?",
@@ -317,7 +317,7 @@ export interface TestTurn {
 }
 
 export const TEST_SCRIPT: TestTurn[] = [
-  { speaker: "agent", text: "Namaste, VoicEra se bol raha hoon. Main aapki kaise madad kar sakta hoon?", gloss: "Hello, this is VoicEra. How can I help you?" },
+  { speaker: "agent", text: "Namaste, VoicEra se bol rahi hoon. Main aapki kaise madad kar sakti hoon?", gloss: "Hello, this is VoicEra. How can I help you?" },
   { speaker: "caller", text: "आज का मंडी भाव क्या है?", gloss: "What is today's mandi rate?" },
   { speaker: "agent", text: "Answers from your instructions, and any attached documents.", gloss: "" },
   { speaker: "caller", text: "ठीक है, धन्यवाद।", gloss: "Okay, thank you." },
