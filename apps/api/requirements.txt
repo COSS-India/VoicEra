@@ -18,7 +18,7 @@ httpx==0.29.0
 chromadb==1.5.9
 openai==2.54.0
 pypdf==7.2.0
-numpy==2.4.6
+numpy==2.5.5
 websockets==17.4
 grpcio==1.85.4
 google-auth[requests]==2.63.1
