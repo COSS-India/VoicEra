@@ -683,3 +683,16 @@ async def test_carrier_recording_is_started_when_allowed(redaction_off: None) ->
     ):
         await telephony_route._start_provider_recording("org-1", "plivo", "sid-1")
     starter.assert_awaited_once_with("sid-1")
+
+
+def test_caller_number_in_devanagari_english_words_is_muted(redaction_on: None) -> None:
+    # VE-221 retest: "nine eight seven six ..." written in Devanagari.
+    turns = _turns(
+        [
+            ("user", T0 + 2.0, T0 + 6.0, "मेरा नंबर है नाइन एट सेवन सिक्स फाइव फोर थ्री टू वन जीरो"),
+            ("user", T0 + 8.0, T0 + 9.0, "दवा का सेवन दिन में दो बार"),
+        ]
+    )
+    assert [turn.has_pii for turn in turns] == [True, False]
+    user_windows, _ = plan_mutes(turns, [], T0)
+    assert user_windows == [pytest.approx((2.0 - audio.USER_PAD_BEFORE, 6.0 + audio.USER_PAD_AFTER))]
