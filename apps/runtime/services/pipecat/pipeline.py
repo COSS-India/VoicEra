@@ -9,6 +9,7 @@ from starlette.websockets import WebSocket
 from apps.runtime.constants import sandbox_closing_message, sandbox_closing_warning_seconds
 from apps.runtime.services.ai_service_factory import build_ai_services
 from apps.runtime.services.pipecat.audio import prompts
+from apps.runtime.services.pipecat.voice_rule import with_voice_rule
 from apps.runtime.services.pipecat.config import pipeline_config_from_behaviour
 from apps.runtime.services.pipecat.duration import call_time_limit
 from apps.runtime.services.pipecat.events import register_all_handlers
@@ -49,6 +50,7 @@ async def run_pipeline(
             if hasattr(member, "set_call_id"):
                 member.set_call_id(call_id)
     system_prompt, greeting = prompts(agent, custom_variables=custom_variables)
+    system_prompt = with_voice_rule(system_prompt, agent)
     for member in llm.services:
         if hasattr(member, "set_spoken_greeting"):
             member.set_spoken_greeting(greeting)

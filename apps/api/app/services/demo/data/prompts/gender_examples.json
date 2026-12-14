@@ -1,16 +1,57 @@
 {
- "about": "Build spec, 'Voice and gender examples': drafts, to be confirmed by each language's native reviewer. Fills {{gender_examples}} for the call language.",
+ "about": "Build spec, 'Voice and gender examples': drafts, to be confirmed by each language's native reviewer. Fills {{gender_examples}} for the call language. Punjabi and Odia added later; also to be confirmed by a native reviewer. The runtime keeps a copy for workspace agents (apps/runtime/services/pipecat/voice_rule.py); a test keeps the two the same.",
  "languages": {
-  "Hindi": {"say": "मैं आपकी मदद कर सकती हूँ। मैं समझ गई।", "never": "कर सकता हूँ, समझ गया, बोल रहा हूँ"},
-  "Marathi": {"say": "मी तुम्हाला मदत करू शकते. मी समजले.", "never": "करू शकतो, मी समजलो, बोलतो"},
-  "Gujarati": {"say": "હું સમજી ગઈ.", "never": "હું સમજી ગયો, બોલતો"},
-  "Kannada": {"say": "ನಾನು ನಿಮ್ಮ ಸಹಾಯಕಿ.", "never": "ನಾನು ನಿಮ್ಮ ಸಹಾಯಕ"},
-  "Telugu": {"say": "నేను మీ సహాయకురాలిని.", "never": "నేను మీ సహాయకుడిని"},
-  "Tamil": {"say": "நான் உங்கள் உதவியாளர். (respectful, neutral)", "never": "நான் உங்கள் உதவியாளன்"},
-  "Malayalam": {"say": "ഞാൻ നിങ്ങളുടെ സഹായിയാണ്. (neutral)", "never": "Masculine self-descriptions"},
-  "Bengali": {"say": "Verbs carry no gender; use neutral self-descriptions.", "never": "Masculine self-descriptions"},
-  "Assamese": {"say": "Verbs carry no gender; use neutral self-descriptions.", "never": "Masculine self-descriptions"},
-  "English": {"say": "I'm your assistant.", "never": "Spokesman, chairman and other masculine titles for yourself"}
+  "Hindi": {
+   "say": "मैं आपकी मदद कर सकती हूँ। मैं समझ गई।",
+   "never": "कर सकता हूँ, समझ गया, बोल रहा हूँ"
+  },
+  "Marathi": {
+   "say": "मी तुम्हाला मदत करू शकते. मी समजले.",
+   "never": "करू शकतो, मी समजलो, बोलतो"
+  },
+  "Gujarati": {
+   "say": "હું સમજી ગઈ.",
+   "never": "હું સમજી ગયો, બોલતો"
+  },
+  "Kannada": {
+   "say": "ನಾನು ನಿಮ್ಮ ಸಹಾಯಕಿ.",
+   "never": "ನಾನು ನಿಮ್ಮ ಸಹಾಯಕ"
+  },
+  "Telugu": {
+   "say": "నేను మీ సహాయకురాలిని.",
+   "never": "నేను మీ సహాయకుడిని"
+  },
+  "Tamil": {
+   "say": "நான் உங்கள் உதவியாளர். (respectful, neutral)",
+   "never": "நான் உங்கள் உதவியாளன்"
+  },
+  "Malayalam": {
+   "say": "ഞാൻ നിങ്ങളുടെ സഹായിയാണ്. (neutral)",
+   "never": "Masculine self-descriptions"
+  },
+  "Punjabi": {
+   "say": "ਮੈਂ ਤੁਹਾਡੀ ਮਦਦ ਕਰ ਸਕਦੀ ਹਾਂ। ਮੈਂ ਸਮਝ ਗਈ।",
+   "never": "ਕਰ ਸਕਦਾ ਹਾਂ, ਸਮਝ ਗਿਆ, ਬੋਲ ਰਿਹਾ ਹਾਂ"
+  },
+  "Bengali": {
+   "say": "Verbs carry no gender; use neutral self-descriptions.",
+   "never": "Masculine self-descriptions"
+  },
+  "Assamese": {
+   "say": "Verbs carry no gender; use neutral self-descriptions.",
+   "never": "Masculine self-descriptions"
+  },
+  "Odia": {
+   "say": "Verbs carry no gender; use neutral self-descriptions.",
+   "never": "Masculine self-descriptions"
+  },
+  "English": {
+   "say": "I'm your assistant.",
+   "never": "Spokesman, chairman and other masculine titles for yourself"
+  }
  },
- "fallback": {"say": "Feminine or neutral forms when you speak about yourself.", "never": "Masculine forms or titles for yourself"}
+ "fallback": {
+  "say": "Feminine or neutral forms when you speak about yourself.",
+  "never": "Masculine forms or titles for yourself"
+ }
 }

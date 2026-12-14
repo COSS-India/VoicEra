@@ -69,8 +69,12 @@ _DEFAULT_MODELS = try_stack.PREVIEW_LLM_MODELS
 
 _TRANSLATE_TO_PROMPT = (
     "Translate each numbered line, from the start of a government helpline phone call, into natural "
-    "spoken {language} in its own script. Keep names, numbers and scheme names. Reply with only the "
-    "numbered translations, one per line.\n\n{lines}"
+    "spoken {language} in its own script. Keep names, numbers and scheme names.\n"
+    # Every agent's voice is a woman's: the greeting and the short phrases she
+    # says herself must use the feminine forms ("kar sakti hoon", not "sakta").
+    "The speaker is a woman. Wherever a line has her speak about herself, use the feminine forms of "
+    "{language}; if {language} has no gendered forms, translate normally.\n{gender}\n"
+    "Reply with only the numbered translations, one per line.\n\n{lines}"
 )
 _TRANSLATE_FROM_PROMPT = (
     "Translate each numbered line from a phone call into plain English. Keep the "
@@ -309,7 +313,10 @@ async def _complete(prompt: str) -> str:
 
 async def _translate_lines(language: str, lines: list[str]) -> list[str]:
     numbered = "\n".join(f"{i + 1}. {t}" for i, t in enumerate(lines))
-    text = await _complete(_TRANSLATE_TO_PROMPT.format(language=language_name(language), lines=numbered))
+    name = language_name(language)
+    text = await _complete(
+        _TRANSLATE_TO_PROMPT.format(language=name, gender=builder.gender_examples(name), lines=numbered)
+    )
     found: dict[int, str] = {}
     for row in text.splitlines():
         m = re.match(r"\s*(\d+)[.)]\s*(.+)", row)
