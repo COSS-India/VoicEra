@@ -1,4 +1,4 @@
-"""Unit tests for Anuvani-LID labels, WAV client helper, and gating processor."""
+"""Unit tests for the generic LID gate, labels, config, and HTTP WAV helper."""
 
 from __future__ import annotations
 
@@ -11,10 +11,15 @@ from pipecat.frames.frames import Frame, InputAudioRawFrame
 from pipecat.processors.frame_processor import FrameDirection
 
 from apps.runtime.services.language_switch.frames import LanguageSwitchFrame
-from apps.runtime.services.lid.client import AnuvaniLidClient, LidPrediction
-from apps.runtime.services.lid.config import AnuvaniLidSettings, load_anuvani_lid_settings
+from apps.runtime.services.lid.backends.http import HttpLidBackend
+from apps.runtime.services.lid.config import (
+    LidSettings,
+    agent_switch_mode,
+    load_lid_settings,
+)
 from apps.runtime.services.lid.labels import resolve_configured_language
-from apps.runtime.services.lid.processor import AnuvaniLidProcessor
+from apps.runtime.services.lid.processor import LidGateProcessor
+from apps.runtime.services.lid.types import LidResult
 
 
 class _FakeSwitcher:
@@ -26,9 +31,17 @@ class _FakeSwitcher:
         return True
 
 
-class _ScriptedVad:
-    """Returns scripted VAD states in order (last state repeats)."""
+class _FakeBackend:
+    def __init__(self, result: LidResult | None = None) -> None:
+        self.result = result
+        self.identify = AsyncMock(side_effect=self._identify)
+        self.aclose = AsyncMock()
 
+    async def _identify(self, pcm: bytes, *, sample_rate: int, num_channels: int = 1):
+        return self.result
+
+
+class _ScriptedVad:
     def __init__(self, states: list[VADState]) -> None:
         self._states = list(states)
         self._i = 0
@@ -46,19 +59,21 @@ class _ScriptedVad:
 
 def _pcm_frame(seconds: float, sample_rate: int = 16000) -> InputAudioRawFrame:
     n = int(sample_rate * seconds)
-    audio = b"\x00\x10" * n  # non-zero-ish 16-bit mono
+    audio = b"\x00\x10" * n
     return InputAudioRawFrame(audio=audio, sample_rate=sample_rate, num_channels=1)
 
 
-def _settings(**overrides) -> AnuvaniLidSettings:
+def _settings(**overrides) -> LidSettings:
     base = dict(
-        url="http://127.0.0.1:8010",
+        url="http://127.0.0.1:8100/v1",
         min_seconds=1.0,
         min_score=0.4,
         timeout_seconds=5.0,
+        path="/audio/lid",
+        label_map="bhashalid",
     )
     base.update(overrides)
-    return AnuvaniLidSettings(**base)
+    return LidSettings(**base)
 
 
 class TestLabels(unittest.TestCase):
@@ -77,36 +92,59 @@ class TestLabels(unittest.TestCase):
 
 
 class TestConfig(unittest.TestCase):
-    def test_disabled_without_url(self) -> None:
-        with patch.dict(os.environ, {"ANUVANI_LID_URL": ""}, clear=False):
-            os.environ.pop("ANUVANI_LID_URL", None)
-            self.assertIsNone(load_anuvani_lid_settings())
+    def test_disabled_when_lid_slot_not_deployed(self) -> None:
+        with patch.dict(
+            os.environ,
+            {"MODEL_SERVER_URL": "http://host.docker.internal:8100/v1"},
+            clear=False,
+        ):
+            with patch(
+                "apps.runtime.services.lid.config.lid_slot_deployed",
+                return_value=False,
+            ):
+                self.assertIsNone(load_lid_settings())
 
-    def test_loads_url(self) -> None:
+    def test_enabled_via_model_server_when_deployed(self) -> None:
         with patch.dict(
             os.environ,
             {
-                "ANUVANI_LID_URL": "http://127.0.0.1:8010/",
-                "ANUVANI_LID_MIN_SECONDS": "1.5",
+                "MODEL_SERVER_URL": "http://127.0.0.1:8100/v1/",
+                "LID_MIN_SECONDS": "1.5",
             },
             clear=False,
         ):
-            settings = load_anuvani_lid_settings()
+            with patch(
+                "apps.runtime.services.lid.config.lid_slot_deployed",
+                return_value=True,
+            ):
+                settings = load_lid_settings()
             assert settings is not None
-            self.assertEqual(settings.url, "http://127.0.0.1:8010")
+            self.assertEqual(settings.url, "http://127.0.0.1:8100/v1")
+            self.assertEqual(settings.path, "/audio/lid")
             self.assertEqual(settings.min_seconds, 1.5)
 
+    def test_agent_switch_mode(self) -> None:
+        self.assertEqual(agent_switch_mode({}), "llm_tool")
+        self.assertEqual(
+            agent_switch_mode({"config": {"language": {"switch_mode": "lid"}}}),
+            "lid",
+        )
+        self.assertEqual(
+            agent_switch_mode({"config": {"language": {"switch_mode": "nope"}}}),
+            "llm_tool",
+        )
 
-class TestClientWav(unittest.TestCase):
+
+class TestHttpWav(unittest.TestCase):
     def test_pcm_to_wav_roundtrip_header(self) -> None:
         pcm = b"\x00\x00" * 160
-        wav = AnuvaniLidClient.pcm16_to_wav_bytes(pcm, sample_rate=16000)
+        wav = HttpLidBackend.pcm16_to_wav_bytes(pcm, sample_rate=16000)
         self.assertTrue(wav.startswith(b"RIFF"))
         self.assertIn(b"WAVE", wav[:16])
 
 
 class TestProcessorGating(unittest.IsolatedAsyncioTestCase):
-    def _capture_push(self, processor: AnuvaniLidProcessor) -> list[Frame]:
+    def _capture_push(self, processor: LidGateProcessor) -> list[Frame]:
         pushed: list[Frame] = []
 
         async def _push(frame: Frame, direction: FrameDirection = FrameDirection.DOWNSTREAM) -> None:
@@ -117,29 +155,23 @@ class TestProcessorGating(unittest.IsolatedAsyncioTestCase):
 
     async def test_short_speech_flushes_without_switch(self) -> None:
         switcher = _FakeSwitcher("hi")
-        # Quiet → Starting → Speaking (short) → Quiet
-        vad = _ScriptedVad(
-            [VADState.STARTING, VADState.SPEAKING, VADState.QUIET]
-        )
-        proc = AnuvaniLidProcessor(
+        backend = _FakeBackend()
+        vad = _ScriptedVad([VADState.STARTING, VADState.SPEAKING, VADState.QUIET])
+        proc = LidGateProcessor(
             settings=_settings(min_seconds=1.0),
+            backend=backend,  # type: ignore[arg-type]
             configured_languages=["hi", "kn"],
             stt_switcher=switcher,
             sample_rate=16000,
             vad_analyzer=vad,
         )
-        identify = AsyncMock(return_value=None)
-        proc._client.identify = identify  # type: ignore[method-assign]
         pushed = self._capture_push(proc)
 
-        # ~0.5s chunks: start + speak + end → under 1s total held (1.0s buffer bytes
-        # but stop fires on third frame after 1.0s of held audio from two frames?
-        # Use smaller chunks so held duration stays under 1s.
         await proc.process_frame(_pcm_frame(0.3), FrameDirection.DOWNSTREAM)
         await proc.process_frame(_pcm_frame(0.3), FrameDirection.DOWNSTREAM)
         await proc.process_frame(_pcm_frame(0.3), FrameDirection.DOWNSTREAM)
 
-        identify.assert_not_awaited()
+        backend.identify.assert_not_awaited()
         self.assertFalse(any(isinstance(f, LanguageSwitchFrame) for f in pushed))
         self.assertGreaterEqual(
             sum(1 for f in pushed if isinstance(f, InputAudioRawFrame)),
@@ -148,30 +180,20 @@ class TestProcessorGating(unittest.IsolatedAsyncioTestCase):
 
     async def test_long_speech_switches_language(self) -> None:
         switcher = _FakeSwitcher("hi")
-        # Enough SPEAKING frames to cross 1s before QUIET
-        vad = _ScriptedVad(
-            [VADState.STARTING]
-            + [VADState.SPEAKING] * 3
-            + [VADState.QUIET]
+        backend = _FakeBackend(
+            LidResult(language="kannada", score=0.91, duration_seconds=1.5, inference_time_ms=40.0)
         )
-        proc = AnuvaniLidProcessor(
+        vad = _ScriptedVad([VADState.STARTING] + [VADState.SPEAKING] * 3 + [VADState.QUIET])
+        proc = LidGateProcessor(
             settings=_settings(min_seconds=1.0, min_score=0.4),
+            backend=backend,  # type: ignore[arg-type]
             configured_languages=["hi", "kn"],
             stt_switcher=switcher,
             sample_rate=16000,
             vad_analyzer=vad,
         )
-        proc._client.identify = AsyncMock(  # type: ignore[method-assign]
-            return_value=LidPrediction(
-                language="kannada",
-                score=0.91,
-                duration_seconds=1.5,
-                inference_time_ms=40.0,
-            )
-        )
         pushed = self._capture_push(proc)
 
-        # STARTING + 3×SPEAKING + QUIET → five frames; held duration ≥ 1s
         for _ in range(5):
             await proc.process_frame(_pcm_frame(0.5), FrameDirection.DOWNSTREAM)
 
@@ -179,24 +201,22 @@ class TestProcessorGating(unittest.IsolatedAsyncioTestCase):
         switches = [f for f in pushed if isinstance(f, LanguageSwitchFrame)]
         self.assertEqual(len(switches), 1)
         self.assertEqual(switches[0].language, "kn")
-        # Audio is flushed to STT before LanguageSwitchFrame (TTS/LLM propagation).
-        audio_idxs = [
-            i for i, f in enumerate(pushed) if isinstance(f, InputAudioRawFrame)
-        ]
+        audio_idxs = [i for i, f in enumerate(pushed) if isinstance(f, InputAudioRawFrame)]
         self.assertTrue(audio_idxs)
         self.assertGreater(pushed.index(switches[0]), audio_idxs[0])
 
     async def test_failure_passthrough_without_switch(self) -> None:
         switcher = _FakeSwitcher("hi")
+        backend = _FakeBackend(None)
         vad = _ScriptedVad([VADState.STARTING] + [VADState.SPEAKING] * 3 + [VADState.QUIET])
-        proc = AnuvaniLidProcessor(
+        proc = LidGateProcessor(
             settings=_settings(min_seconds=1.0),
+            backend=backend,  # type: ignore[arg-type]
             configured_languages=["hi", "kn"],
             stt_switcher=switcher,
             sample_rate=16000,
             vad_analyzer=vad,
         )
-        proc._client.identify = AsyncMock(return_value=None)  # type: ignore[method-assign]
         pushed = self._capture_push(proc)
 
         for _ in range(5):

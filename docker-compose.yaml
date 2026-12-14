@@ -285,8 +285,8 @@ services:
       # OpenAI Realtime transcription (indic_conformer, indic_transcribe).
       MODEL_SERVER_REALTIME_URL: ws://host.docker.internal:8100/v1/realtime
       MODEL_SERVER_URL: http://host.docker.internal:8100/v1
-      # Optional Anuvani-LID playground (host process). Also readable from env_file .env.
-      ANUVANI_LID_URL: "${ANUVANI_LID_URL:-}"
+      # Optional LID thresholds (agent switch_mode=lid uses MODEL_SERVER_URL + deployed LID slot).
+      # LID_MIN_SECONDS / LID_MIN_SCORE / LID_TIMEOUT_SECONDS
     logging:
       driver: "json-file"
       options:

@@ -54,6 +54,13 @@ def deployed_llm_model_ids() -> frozenset[str]:
     )
 
 
+def lid_slot_deployed() -> bool:
+    """True when model-server has a deployed LID slot model (GET /models)."""
+    return any(
+        kind == "lid" and deployed for _entry_id, kind, deployed in _cached_catalogue_entries()
+    )
+
+
 def is_authenticated(provider: str, configured: AbstractSet[str]) -> bool:
     """Return whether ``provider`` should show as authenticated."""
     gateway_id = LOCAL_GATEWAY_MODELS.get(provider)

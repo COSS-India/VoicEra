@@ -30,7 +30,12 @@ from starlette.websockets import WebSocket
 from apps.runtime.services.knowledge.setup import configure_knowledge_base
 from apps.runtime.services.language_switch.pool import configured_languages
 from apps.runtime.services.language_switch.tools import configure_language_switching
-from apps.runtime.services.lid import AnuvaniLidProcessor, load_anuvani_lid_settings
+from apps.runtime.services.lid import (
+    HttpLidBackend,
+    LidGateProcessor,
+    agent_switch_mode,
+    load_lid_settings,
+)
 from apps.runtime.services.pipecat.call_ending import configure_call_ending
 from apps.runtime.services.pipecat.config import PipelineConfig
 from apps.runtime.services.pipecat.metrics.writer import CallMetricsWriter
@@ -165,25 +170,38 @@ def build_pipeline_components(
         vad_switcher,
     ]
 
-    # Optional Anuvani-LID gate before STT (standalone playground service).
-    lid_settings = load_anuvani_lid_settings()
+    # Optional audio LID gate before STT when agent asks for switch_mode=lid.
     agent_langs = configured_languages(agent)
-    if lid_settings is not None and len(agent_langs) > 1:
-        logger.info(
-            "Anuvani-LID enabled url={} min_seconds={} languages={}",
-            lid_settings.url,
-            lid_settings.min_seconds,
-            agent_langs,
-        )
-        pipeline_processors.append(
-            AnuvaniLidProcessor(
-                settings=lid_settings,
-                configured_languages=agent_langs,
-                stt_switcher=stt,
-                sample_rate=sample_rate,
-                vad_params=speaking_vad,
+    switch_mode = agent_switch_mode(agent)
+    if switch_mode == "lid" and len(agent_langs) > 1:
+        lid_settings = load_lid_settings()
+        if lid_settings is None:
+            logger.warning(
+                "switch_mode=lid but no LID slot is deployed on model-server; "
+                "continuing without audio LID"
             )
-        )
+        else:
+            logger.info(
+                "LID gate url={}{} min_seconds={} languages={}",
+                lid_settings.url,
+                lid_settings.path,
+                lid_settings.min_seconds,
+                agent_langs,
+            )
+            pipeline_processors.append(
+                LidGateProcessor(
+                    settings=lid_settings,
+                    backend=HttpLidBackend(
+                        base_url=lid_settings.url,
+                        path=lid_settings.path,
+                        timeout_seconds=lid_settings.timeout_seconds,
+                    ),
+                    configured_languages=agent_langs,
+                    stt_switcher=stt,
+                    sample_rate=sample_rate,
+                    vad_params=speaking_vad,
+                )
+            )
 
     pipeline_processors.extend(
         [

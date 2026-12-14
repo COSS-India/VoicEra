@@ -1,10 +1,19 @@
-"""Anuvani-LID integration for mid-call language detection."""
+"""Spoken language identification gate for multi-language agents."""
 
-from apps.runtime.services.lid.config import anuvani_lid_enabled, load_anuvani_lid_settings
-from apps.runtime.services.lid.processor import AnuvaniLidProcessor
+from apps.runtime.services.lid.backends import HttpLidBackend
+from apps.runtime.services.lid.config import (
+    agent_switch_mode,
+    lid_enabled,
+    load_lid_settings,
+)
+from apps.runtime.services.lid.processor import LidGateProcessor
+from apps.runtime.services.lid.types import LidResult
 
 __all__ = [
-    "AnuvaniLidProcessor",
-    "anuvani_lid_enabled",
-    "load_anuvani_lid_settings",
+    "HttpLidBackend",
+    "LidGateProcessor",
+    "LidResult",
+    "agent_switch_mode",
+    "lid_enabled",
+    "load_lid_settings",
 ]

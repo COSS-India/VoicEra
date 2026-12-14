@@ -1,33 +1,30 @@
-"""HTTP client for the standalone Anuvani-LID playground."""
+"""HTTP LID backend (model-server gateway or compatible service)."""
 
 from __future__ import annotations
 
 import io
 import wave
-from dataclasses import dataclass
 
 import httpx
 from loguru import logger
 
-from apps.runtime.services.lid.config import AnuvaniLidSettings
+from apps.runtime.services.lid.types import LidResult
 
 
-@dataclass(frozen=True)
-class LidPrediction:
-    language: str
-    score: float
-    duration_seconds: float
-    inference_time_ms: float
+class HttpLidBackend:
+    """POST PCM as WAV to ``{base_url}{path}`` (default ``/audio/lid``)."""
 
-
-class AnuvaniLidClient:
-    """POST PCM as WAV to ``{url}/api/lid``."""
-
-    def __init__(self, settings: AnuvaniLidSettings) -> None:
-        self._settings = settings
+    def __init__(
+        self,
+        *,
+        base_url: str,
+        path: str = "/audio/lid",
+        timeout_seconds: float = 5.0,
+    ) -> None:
+        self._path = path if path.startswith("/") else f"/{path}"
         self._client = httpx.AsyncClient(
-            base_url=settings.url,
-            timeout=httpx.Timeout(settings.timeout_seconds),
+            base_url=base_url.rstrip("/"),
+            timeout=httpx.Timeout(timeout_seconds),
         )
 
     async def aclose(self) -> None:
@@ -49,7 +46,7 @@ class AnuvaniLidClient:
         *,
         sample_rate: int,
         num_channels: int = 1,
-    ) -> LidPrediction | None:
+    ) -> LidResult | None:
         if not pcm:
             return None
         wav = self.pcm16_to_wav_bytes(
@@ -59,16 +56,16 @@ class AnuvaniLidClient:
         )
         try:
             response = await self._client.post(
-                "/api/lid",
+                self._path,
                 files={"audio": ("utterance.wav", wav, "audio/wav")},
             )
         except httpx.HTTPError as exc:
-            logger.warning("Anuvani-LID request failed: {}", exc)
+            logger.warning("LID request failed: {}", exc)
             return None
 
         if response.status_code >= 400:
             logger.warning(
-                "Anuvani-LID HTTP {}: {}",
+                "LID HTTP {}: {}",
                 response.status_code,
                 (response.text or "")[:200],
             )
@@ -77,7 +74,7 @@ class AnuvaniLidClient:
         try:
             data = response.json()
         except ValueError:
-            logger.warning("Anuvani-LID returned non-JSON body")
+            logger.warning("LID returned non-JSON body")
             return None
 
         language = str(data.get("language") or "").strip().lower()
@@ -96,7 +93,7 @@ class AnuvaniLidClient:
         except (TypeError, ValueError):
             inference_ms = 0.0
 
-        return LidPrediction(
+        return LidResult(
             language=language,
             score=score,
             duration_seconds=duration,

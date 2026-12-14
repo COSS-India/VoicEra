@@ -47,12 +47,35 @@ def test_validate_hi_ml_models():
     )
     validated = validate_agent_config(config)
     assert validated.language.primary == "hi"
+    assert validated.language.switch_mode == "llm_tool"
     assert set(validated.models) == {"hi", "ml"}
     assert validated.models["hi"].tts_config["voice"] == "alloy"
     assert validated.models["ml"].tts_config["voice"] == "shimmer"
     dumped = validated.model_dump(mode="python")
     assert "language_models" not in dumped
     assert "stt_config" not in dumped["models"]
+
+
+def test_language_switch_mode_lid():
+    config = AgentConfigPayload.model_validate(
+        {
+            "prompts": {
+                "system_prompt": "Helpful agent",
+                "greeting_message": "Namaste",
+            },
+            "language": {
+                "primary": "hi",
+                "secondary": ["ml"],
+                "switch_mode": "lid",
+            },
+            "models": {
+                "hi": _openai_stack(language="hi", voice="alloy"),
+                "ml": _openai_stack(language="ml", voice="shimmer"),
+            },
+        }
+    )
+    validated = validate_agent_config(config)
+    assert validated.language.switch_mode == "lid"
 
 
 def test_validate_legacy_flat_models_only():

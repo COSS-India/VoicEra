@@ -306,11 +306,21 @@ class AgentBehaviour(BaseModel):
     vad_idle: VadSettings = VadSettings()
 
 
+LanguageSwitchMode = Literal["lid", "llm_tool"]
+
+
 class AgentLanguage(BaseModel):
     """Primary and secondary languages for the agent."""
 
     primary: str
     secondary: list[str] = []
+    switch_mode: LanguageSwitchMode = Field(
+        default="llm_tool",
+        description=(
+            "How mid-call language switches happen when secondary languages "
+            "are configured: audio LID (model-server) or the LLM switch_language tool."
+        ),
+    )
 
 
 KnowledgeBaseMode = Literal["tool", "context"]

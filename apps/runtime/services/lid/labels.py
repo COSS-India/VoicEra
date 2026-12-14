@@ -1,9 +1,9 @@
-"""Map Anuvani-LID labels onto VoicERA canonical language ids."""
+"""Map model-native LID labels onto VoicERA canonical language ids."""
 
 from __future__ import annotations
 
-# Anuvani returns lowercase full names; VoicERA uses short BCP-47-ish ids.
-ANUVANI_TO_CANONICAL: dict[str, str] = {
+# Framewise/BhashaLID returns lowercase full names.
+BHASHALID_LABELS: dict[str, str] = {
     "assamese": "as",
     "bengali": "bn",
     "bodo": "brx",
@@ -31,16 +31,17 @@ ANUVANI_TO_CANONICAL: dict[str, str] = {
 
 
 def resolve_configured_language(
-    anuvani_label: str,
+    label: str,
     configured: list[str] | set[str] | tuple[str, ...],
+    mapping: dict[str, str] | None = None,
 ) -> str | None:
-    """Return a configured VoicERA language id for an Anuvani label, or ``None``.
+    """Return a configured VoicERA language id for a model label, or ``None``.
 
-    ``english`` prefers an exact ``en`` match, then any configured ``en-*`` variant
-    in the order they appear in ``configured``.
+    ``english`` prefers an exact ``en`` match, then any configured ``en-*``
+    variant in the order they appear in ``configured``.
     """
-    label = (anuvani_label or "").strip().lower()
-    if not label:
+    raw = (label or "").strip().lower()
+    if not raw:
         return None
 
     allowed = [str(x).strip() for x in configured if str(x).strip()]
@@ -48,11 +49,11 @@ def resolve_configured_language(
         return None
     allowed_set = set(allowed)
 
-    canonical = ANUVANI_TO_CANONICAL.get(label)
+    table = mapping if mapping is not None else BHASHALID_LABELS
+    canonical = table.get(raw)
     if canonical is None:
-        # Already a canonical id, or unknown label
-        if label in allowed_set:
-            return label
+        if raw in allowed_set:
+            return raw
         return None
 
     if canonical == "en":

@@ -123,7 +123,11 @@ export function formToAgentCreatePayload(
           min_volume: form.vadIdleMinVolume,
         },
       },
-      language: { primary, secondary },
+      language: {
+        primary,
+        secondary,
+        switch_mode: form.langs.length > 1 ? form.switchMode : "llm_tool",
+      },
       models,
       knowledge_base: {
         enabled: form.kbEnabled && form.kbDocs.length > 0,
@@ -172,6 +176,7 @@ export function agentToForm(agent: AgentApiResponse): AgentForm {
     ignoreGreetingSpeech: Boolean(behaviour.ignore_user_speech_before_greeting),
     langs,
     primaryLang: synced.primaryLang,
+    switchMode: language.switch_mode === "lid" ? "lid" : "llm_tool",
     languageStacks: synced.languageStacks,
     activeLang: synced.activeLang,
     kbEnabled: Boolean(knowledge_base.enabled),
