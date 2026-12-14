@@ -100,7 +100,7 @@ VoicEra provides no telephony and no models. Bring your own.
 
 ### Model providers — required
 
-At least one provider for each of speech-to-text, text-to-speech, and a language model. One vendor can cover all three: `openai`, `google`, and `sarvam` each register STT, TTS, and LLM.
+At least one provider for each of speech-to-text, text-to-speech, and a language model. Gnani AI, OpenAI, Google and Sarvam each offer all three services.
 
 Browse what is available once running:
 

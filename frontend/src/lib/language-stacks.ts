@@ -136,13 +136,16 @@ export function patchLanguageStack(
   patch: Partial<LanguageStack>,
 ): Record<string, LanguageStack> {
   const current = stacks[lang] ?? EMPTY_LANGUAGE_STACK;
+  const sameTtsModel =
+    (patch.ttsProvider ?? current.ttsProvider) === current.ttsProvider &&
+    (patch.ttsModel ?? current.ttsModel) === current.ttsModel;
   return {
     ...stacks,
     [lang]: {
       ...current,
       ...patch,
       sttExtra: patch.sttExtra ?? current.sttExtra,
-      ttsExtra: patch.ttsExtra ?? current.ttsExtra,
+      ttsExtra: sameTtsModel ? (patch.ttsExtra ?? current.ttsExtra) : {},
       llmExtra: patch.llmExtra ?? current.llmExtra,
     },
   };

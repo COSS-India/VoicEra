@@ -245,3 +245,25 @@ def test_persisted_sarvam_tts_rejects_legacy_id():
             Kind.TTS,
             {"provider": "sarvam", "model": "bulbul:v3", "language": "od", "voice": "shubh"},
         )
+
+
+def test_gnani_language_stack_can_use_knowledge_base_tools():
+    config = AgentConfigPayload.model_validate(
+        {
+            "prompts": {"greeting_message": "Namaste"},
+            "language": {"primary": "hi"},
+            "models": {
+                "hi": {
+                    "stt_config": {"provider": "gnani", "language": "hi"},
+                    "tts_config": {"provider": "gnani", "model": "timbre-v2.5", "language": "hi"},
+                    "llm_config": {"provider": "gnani"},
+                }
+            },
+            "knowledge_base": {"enabled": True, "mode": "tool", "document_ids": ["guide"]},
+        }
+    )
+    stack = validate_agent_config(config).models["hi"]
+    assert stack.stt_config["language"] == "hi-IN"
+    assert stack.tts_config["voice"] == "Pranav"
+    assert stack.llm_config["model"] == "evon-v3.5"
+    assert all("api_key" not in settings for settings in stack.model_dump().values())

@@ -76,10 +76,10 @@ Run the suites in **separate `pytest` invocations**, one per package. Passing th
 
 ### Providers and telephony
 
-Both suites need the runtime requirements as well as the API ones, plus `pytest-asyncio`:
+Use the runtime virtual environment for these suites. The Google voice preview tests also import `google-auth[requests]`. Keep the API in its own virtual environment because the API and runtime depend on different versions of `websockets`.
 
 ```bash
-pip install -r apps/api/requirements.txt -r apps/runtime/requirements.txt pytest pytest-asyncio
+pip install -r apps/runtime/requirements.txt "google-auth[requests]" pytest pytest-asyncio
 pytest apps/providers/tests apps/telephony/tests -v
 ```
 
@@ -113,7 +113,7 @@ That needs the API stack up, FerretDB reachable, and provider credentials stored
 ```bash
 python -m venv .venv-runtime
 source .venv-runtime/bin/activate
-pip install -r apps/api/requirements.txt -r apps/runtime/requirements.txt pytest pytest-asyncio
+pip install -r apps/runtime/requirements.txt pytest pytest-asyncio
 export PYTHONPATH="$PWD"
 pytest apps/runtime/tests -v
 ```
@@ -258,6 +258,22 @@ These four modules should be repointed at `apps/runtime`. The specific paths the
 <Note>
 Until that is done, treat the model-server suite's pass count as covering the server side only. The seam between the model server and the voice pipeline is unverified, and that seam is where a mistake stays invisible until a live call drops.
 </Note>
+
+## Live Gnani voice turns
+
+Use a running local API and voice runtime with Gnani connected under **Integrations**
+in a test organisation. From the runtime virtual environment, set `TEST_ORG_ID` and
+`INTERNAL_API_KEY` for that stack. Set `API_BASE_URL` or `VOICE_SERVER_BASE_URL` if
+the services use non-default ports.
+
+```bash
+RUN_GNANI_INTEGRATION=1 PYTHONPATH=. pytest apps/runtime/tests/test_gnani_live.py -q
+```
+
+This test uses billable Gnani requests. It creates and deletes a WebSocket agent
+for each turn, speaks a question from a Timbre preview, and checks the final
+Prisma transcript, Evon's answer and the returned audio. It covers English with
+v2.5 and Hindi with v3.0, including Prisma's automatic language detection.
 
 ## Related
 
