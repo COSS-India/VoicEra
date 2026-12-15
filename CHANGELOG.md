@@ -6,7 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project intends to follow [Semantic Versioning](https://semver.org/)
 once it cuts a release.
 
-> **No tagged release yet.** Everything below is the work in progress on `dev`.
+> Everything below is the work in progress on `staging`.
 > Dates and grouping are derived from the commit history, not from a release.
 
 ## [Unreleased]
@@ -35,7 +35,14 @@ several subsystems are new.
   test panel receives. Numbers spoken as words are read as digits (English,
   Hindi and Kannada in full, digits 0–9 in eight more Indian languages), and the
   stored transcript is redacted with the whole call as context, so a number
-  split over two turns or repeated in part is caught (VE-122, VE-221).
+  split over two turns or repeated in part is caught (VE-122, VE-221). English
+  number words that speech recognition writes in Devanagari or Kannada script
+  on Hindi, Marathi and Kannada calls (`नाइन एट सेवन ...`, `फिफ्टीन ट्वेल्व
+  ट्वेंटी ट्वेंटी वन`) are read as digits too, and a spoken email whose "at"
+  was dropped is redacted when the agent asked for an email (VE-221 retest).
+  The email patterns no longer backtrack inside words, so redacting a long
+  Kannada or Hindi line takes about 2 ms instead of up to 140 ms (PR #301
+  review).
 - **Call recording switch and PII muting in recordings** (#243) —
   `CALL_RECORDING_ENABLED=false` turns call recording off: no system recording
   and no carrier recording. With `PII_REDACTION_ENABLED=true`, every caller
@@ -71,12 +78,12 @@ several subsystems are new.
   TTS, and LLM vendors. Providers register themselves with decorators; a
   discriminated union in `factory.py` and a readable schema dump in `schema.py`
   drive the `/configuration/*` endpoints, so adding a vendor never means editing
-  a central if/elif chain. 22 cloud vendors, the Bhashini (STT/TTS) and Kenpath
+  a central if/elif chain. 22 cloud vendors, the Bhashini (STT/TTS) and Agrillm
   (LLM) adapters, and local providers — `indic_orpheus`, `rumik_oss`,
   `indic_parler`, `indic_mio`, `higgs_tts` and `maya2_native` (TTS),
   `indic_nemotron`, `indic_conformer` and
   `indic_transcribe` (STT) — reached through the model
-  server gateway instead of stored credentials. Kenpath and its Bharat Vistaar variant detect their own
+  server gateway instead of stored credentials. Agrillm and its Bharat Vistaar variant detect their own
   "goodbye" end-of-call signal in streamed LLM text, strip it before TTS speaks
   the chunk, and end the pipeline — a provider-specific mechanism alongside the
   config-driven `automatic_call_ending`.

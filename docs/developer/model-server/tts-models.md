@@ -46,7 +46,7 @@ The response carries `X-Sample-Rate` (44100) and `X-Audio-Format`. Chunked HTTP 
 
 It needs an NVIDIA GPU of Ada generation or newer; the engine leans on CUDA graphs and flashinfer. Warm time-to-first-audio on an H200 is around 250 ms, roughly 1.5 s cold.
 
-The Parler checkpoint comes from Drive, but the tokenizer and T5 encoder are pulled from `ai4bharat/indic-parler-tts`, which is **gated**. See [Running on GPUs](gpu-operations) for the two ways round that.
+The Parler checkpoint comes from Drive, but the tokenizer and T5 encoder are pulled from `ai4bharat/indic-parler-tts`, which is **gated**. See [Running on GPUs](./gpu-operations.md) for the two ways round that.
 
 ## orpheus
 
@@ -156,7 +156,7 @@ The sidecar image is **built, not pulled**. `lmsysorg/sglang-omni:dev` has been 
 | `GET /health` | 503 until the sidecar is healthy **and** a voice has its clip |
 | `GET /v1/voices` | the roster, which voices have clips, and the `instructions` vocabulary |
 
-**GPU memory has to be capped.** Upstream's layout reserves 0.03 + 0.85 + 0.10 = 98% of the card for the encoder, engine and vocoder. The overlay sets them per stage with `HIGGS_ENCODER_GPU_MEMORY_FRACTION` / `HIGGS_ENGINE_GPU_MEMORY_FRACTION` / `HIGGS_VOCODER_GPU_MEMORY_FRACTION`, defaulting to 0.02 / 0.12 / 0.03 of a 143 GB H200. Those numbers are unmeasured — see [Running on GPUs](gpu-operations).
+**GPU memory has to be capped.** Upstream's layout reserves 0.03 + 0.85 + 0.10 = 98% of the card for the encoder, engine and vocoder. The overlay sets them per stage with `HIGGS_ENCODER_GPU_MEMORY_FRACTION` / `HIGGS_ENGINE_GPU_MEMORY_FRACTION` / `HIGGS_VOCODER_GPU_MEMORY_FRACTION`, defaulting to 0.02 / 0.12 / 0.03 of a 143 GB H200. Those numbers are unmeasured — see [Running on GPUs](./gpu-operations.md).
 
 `fetch.sh` downloads the public checkpoint (no token) into the stack's `hf_cache` volume before the build. Nothing in this folder has been built or started on a GPU; Boson reports 617 ms latency and RTF 0.147 on one H100 at concurrency 1.
 
@@ -213,7 +213,7 @@ TTS moved *off* WebSockets to plain HTTP, which gave cancellation for free. Dire
 
 When the caller interrupts, Pipecat stops reading the response, the connection drops, and that drop travels through the gateway to the TTS server, which frees the GPU slot. For `indic-parler` the server evicts the request from the batch; for `indic-mio` the async generator's `GeneratorExit` aborts the vLLM request; for `rumik-oss-1` the same `GeneratorExit` aborts the vLLM request, or, on the transformers engine, trips a flag that the sampling tap raises on at the next token, unwinding the model's own generation loop from the inside — a blocking loop in a worker thread cannot be stopped any other way; for `higgs-tts-3` the adapter closes its connection to the SGLang-Omni sidecar, which aborts a streaming request in the engine when its client disconnects; for `maya2-native` aiohttp cancels the handler (`handler_cancellation` is on) and upstream's cleanup cancels the engine request, which leaves its seat on the next 80 ms tick. Either way generation stops rather than finishing a sentence nobody is listening to.
 
-That propagation is what `tests/test_gateway_streaming.py` checks: the gateway streams rather than buffers, and a client disconnect reaches the upstream. The stopping-work-on-hangup row of the [container contract](adding-a-model) exists for exactly this.
+That propagation is what `tests/test_gateway_streaming.py` checks: the gateway streams rather than buffers, and a client disconnect reaches the upstream. The stopping-work-on-hangup row of the [container contract](./adding-a-model.md) exists for exactly this.
 
 ## Voices
 
@@ -222,7 +222,7 @@ That propagation is what `tests/test_gateway_streaming.py` checks: the gateway s
 **orpheus** — a fixed roster, currently `tts/orpheus/voices-v2.json`: 23 languages, with 14 speaking styles (`news` is the default — `AIR style news`, `TV style news`, `educational lecture`, `single person narration audiobook`, `children's stories`, `advertisements`, `Customer Care`, and six emotion tags: happy, sad, anger, fear, surprise, disgust). Every speaker name is unique, which is what lets an OpenAI client pick a language using only the standard `voice` field. `GET /v1/voices` lists them.
 
 <Note>
-The folder also still carries the older `voices.json` (v1): 12 ALL-CAPS styles (`CONV` default, plus `WIKI`, `NEWS`, `BOOK`, ...) across the same 22 languages minus Bhili, and a completely different style vocabulary from v2 — the two rosters are not interchangeable, `model-server/tests/test_orpheus_roster.py` pins that `compose.extra.yml`'s `ORPHEUS_VOICES_FILE` matches whichever checkpoint `models.yaml` records for this slot. Which file is actually loaded is a deployment detail, not a docs one — check `ORPHEUS_VOICES_FILE` in the running `compose.extra.yml` before trusting either list. VoicEra's `indic_orpheus` provider (see [Providers → Indic Orpheus](../services/providers#indic-orpheus-tts)) is written against v2.
+The folder also still carries the older `voices.json` (v1): 12 ALL-CAPS styles (`CONV` default, plus `WIKI`, `NEWS`, `BOOK`, ...) across the same 22 languages minus Bhili, and a completely different style vocabulary from v2 — the two rosters are not interchangeable, `model-server/tests/test_orpheus_roster.py` pins that `compose.extra.yml`'s `ORPHEUS_VOICES_FILE` matches whichever checkpoint `models.yaml` records for this slot. Which file is actually loaded is a deployment detail, not a docs one — check `ORPHEUS_VOICES_FILE` in the running `compose.extra.yml` before trusting either list. VoicEra's `indic_orpheus` provider (see [Providers → Indic Orpheus](../services/providers.md#indic-orpheus-tts)) is written against v2.
 </Note>
 
 **rumik-oss-1** — four: Ira (default), Aisha, Siya, Zoya, read from the checkpoint's own `config.json` rather than a roster file, and served at `GET /v1/voices`. Every one covers every language, so there is no voice-per-language table to keep in step with a checkpoint. Expressiveness lives in the free-text delivery description instead of a style roster, so there is no fixed vocabulary to get wrong — and equally nothing that rejects a typo, which is the trade.
@@ -247,7 +247,7 @@ To add a voice, add an entry `{name, gender, ref}` to `manifest.json` and a matc
 
 ## Related
 
-* [STT models](stt-models)
-* [Adding a model](adding-a-model)
-* [Gateway API](gateway-api)
-* [Running on GPUs](gpu-operations)
+* [STT models](./stt-models.md)
+* [Adding a model](./adding-a-model.md)
+* [Gateway API](./gateway-api.md)
+* [Running on GPUs](./gpu-operations.md)

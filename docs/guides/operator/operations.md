@@ -3,7 +3,7 @@ title: Daily operations
 description: Health checks, logs, backups, and capacity.
 ---
 
-Keeping a running VoicEra stack healthy: what to probe, which logs answer which question, what to back up, and how to bring it back. Everything here assumes the reference [Docker Compose](../deployment/docker-compose) stack.
+Keeping a running VoicEra stack healthy: what to probe, which logs answer which question, what to back up, and how to bring it back. Everything here assumes the reference [Docker Compose](../deployment/docker-compose.md) stack.
 
 The loop this page describes:
 
@@ -46,7 +46,7 @@ curl 'http://localhost:7860/answer?agent_id=YOUR_AGENT_ID&org_id=YOUR_ORG_ID'
 
 Expect XML containing a `<Stream>` URL. An error here is a real fault; `/health` would not have shown it.
 
-The gateway reports `degraded` when a deployed slot's upstream fails its check, and names which one in `upstreams`. It is a separate Compose project — see [Overview](../../developer/model-server/overview).
+The gateway reports `degraded` when a deployed slot's upstream fails its check, and names which one in `upstreams`. It is a separate Compose project — see [Overview](../../developer/model-server/overview.md).
 
 Compose's own healthchecks cover only `postgres`, `minio`, and `redis`. `api`, `runtime`, `arq-worker`, and `campaign-orchestrator` have **no** `healthcheck:` block, so `docker compose ps` shows them as running whether or not they are working. Probe them yourself:
 
@@ -71,7 +71,7 @@ Every long-lived service uses the `json-file` driver with `max-size: 10m` and `m
 | Is the database reachable? | `ferretdb`, `postgres` | `docker compose logs ferretdb postgres` |
 | Did an artifact upload fail? | `minio` | `docker compose logs minio` |
 
-Campaigns need both worker containers, and they answer different questions. The orchestrator decides *when* a batch runs; the ARQ worker *runs* it. A campaign stuck at zero progress is usually the worker; a campaign that stopped mid-list is usually the orchestrator. See [Workers and orchestrator](../../developer/services/workers).
+Campaigns need both worker containers, and they answer different questions. The orchestrator decides *when* a batch runs; the ARQ worker *runs* it. A campaign stuck at zero progress is usually the worker; a campaign that stopped mid-list is usually the orchestrator. See [Workers and orchestrator](../../developer/services/workers.md).
 
 For a live call, follow both sides at once — the runtime logs the pipeline, the API logs what the runtime asked it for:
 
@@ -79,7 +79,7 @@ For a live call, follow both sides at once — the runtime logs the pipeline, th
 docker compose logs -f runtime api
 ```
 
-Turn up verbosity by setting `DEBUG=true` in the root `.env` and recreating the stack. `DEBUG` reaches the API through `env_file` only and is deliberately not interpolated in `docker-compose.yaml`; the reason is in [Environment variables](../../developer/reference/environment-variables).
+Turn up verbosity by setting `DEBUG=true` in the root `.env` and recreating the stack. `DEBUG` reaches the API through `env_file` only and is deliberately not interpolated in `docker-compose.yaml`; the reason is in [Environment variables](../../developer/reference/environment-variables.md).
 
 ## Backups
 
@@ -187,7 +187,7 @@ Three generated secrets, three very different rotation stories.
 
 Rotating the Fernet key has no migration path in the code: `apps/api/app/services/secret_crypto.py` decrypts with exactly one key and raises `Failed to decrypt ProviderAuth credentials` for anything the current key cannot open. To rotate deliberately, export the credentials you need first (`GET /api/v1/auth/{provider}` returns secrets unmasked to an admin), change the key, restart, and re-upsert.
 
-Infrastructure passwords — `MONGODB_PASSWORD`, `S3_SECRET_KEY`, `REDIS_PASSWORD` — need coordinated changes because Compose interpolates each into more than one place. `MONGODB_PASSWORD` is also `POSTGRES_PASSWORD`, and changing it against an initialised Postgres volume does not change the existing database user. `REDIS_PASSWORD` is the easy one: Compose rebuilds `REDIS_URL` from it, so changing it and recreating is enough. Details in [Security hardening](../deployment/security-hardening).
+Infrastructure passwords — `MONGODB_PASSWORD`, `S3_SECRET_KEY`, `REDIS_PASSWORD` — need coordinated changes because Compose interpolates each into more than one place. `MONGODB_PASSWORD` is also `POSTGRES_PASSWORD`, and changing it against an initialised Postgres volume does not change the existing database user. `REDIS_PASSWORD` is the easy one: Compose rebuilds `REDIS_URL` from it, so changing it and recreating is enough. Details in [Security hardening](../deployment/security-hardening.md).
 
 ## Redacting PII in transcripts
 
@@ -214,7 +214,7 @@ Every detected item is replaced with the same placeholder, `[REDACTED_TEXT]`, wh
 | `OTP` | Four to eight digits right after "OTP", or given in reply to the agent asking for one |
 | `NUMBER` | Any other run of nine or more digits, or seven or more read out one digit at a time (landlines, account numbers, partial identifiers) |
 
-**Numbers spoken as words.** Speech recognition writes numbers the way they were said ("nine eight seven six ...", `नौ आठ सात ...`, `ಒಂಬತ್ತು ಎಂಟು ...`). The redaction reads these as digits first. English, Hindi and Kannada are covered in full: digits, teens, tens and compounds (`ninety eight`, `अट्ठानवे`, `ತೊಂಬತ್ತೆಂಟು`), "double"/"triple", and years (`twenty twenty one`, `दो हज़ार इक्कीस`). Marathi, Bengali, Gujarati, Punjabi, Odia, Tamil, Telugu and Malayalam are covered for the digits zero to nine, which is how phone numbers and IDs are normally read out.
+**Numbers spoken as words.** Speech recognition writes numbers the way they were said ("nine eight seven six ...", `नौ आठ सात ...`, `ಒಂಬತ್ತು ಎಂಟು ...`). The redaction reads these as digits first. English, Hindi and Kannada are covered in full: digits, teens, tens and compounds (`ninety eight`, `अट्ठानवे`, `ತೊಂಬತ್ತೆಂಟು`), "double"/"triple", and years (`twenty twenty one`, `दो हज़ार इक्कीस`). English said on a Hindi, Marathi or Kannada call is written in that script (`नाइन एट सेवन ...`, `फिफ्टीन ट्वेल्व ट्वेंटी ट्वेंटी वन`, `ನೈನ್ ಎಯ್ಟ್ ಸೆವೆನ್ ...`); these words are read as digits the same way, including pairs, "double", years and English month names (`डिसेम्बर`). `एट` is both "eight" and "at": before an email domain (`नाम एट जीमेल डॉट कॉम`) or "the rate" it is read as "at". Marathi, Bengali, Gujarati, Punjabi, Odia, Tamil, Telugu and Malayalam are covered for the digits zero to nine, which is how phone numbers and IDs are normally read out.
 
 **Digit grouping.** Digits count as one identifier only when they are written together (`9876543210`, `9,876,543,210`), one digit at a time (`9 8 7 6 5 4 3 2 1 0`, `9, 8, 7, 6, ...`), in a grouping that identifier is read out in (phone 5-5, 3-3-4, 4-3-3 or in pairs; Aadhaar 4-4-4; card 4-4-4-4 or 4-6-5), or, when spoken as words, in pairs (`ninety eight seventy six ...`). A phone number in any other grouping (`9876 54 3210`) is redacted when the turn, or the speaker's previous turn, mentions a phone or number (`number`, `mobile`, `phone`, `नंबर`, `ಮೊಬೈಲ್`, ...). Aadhaar numbers must also pass the Verhoeff check and card numbers the Luhn check. Several numbers spoken in a row, such as prices (`2400 2500 2600`, `twenty four hundred, twenty five hundred`), are left as they are.
 
@@ -236,8 +236,9 @@ Limits to know about:
 - The setting applies to the whole deployment, not to individual organisations.
 - Transcripts stored before the setting was turned on are not changed.
 - Names and postal addresses are not detected.
-- Romanised Hindi number words (`ek do teen`) are not read as digits, because `do`, `teen` and `char` are also English words. Pair-read numbers in languages other than English, Hindi and Kannada are not either.
-- A spoken email of the form `name at domain dot org` is redacted only with a sign that it is an email: a dot, underscore or digits in the name, "at the rate", a known mail provider (`gmail`, `yahoo`, `outlook`, ...), or the word "email" in the same or the previous turn. Otherwise it could be a website.
+- Romanised Hindi number words (`ek do teen`) are not read as digits, because `do`, `teen` and `char` are also English words. Pair-read numbers in languages other than English, Hindi and Kannada are not either. English number words are read in Latin, Devanagari and Kannada script only, not in the other Indian scripts.
+- A spoken email of the form `name at domain dot org` is redacted only with a sign that it is an email: a dot, underscore or digits in the name, "at the rate", a known mail provider (`gmail`, `yahoo`, `outlook`, `जीमेल`, ...), or the word "email" in the same or the previous turn. Otherwise it could be a website.
+- If the speech recognition drops "at" (`asha dot rao example dot com`), the email is redacted only when the word "email" is in the same or the previous turn, and the name has a dot, underscore or digits or the domain is a known mail provider. When the agent has just asked for an email, a phrase like `on gmail dot com` is redacted too.
 - A six-digit PIN code read out one digit at a time is kept; seven or more digits read that way are redacted. The last four digits of a number on their own are kept.
 - A phone number in an unusual grouping of digits (`9876 54 3210`) is detected only with a phone or number word nearby. Other identifiers in unusual groupings are not detected.
 - A number said right before a unit is kept even if it is an identifier (`nine eight seven six rupees`).
@@ -289,7 +290,7 @@ VoicEra exposes no metrics endpoint. Capacity is read from the API, from Docker,
 | MinIO disk | `docker system df -v` | Recordings dominate. Nothing prunes them — there is no retention policy in the code. |
 | Postgres volume size | `docker system df -v` | Call logs grow without bound. |
 
-Scale in this order, because it matches where the load actually lands: runtime first (one WebSocket per live call), then the ARQ worker, then the API. The campaign orchestrator does **not** scale — see [Production deployment](../deployment/production).
+Scale in this order, because it matches where the load actually lands: runtime first (one WebSocket per live call), then the ARQ worker, then the API. The campaign orchestrator does **not** scale — see [Production deployment](../deployment/production.md).
 
 Neither recordings nor call logs are ever deleted by VoicEra. Budget disk for the full retention you intend, and prune deliberately.
 
@@ -337,8 +338,8 @@ If the API will not start, read its logs first. The failure is almost always one
 
 ## Related
 
-* [Docker Compose](../deployment/docker-compose)
-* [Production deployment](../deployment/production)
-* [Security hardening](../deployment/security-hardening)
-* [Ports and defaults](../../developer/reference/ports-and-defaults)
-* [Deployment troubleshooting](../troubleshooting/deployment)
+* [Docker Compose](../deployment/docker-compose.md)
+* [Production deployment](../deployment/production.md)
+* [Security hardening](../deployment/security-hardening.md)
+* [Ports and defaults](../../developer/reference/ports-and-defaults.md)
+* [Deployment troubleshooting](../troubleshooting/deployment.md)
