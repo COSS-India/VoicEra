@@ -35,7 +35,7 @@ flowchart TB
 | API consumer | Anything driving VoicEra over REST — your own console, a script, or the [dashboard](../../developer/frontend/overview.md). |
 | Caller | The person on the phone, inbound or outbound. |
 | Telephony providers | [Vobiz, Plivo, Vodafone Idea, or Go2Market](./telephony-model.md). They own the numbers and stream the audio. |
-| AI providers | 22 cloud vendors plus the Bhashini and Kenpath adapters, reachable through the [provider registry](../../developer/reference/provider-registry.md). |
+| AI providers | 22 cloud vendors plus the Bhashini and Agrillm adapters, reachable through the [provider registry](../../developer/reference/provider-registry.md). |
 | Model server | Optional [self-hosted models](../../developer/model-server/overview.md) behind one gateway. |
 
 ## Level 2 — Containers

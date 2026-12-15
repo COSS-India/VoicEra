@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from apps.providers.adapters.kenpath.vistaar_jwt import (
+from apps.providers.adapters.agrillm.vistaar_jwt import (
     VISTAAR_JWT_AUD,
     VISTAAR_JWT_ISS,
     build_vistaar_payload,
