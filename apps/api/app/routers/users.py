@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
 from app.auth import create_access_token, get_current_user, verify_api_key
@@ -22,7 +23,7 @@ from app.models.schemas import (
     UserResponse,
 )
 from app.rbac import BOT_SERVICE_EMAIL  # synthetic subject for service JWTs
-from app.services import login_codes, org_service, sandbox_limits, user_service
+from app.services import login_codes, mail, org_service, sandbox_limits, user_service
 
 router = APIRouter(prefix="/users", tags=["users"])
 
@@ -37,14 +38,27 @@ async def sign_up(user_data: UserCreate, request: Request) -> dict[str, Any]:
         sandbox_limits.check_new_org(ip)
     except sandbox_limits.SandboxLimitError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
-    result = user_service.sign_up_user(user_data)
-    if result["status"] == "fail":
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=result["message"],
-        )
+    result = user_service.sign_up_user(user_data, ip=ip)
+    _raise_for_failure(result)
     sandbox_limits.record_org_ip(str(result.get("org_id") or ""), ip)
     return result
+
+
+def _raise_for_failure(result: dict[str, Any]) -> None:
+    """Turn a service's failure status into the matching HTTP error."""
+    if result["status"] == "locked":
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=result["message"],
+            headers={"Retry-After": str(result.get("retry_after") or 900)},
+        )
+    if result["status"] == "weak_password":
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "weak_password", "message": result["message"]},
+        )
+    if result["status"] == "fail":
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=result["message"])
 
 
 class LoginCodeRequest(BaseModel):
@@ -65,9 +79,12 @@ def _request_ip(request: Request) -> str | None:
 async def request_login_code(body: LoginCodeRequest, request: Request) -> dict[str, Any]:
     """Email a one-time sign-in code. Never says whether the account exists."""
     try:
-        return login_codes.request_code(body.email, _request_ip(request))
+        message = login_codes.request_code(body.email, _request_ip(request))
     except login_codes.CodeError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+    if not await run_in_threadpool(mail.send, message):
+        raise HTTPException(status_code=502, detail="Couldn't send the code just now. Try again in a minute.")
+    return {"status": "success", "message": login_codes.SENT_MESSAGE}
 
 
 @router.post("/login-code/verify", response_model=UserLoginResponse)
@@ -90,7 +107,7 @@ async def login(credentials: UserLogin, request: Request) -> dict[str, Any]:
     result = user_service.validate_user_and_get_token(
         credentials.email,
         credentials.password,
-        ip=request.client.host if request.client else None,
+        ip=_request_ip(request),
     )
     if result["status"] == "locked":
         raise HTTPException(
@@ -224,11 +241,16 @@ async def get_user(
 @router.post("/forgot-password", response_model=dict[str, Any])
 async def forgot_password(request: ForgotPasswordRequest) -> dict[str, Any]:
     """Request a password-reset email (public)."""
-    result = user_service.request_password_reset(request.email)
+    result, message = user_service.request_password_reset(request.email)
     if result["status"] == "fail":
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=result["message"],
+        )
+    if message is not None and not await run_in_threadpool(mail.send, message):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Failed to send password reset email. Please try again.",
         )
     return result
 
@@ -240,9 +262,5 @@ async def reset_password(request: ResetPasswordRequest) -> dict[str, Any]:
         request.token,
         request.new_password,
     )
-    if result["status"] == "fail":
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=result["message"],
-        )
+    _raise_for_failure(result)
     return result

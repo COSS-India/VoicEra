@@ -92,9 +92,12 @@ sequenceDiagram
   API->>DB: create Membership (super_admin)
   API-->>U: JWT scoped to the new org
 
-  U->>API: POST /members/invite
-  API->>DB: create User (if new) + Membership (member)
-  API-->>U: invited
+  U->>API: POST /members/invitations
+  API->>DB: create Invitation (email, role, hashed token)
+  API-->>U: one-time invite link (optionally emailed)
+  U->>API: POST /members/join (invite token)
+  API->>DB: create User (if new) + Membership (invited role)
+  API-->>U: JWT scoped to that org
 ```
 
 Signup always creates an organisation and makes the signer its `super_admin`. There is no seeded default account — see [Generated secrets and defaults](../../guides/quickstart/secrets-and-defaults).

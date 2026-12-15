@@ -125,7 +125,14 @@ def _runtime() -> None:
 
 def _email() -> None:
     print("\n6. Email sign-in codes")
-    _line(OK if settings.MAILTRAP_API_TOKEN else NO, "MAILTRAP_API_TOKEN is " + ("set." if settings.MAILTRAP_API_TOKEN else "blank, so 'Send me a sign-in code' fails."))
+    from app.services import mail
+
+    ready = mail.is_configured()
+    _line(
+        OK if ready else NO,
+        f"EMAIL_PROVIDER={settings.EMAIL_PROVIDER} is "
+        + ("ready." if ready else "missing its settings or EMAIL_FROM_ADDRESS, so 'Send me a sign-in code' fails."),
+    )
 
 
 async def main() -> int:

@@ -50,3 +50,30 @@ def secure_db(monkeypatch: pytest.MonkeyPatch):
     tenant_keys.invalidate()
     yield db
     tenant_keys.invalidate()
+
+
+@pytest.fixture
+def mail_outbox(monkeypatch: pytest.MonkeyPatch):
+    """Every email the app sends, captured by a fake provider instead of a real one."""
+    from app.config import settings
+    from app.services import mail
+
+    outbox: list = []
+
+    class FakeSender:
+        name = "fake"
+
+        def __init__(self, _settings, identity) -> None:
+            self.identity = identity
+
+        def configured(self) -> bool:
+            return True
+
+        def send(self, message):
+            outbox.append(message)
+            return f"fake-{len(outbox)}"
+
+    monkeypatch.setitem(mail.PROVIDERS, "fake", FakeSender)
+    monkeypatch.setattr(settings, "EMAIL_PROVIDER", "fake")
+    monkeypatch.setattr(settings, "EMAIL_FROM_ADDRESS", "noreply@voicera.test")
+    return outbox

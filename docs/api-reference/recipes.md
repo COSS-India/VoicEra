@@ -173,13 +173,13 @@ Browser websocket sessions create a `call_type: web` CallLog, so they produce tr
 ### Invite a member
 
 ```bash
-curl -X POST "$API/api/v1/members/invite" \
+curl -X POST "$API/api/v1/members/invitations" \
   -H "Authorization: Bearer $TOKEN" \
   -H 'Content-Type: application/json' \
-  -d '{"email": "colleague@example.com", "password": "THEIR_INITIAL_PASSWORD"}'
+  -d '{"email": "colleague@example.com", "role": "member", "send_email": true}'
 ```
 
-The invite sets the member's initial password directly; there is no email invitation flow. Requires `admin` or `super_admin`. See [Multi-tenancy and roles](../developer/reference/multi-tenancy) for who can promote or remove members.
+The response carries a one-time `invite_url`; with email set up it is also emailed. The person opens it and joins through `POST /api/v1/members/join`. Requires `admin` or `super_admin`. See [Multi-tenancy and roles](../developer/reference/multi-tenancy) for who can promote or remove members.
 
 ### Start a campaign
 

@@ -18,7 +18,7 @@ from app.config import settings
 from app.database import get_database
 from app.database_init import ROLE_ADMIN, ROLE_SUPER_ADMIN
 from app.rbac import ASSIGNABLE_ROLES, ROLES
-from app.services import org_service
+from app.services import org_service, sandbox_limits
 
 logger = logging.getLogger(__name__)
 
@@ -78,6 +78,7 @@ def create_invitation(org_id: str, *, email: str, role: str, caller_email: str, 
         raise InvitationError("This person is already a member of your organisation.", 409)
 
     now = _now()
+    _check_daily_cap(org_id, now)
     db[COLLECTION].update_many(
         {"org_id": org_id, "email": email, "status": "pending"},
         {"$set": {"status": "replaced", "closed_at": now.isoformat()}},
@@ -97,6 +98,17 @@ def create_invitation(org_id: str, *, email: str, role: str, caller_email: str, 
     }
     db[COLLECTION].insert_one(dict(doc))
     return _public(doc), token
+
+
+def _check_daily_cap(org_id: str, now: datetime) -> None:
+    """Sandbox limit on invitations per organisation in 24 hours, so a sandbox
+    can't be used to mail arbitrary addresses from our domain."""
+    cap = settings.SANDBOX_INVITES_PER_ORG_PER_DAY
+    if not sandbox_limits.enabled() or cap <= 0:
+        return
+    since = (now - timedelta(days=1)).isoformat()
+    if get_database()[COLLECTION].count_documents({"org_id": org_id, "created_at": {"$gte": since}}) >= cap:
+        raise InvitationError("Your organisation has reached today's invitation limit. Try again tomorrow.", 429)
 
 
 def mark_email_sent(invite_id: str) -> None:

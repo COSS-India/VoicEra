@@ -89,15 +89,19 @@ Public. Body `{ "token": "…", "new_password": "…" }`. Returns `{status, mess
 
 `apps/api/app/routers/members.py`, prefix `/api/v1/members`. Members are the join between a user and an organisation, carrying a role. See [Multi-tenancy and roles](../developer/reference/multi-tenancy).
 
-### `POST /members/invite`
+### `POST /members/invitations`
 
-Bearer, `admin` or `super_admin`. `201`. Adds a user to the caller's **active** organisation, creating the account when it does not exist.
+Bearer, `admin` or `super_admin`. `201`. Invites an email into the caller's **active** organisation with a role. Only the Super admin can invite Admins.
 
 ```json
-{ "email": "colleague@example.com", "password": "their-initial-password" }
+{ "email": "colleague@example.com", "role": "member", "send_email": true }
 ```
 
-Returns `{status, message}`. A failure — already a member, bad role — returns `400`.
+Returns the invitation with a one-time `invite_url` (shown once, valid for 7 days, for that email only) and `email_sent`. `409` if the person is already a member; `429` once the organisation reaches `SANDBOX_INVITES_PER_ORG_PER_DAY`.
+
+### `POST /members/join`
+
+Public. Body `{ "email": "…", "password": "…", "invite_token": "…", "name": "…" }`. Creates the account (the password must have 8+ characters, an uppercase letter, a number and a symbol) or checks an existing account's password, adds the membership and returns a JWT. Wrong passwords count toward the sign-in lockout (`429`).
 
 ### `GET /members/{org_id}`
 

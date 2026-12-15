@@ -1,15 +1,6 @@
 import { apiFetch } from "@/lib/api/http";
 import type { LoginResponse, MemberListResponse } from "@/lib/api-types";
 
-/** Creates the account directly in the caller's active org — there is no separate
- * accept-invite step; the admin/super_admin sets the new member's password here. */
-export async function inviteMember(email: string, password: string): Promise<{ status: string }> {
-  return apiFetch("/members/invite", {
-    method: "POST",
-    body: JSON.stringify({ email, password }),
-  });
-}
-
 /** Accept an invitation (token from the invite link). Returns a JWT. */
 export async function joinOrganisation(
   email: string,

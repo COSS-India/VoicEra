@@ -235,7 +235,6 @@ ROUTE_POLICY: dict[tuple[str, str], str] = {
     ("GET", f"{_P}/rbac/me"): AUTHENTICATED,
     ("GET", f"{_P}/rbac/roles"): AUTHENTICATED,
     # members and organisation
-    ("POST", f"{_P}/members/invite"): "members:write",
     ("POST", f"{_P}/members/join"): PUBLIC,
     ("POST", f"{_P}/members/invitations"): "members:write",
     ("GET", f"{_P}/members/invitations"): "members:write",

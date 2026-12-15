@@ -60,9 +60,14 @@ Read by `apps/api/app/config.py` (a pydantic `BaseSettings`), plus the ARQ worke
 | `PROVIDER_AUTH_ENCRYPTION_KEY` | empty | Effectively yes | Fernet key encrypting `ProviderAuth` credential blobs. |
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | `30` | No | JWT lifetime. Not present in `.env.example`. |
 | `JWT_ALGORITHM` | `HS256` | No | JWT signing algorithm. Not present in `.env.example`. |
-| `MAILTRAP_API_TOKEN` | empty | No | Mailtrap token for password-reset email. Empty disables the mail path. |
-| `MAILTRAP_FROM_EMAIL` | `noreply@voicera.com` | No | Sender address on reset emails. |
-| `MAILTRAP_FROM_NAME` | `Voicera` | No | Sender name on reset emails. |
+| `EMAIL_PROVIDER` | `mailtrap` | No | Which adapter sends email (codes, resets, invitations): `ses`, `mailtrap`, or `none` to turn email off. |
+| `EMAIL_FROM_ADDRESS` | empty | Yes, for email | Sender address, on a domain the provider has verified. Email stays off without it. The old name `MAILTRAP_FROM_EMAIL` still works. |
+| `EMAIL_FROM_NAME` | `VoicEra` | No | Sender name. The old name `MAILTRAP_FROM_NAME` still works. |
+| `EMAIL_REPLY_TO` | empty | No | Where replies go; empty leaves the sender. |
+| `MAILTRAP_API_TOKEN` | empty | For Mailtrap | Email Sending token, or a testing token with `MAILTRAP_SANDBOX_ID`. |
+| `MAILTRAP_SANDBOX_ID` | empty | No | Deliver every email to this Mailtrap testing inbox instead of real inboxes. |
+| `SES_REGION` | empty | For SES | AWS region of the SES account. Keys come from `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` (or a role). |
+| `SES_CONFIGURATION_SET` | empty | No | SES configuration set named on each email, for bounce and complaint events. |
 | `FRONTEND_URL` | `http://localhost:3000` | No | Base URL used to build the password-reset link. |
 | `VOICE_SERVER_BASE_URL` | empty | Yes for telephony | Public base URL of the runtime. Required when creating or updating a telephony agent. |
 | `ENABLE_CAMPAIGN_ORCHESTRATOR` | `True` | No | Lets API startup spawn the orchestrator. Docker runs it as a separate service instead. |

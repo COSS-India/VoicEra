@@ -41,7 +41,8 @@ Every router below is mounted under `settings.API_V1_PREFIX`, which defaults to 
 | GET | `/api/v1/users/{email}` | Bearer | User profile by email. Self only — any other email returns `403`. |
 | POST | `/api/v1/users/forgot-password` | public | Request a password-reset email. |
 | POST | `/api/v1/users/reset-password` | public | Reset a password with a reset token. |
-| POST | `/api/v1/members/invite` | Bearer (admin) | Invite a user into the caller's active organisation. |
+| POST | `/api/v1/members/invitations` | Bearer (admin) | Invite an email with a role; returns a one-time link and can email it. |
+| POST | `/api/v1/members/join` | public | Accept an invitation with its token and sign in. |
 | GET | `/api/v1/members/{org_id}` | Bearer | List members. The caller must hold a membership in that organisation. |
 | POST | `/api/v1/members/assign-admin` | Bearer (super_admin) | Promote a member to `admin`. |
 | POST | `/api/v1/members/remove` | Bearer (super_admin) | Remove a member from the active organisation. |

@@ -7,15 +7,22 @@ from fastapi.testclient import TestClient
 
 from app import rbac
 from app.config import get_settings, settings
-from app.services import email_service, login_codes
+from app.services import login_codes
 
 
 @pytest.fixture
-def sent(monkeypatch: pytest.MonkeyPatch):
-    box: list[tuple[str, str]] = []
-    monkeypatch.setattr(settings, "MAILTRAP_API_TOKEN", "test-token")
-    monkeypatch.setattr(email_service, "send_login_code_email", lambda email, code: box.append((email, code)) or True)
-    return box
+def sent(mail_outbox):
+    """(recipient, code) for each code email; the code leads the subject."""
+
+    class Sent:
+        def __getitem__(self, index):
+            message = mail_outbox[index]
+            return message.to, message.subject.split()[0]
+
+        def __len__(self) -> int:
+            return len(mail_outbox)
+
+    return Sent()
 
 
 @pytest.fixture

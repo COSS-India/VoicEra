@@ -1,4 +1,4 @@
-"""Membership operations: invite, list, assign-admin, remove."""
+"""Membership operations: join by invitation, list, assign-admin, remove."""
 
 from __future__ import annotations
 
@@ -6,12 +6,12 @@ import logging
 from datetime import datetime, timezone
 from typing import Any
 
-from app.auth import get_password_hash, verify_password
+from app.auth import get_password_hash, password_problem, verify_password
 from app.database import get_database
 from app.database_init import ROLE_ADMIN, ROLE_MEMBER, ROLE_SUPER_ADMIN
 from app.rbac import ASSIGNABLE_ROLES, effective_role, invalidate_cache
-from app.models.schemas import AssignAdminRequest, MemberInvite, RemoveMemberRequest
-from app.services import org_service
+from app.models.schemas import AssignAdminRequest, RemoveMemberRequest
+from app.services import login_guard, org_service
 
 logger = logging.getLogger(__name__)
 
@@ -56,90 +56,6 @@ def count_super_admins(org_id: str) -> int:
     )
 
 
-def invite_member(
-    invite: MemberInvite,
-    caller_email: str,
-    org_id: str,
-    caller_role: str,
-) -> dict[str, Any]:
-    """Invite a user into the caller's active organisation (admin or super_admin)."""
-    try:
-        if caller_role not in {ROLE_SUPER_ADMIN, ROLE_ADMIN}:
-            return {
-                "status": "fail",
-                "message": "Only admins and super admins can invite members",
-            }
-
-        if not org_service.get_organisation(org_id):
-            return {"status": "fail", "message": "Organization not found"}
-
-        role = (getattr(invite, "role", None) or ROLE_MEMBER).strip()
-        if role not in ASSIGNABLE_ROLES:
-            return {"status": "fail", "message": f"Unknown role: {role}"}
-        if role == ROLE_ADMIN and caller_role != ROLE_SUPER_ADMIN:
-            return {"status": "fail", "message": "Only the Super admin can invite Admins"}
-
-        db = get_database()
-        users = db["Users"]
-        memberships = db["Memberships"]
-
-        if memberships.find_one({"email": invite.email, "org_id": org_id}):
-            return {
-                "status": "fail",
-                "message": "User is already a member of this organization",
-            }
-
-        existing_user = _find_user(invite.email)
-        now = datetime.now(timezone.utc).isoformat()
-
-        if existing_user:
-            stored = existing_user.get("password")
-            if not stored or not verify_password(invite.password, stored):
-                return {
-                    "status": "fail",
-                    "message": (
-                        "That password doesn't match your existing account."
-                    ),
-                }
-            if str(existing_user["email"]) != invite.email:
-                invite = invite.model_copy(update={"email": str(existing_user["email"])})
-                if memberships.find_one({"email": invite.email, "org_id": org_id}):
-                    return {"status": "fail", "message": "User is already a member of this organization"}
-        else:
-            users.insert_one(
-                {
-                    "email": invite.email,
-                    "password": get_password_hash(invite.password),
-                    "created_at": now,
-                    "default_org_id": org_id,
-                }
-            )
-
-        memberships.insert_one(
-            {
-                "email": invite.email,
-                "org_id": org_id,
-                "role": role,
-                "created_at": now,
-            }
-        )
-        logger.info(
-            "Invited %s to org %s (by %s)",
-            invite.email,
-            org_id,
-            caller_email,
-        )
-        return {
-            "status": "success",
-            "message": "Member invited successfully",
-            "org_id": org_id,
-            "role": role,
-        }
-    except Exception as exc:
-        logger.error("Error inviting member: %s", exc)
-        return {"status": "fail", "message": f"Error inviting member: {exc}"}
-
-
 def join_organisation(
     email: str,
     password: str,
@@ -147,8 +63,13 @@ def join_organisation(
     role: str = ROLE_MEMBER,
     *,
     name: str | None = None,
+    ip: str | None = None,
 ) -> dict[str, Any]:
-    """Accept an invitation: create the account (or verify its password) and add the membership."""
+    """Accept an invitation: create the account (or verify its password) and add the membership.
+
+    An existing account's password check goes through the sign-in lockout.
+    Statuses: success, fail (400), locked (429, with retry_after), weak_password (422).
+    """
     try:
         org = org_service.get_organisation(org_id)
         if not org:
@@ -172,18 +93,28 @@ def join_organisation(
         display_name = (name or "").strip() or None
 
         if existing_user:
+            try:
+                login_guard.check(email, ip)
+            except login_guard.LoginLocked as exc:
+                login_guard.record_lockout(email, ip)
+                return {"status": "locked", "message": str(exc), "retry_after": exc.retry_after_seconds}
             stored = existing_user.get("password")
             if not stored or not verify_password(password, stored):
+                login_guard.record_failure(email, ip, reason="Wrong password when joining")
                 return {
                     "status": "fail",
                     "message": "That password doesn't match your existing account.",
                 }
+            login_guard.clear(email)
             email = str(existing_user["email"])
             if memberships.find_one({"email": email, "org_id": org_id}):
                 return {"status": "fail", "message": "User is already a member of this organization"}
             if display_name and not existing_user.get("name"):
                 users.update_one({"email": email}, {"$set": {"name": display_name}})
         else:
+            problem = password_problem(password)
+            if problem:
+                return {"status": "weak_password", "message": problem}
             users.insert_one(
                 {
                     "email": email,
@@ -202,7 +133,7 @@ def join_organisation(
                 "created_at": now,
             }
         )
-        logger.info("User %s joined org %s by invitation", email, org_id)
+        logger.info("Joined org %s by invitation (new account: %s)", org_id, is_new_user)
         user = users.find_one({"email": email}) or {}
         return {
             "status": "success",
@@ -214,8 +145,8 @@ def join_organisation(
             "is_first_login": is_new_user,
         }
     except Exception as exc:
-        logger.error("Error joining organisation: %s", exc)
-        return {"status": "fail", "message": f"Error joining organisation: {exc}"}
+        logger.error("Joining an organisation failed: %s", type(exc).__name__)
+        return {"status": "fail", "message": "We couldn't add you to the organisation just now. Try again."}
 
 
 def get_members_by_org(org_id: str) -> dict[str, Any]:

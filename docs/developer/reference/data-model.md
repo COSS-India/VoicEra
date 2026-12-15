@@ -75,7 +75,7 @@ The join between a user and an organisation, carrying the role. A user with thre
 | `role` | `Role` | One of `super_admin`, `admin`, `member`. |
 | `created_at` | string | UTC ISO 8601. |
 
-Signup writes the `super_admin` membership. `POST /api/v1/members/invite` writes `member` memberships; `POST /api/v1/members/assign-admin` promotes one to `admin`.
+Signup writes the `super_admin` membership. `POST /api/v1/members/join` writes the membership an invitation carries; `POST /api/v1/members/assign-admin` promotes one to `admin`.
 
 ## ProviderAuth
 

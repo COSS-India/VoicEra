@@ -23,8 +23,8 @@ class UserCreate(BaseModel):
 
     email: NormalizedEmail
     password: str
-    organisation_name: str
-    name: Optional[str] = None
+    organisation_name: str = Field(min_length=1, max_length=100)
+    name: Optional[str] = Field(default=None, max_length=100)
 
 
 class OrganisationSummary(BaseModel):
@@ -101,20 +101,6 @@ class ErrorResponse(BaseModel):
     message: str
 
 
-class MemberInvite(BaseModel):
-    """Invite a user into the caller's active organisation."""
-
-    email: NormalizedEmail
-    password: str
-    role: str = Field(
-        default="member",
-        description=(
-            "Role in this organisation: admin, campaign_manager or member. "
-            "Only the Super admin can invite admins."
-        ),
-    )
-
-
 class MemberRoleUpdate(BaseModel):
     """Change a member's role in the caller's active organisation."""
 
@@ -129,7 +115,7 @@ class MemberJoin(BaseModel):
     password: str
     invite_token: Optional[str] = None
     org_id: Optional[str] = None  # ignored; kept so older clients get a clear error
-    name: Optional[str] = None
+    name: Optional[str] = Field(default=None, max_length=100)
 
 
 class InvitationCreate(BaseModel):

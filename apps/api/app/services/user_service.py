@@ -8,13 +8,21 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from app.auth import create_access_token, get_password_hash, verify_password
+from pymongo.errors import DuplicateKeyError
+
+from app.auth import (
+    create_access_token,
+    get_password_hash,
+    password_problem,
+    spend_password_check_time,
+    verify_password,
+)
 from app.config import settings
 from app.database import get_database
 from app.database_init import ROLE_MEMBER, ROLE_SUPER_ADMIN
 from app.models.schemas import UserCreate
 from app.services import login_guard, member_service, org_service
-from app.services.email_service import send_password_reset_email
+from app.services.mail import EmailMessage, templates
 
 from app.rbac import effective_role
 
@@ -187,15 +195,25 @@ def auth_response_for_membership(
     )
 
 
-def sign_up_user(user_data: UserCreate) -> dict[str, Any]:
+def sign_up_user(user_data: UserCreate, *, ip: str | None = None) -> dict[str, Any]:
     """
     Create a new organisation and attach the user as super_admin.
 
     One Users row per email globally. If the email already exists, verify the
-    password and add a super_admin membership for the new org — the same
-    account can belong to many organisations.
+    password and add a super_admin membership for the new org; the same
+    account can belong to many organisations. Password checks go through the
+    sign-in lockout, so sign-up can't be used to guess passwords.
+
+    Statuses: success, fail (400), locked (429, with retry_after) and
+    weak_password (422).
     """
     try:
+        try:
+            login_guard.check(user_data.email, ip)
+        except login_guard.LoginLocked as exc:
+            login_guard.record_lockout(user_data.email, ip)
+            return {"status": "locked", "message": str(exc), "retry_after": exc.retry_after_seconds}
+
         db = get_database()
         users = db["Users"]
         memberships = db["Memberships"]
@@ -204,10 +222,15 @@ def sign_up_user(user_data: UserCreate) -> dict[str, Any]:
         if existing_user:
             stored = existing_user.get("password")
             if not stored or not verify_password(user_data.password, stored):
+                login_guard.record_failure(user_data.email, ip, reason="Wrong password at sign-up")
                 return {
                     "status": "fail",
                     "message": "That password doesn't match your existing account.",
                 }
+        else:
+            problem = password_problem(user_data.password)
+            if problem:
+                return {"status": "weak_password", "message": problem}
 
         now = datetime.now(timezone.utc).isoformat()
         display_name = (user_data.name or "").strip() or None
@@ -227,16 +250,24 @@ def sign_up_user(user_data: UserCreate) -> dict[str, Any]:
             )
             is_first_login = existing_user.get("last_logged_in_at") is None
         else:
-            users.insert_one(
-                {
-                    "email": user_data.email,
-                    "password": get_password_hash(user_data.password),
-                    "name": display_name,
-                    "created_at": now,
-                    "default_org_id": org_id,
-                    "last_logged_in_at": now,
+            try:
+                users.insert_one(
+                    {
+                        "email": user_data.email,
+                        "password": get_password_hash(user_data.password),
+                        "name": display_name,
+                        "created_at": now,
+                        "default_org_id": org_id,
+                        "last_logged_in_at": now,
+                    }
+                )
+            except DuplicateKeyError:
+                # Two sign-ups for one new address at once: keep the first.
+                org_service.delete_organisation(org_id)
+                return {
+                    "status": "fail",
+                    "message": "You already have a VoicEra account with this email. Sign in instead.",
                 }
-            )
             is_first_login = True
 
         memberships.insert_one(
@@ -248,12 +279,8 @@ def sign_up_user(user_data: UserCreate) -> dict[str, Any]:
             }
         )
 
-        logger.info(
-            "User signed up as super_admin: %s org=%s (%s)",
-            user_data.email,
-            org_id,
-            user_data.organisation_name,
-        )
+        login_guard.clear(user_data.email)
+        logger.info("Sign-up created org=%s (new account: %s)", org_id, is_first_login)
         return _auth_success_response(
             user_data.email,
             org_id,
@@ -262,8 +289,8 @@ def sign_up_user(user_data: UserCreate) -> dict[str, Any]:
             is_first_login=is_first_login,
         )
     except Exception as exc:
-        logger.error("Error creating user: %s", exc)
-        return {"status": "fail", "message": f"Error creating user: {exc}"}
+        logger.error("Sign-up failed: %s", type(exc).__name__)
+        return {"status": "fail", "message": "We couldn't create your account just now. Try again."}
 
 
 def validate_user_and_get_token(email: str, password: str, *, ip: str | None = None) -> dict[str, Any]:
@@ -283,6 +310,8 @@ def validate_user_and_get_token(email: str, password: str, *, ip: str | None = N
 
         user = find_user(email)
         stored = (user or {}).get("password")
+        if not user or not stored:
+            spend_password_check_time(password)
         if not user or not stored or not verify_password(password, stored):
             login_guard.record_failure(email, ip, reason="Unknown email" if not user else "Wrong password")
             return {"status": "fail", "message": INVALID_CREDENTIALS}
@@ -454,8 +483,9 @@ def list_organisations_for_user(email: str) -> dict[str, Any]:
         return {"status": "fail", "message": f"Error listing organisations: {exc}"}
 
 
-def request_password_reset(email: str) -> dict[str, Any]:
-    """Generate a reset token and send the password-reset email."""
+def request_password_reset(email: str) -> tuple[dict[str, Any], EmailMessage | None]:
+    """Generate a reset token. Returns the reply and the email for the caller to
+    send off the event loop (None when there is nothing to send)."""
     try:
         db = get_database()
         users = db["Users"]
@@ -464,7 +494,7 @@ def request_password_reset(email: str) -> dict[str, Any]:
             return {
                 "status": "success",
                 "message": "If user exists, password reset email has been sent",
-            }
+            }, None
         email = str(user["email"])
 
         reset_token = str(uuid.uuid4())
@@ -480,26 +510,21 @@ def request_password_reset(email: str) -> dict[str, Any]:
             },
         )
 
-        reset_url = f"{settings.FRONTEND_URL}/reset-password?token={reset_token}"
-        if send_password_reset_email(email, reset_token, reset_url):
-            logger.info("Password reset email sent to: %s", email)
-            return {
-                "status": "success",
-                "message": "Password reset email has been sent",
-            }
-
-        logger.warning("Failed to send password reset email to: %s", email)
-        return {
-            "status": "fail",
-            "message": "Failed to send password reset email. Please try again.",
-        }
+        reset_url = f"{settings.FRONTEND_URL.rstrip('/')}/reset-password?token={reset_token}"
+        return (
+            {"status": "success", "message": "Password reset email has been sent"},
+            templates.reset_email(email, reset_url, expires_hours=1),
+        )
     except Exception as exc:
-        logger.error("Error generating reset token: %s", exc)
-        return {"status": "fail", "message": f"Error: {exc}"}
+        logger.error("Creating a reset link failed: %s", type(exc).__name__)
+        return {"status": "fail", "message": "We couldn't start the reset just now. Try again."}, None
 
 
 def reset_password_with_token(token: str, new_password: str) -> dict[str, Any]:
     """Reset password using a previously issued reset token."""
+    problem = password_problem(new_password)
+    if problem:
+        return {"status": "weak_password", "message": problem}
     try:
         users = get_database()["Users"]
         user = users.find_one({"reset_token": token, "reset_token_used": False})
@@ -522,8 +547,8 @@ def reset_password_with_token(token: str, new_password: str) -> dict[str, Any]:
                 }
             },
         )
-        logger.info("Password reset successfully for: %s", user.get("email"))
+        logger.info("Password reset completed")
         return {"status": "success", "message": "Password reset successfully"}
     except Exception as exc:
-        logger.error("Error resetting password: %s", exc)
-        return {"status": "fail", "message": f"Error: {exc}"}
+        logger.error("Password reset failed: %s", type(exc).__name__)
+        return {"status": "fail", "message": "We couldn't reset the password just now. Try again."}

@@ -44,7 +44,8 @@ The tables below are reproduced from `apps/api/README.md`. `/docs` on a running 
 | GET | `/users/{email}` | Bearer (self) |
 | POST | `/users/forgot-password` | public |
 | POST | `/users/reset-password` | public |
-| POST | `/members/invite` | Bearer (`admin` or `super_admin`) |
+| POST | `/members/invitations` | Bearer (`admin` or `super_admin`) |
+| POST | `/members/join` | public (invite token) |
 | GET | `/members/{org_id}` | Bearer (member of org) |
 | POST | `/members/assign-admin` | Bearer (`super_admin`) |
 | POST | `/members/remove` | Bearer (`super_admin`) |

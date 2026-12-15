@@ -67,7 +67,8 @@ uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 | GET | `/users/{email}` | Bearer (self) |
 | POST | `/users/forgot-password` | public |
 | POST | `/users/reset-password` | public |
-| POST | `/members/invite` | Bearer (`admin` or `super_admin`) |
+| POST | `/members/invitations` | Bearer (`admin` or `super_admin`) |
+| POST | `/members/join` | public (invite token) |
 | GET | `/members/{org_id}` | Bearer (member of org) |
 | POST | `/members/assign-admin` | Bearer (`super_admin`) |
 | POST | `/members/remove` | Bearer (`super_admin`) |

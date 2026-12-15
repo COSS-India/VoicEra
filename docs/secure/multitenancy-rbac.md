@@ -209,4 +209,4 @@ That is a dry run that reports counts. Add `--apply` to hash and encrypt queued 
 - Role and status caches (15 s) and the adopter key cache (60 s) are per process; a multi-replica deployment sees changes within those windows.
 - Adopter API keys (machine credentials per adopter) are not part of this build; integrations use user sessions.
 - Master keys come from the environment; a KMS key provider is designed for but not implemented.
-- Email invitations need `MAILTRAP_API_TOKEN`; without it the one-time link is copied and sent by hand.
+- Email invitations need email set up (`EMAIL_PROVIDER` and its settings); without it the one-time link is copied and sent by hand.

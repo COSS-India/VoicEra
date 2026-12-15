@@ -22,7 +22,8 @@ from app.config import settings
 from app.database import get_database
 from app.database_init import ROLE_SUPER_ADMIN
 from app.rbac import effective_role
-from app.services import email_service, login_guard, org_service, sandbox_limits, user_service
+from app.services import login_guard, mail, org_service, sandbox_limits, user_service
+from app.services.mail import EmailMessage, templates
 
 logger = logging.getLogger(__name__)
 
@@ -71,7 +72,8 @@ def _collection():
     return col
 
 
-def request_code(email: str, ip: str | None) -> dict[str, str]:
+def request_code(email: str, ip: str | None) -> EmailMessage:
+    """Store a new code and return the email for the caller to send off the event loop."""
     email = _normalise(email)
     col = _collection()
     since = _now() - SEND_WINDOW
@@ -79,7 +81,7 @@ def request_code(email: str, ip: str | None) -> dict[str, str]:
         ip and col.count_documents({"kind": "send", "ip": ip, "at": {"$gte": since}}) >= MAX_SENDS_PER_IP
     ):
         raise CodeError("Too many codes requested. Wait 15 minutes and try again.", status_code=429)
-    if not email_service.email_configured():
+    if not mail.is_configured():
         raise CodeError("Email sign-in isn't set up on this server. Sign in with your password instead.", status_code=503)
 
     code = f"{secrets.randbelow(1_000_000):06d}"
@@ -88,9 +90,7 @@ def request_code(email: str, ip: str | None) -> dict[str, str]:
         {"kind": "code", "email": email, "code_hash": _hash(email, code), "attempts": 0, "expires_at": _now() + CODE_TTL}
     )
     col.insert_one({"kind": "send", "email": email, "ip": ip, "at": _now()})
-    if not email_service.send_login_code_email(email, code):
-        raise CodeError("Couldn't send the code just now. Try again in a minute.", status_code=502)
-    return {"status": "success", "message": SENT_MESSAGE}
+    return templates.code_email(email, code, "signin", expires_minutes=int(CODE_TTL.total_seconds() // 60))
 
 
 def _workspace_name(email: str) -> str:

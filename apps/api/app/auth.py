@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import hmac
 import logging
+import re
 import secrets
 from datetime import datetime, timedelta, timezone
+from functools import lru_cache
 from typing import Any
 
 import bcrypt
@@ -60,6 +62,38 @@ def get_password_hash(password: str) -> str:
     salt = bcrypt.gensalt()
     hashed = bcrypt.hashpw(password_bytes, salt)
     return hashed.decode("utf-8")
+
+
+@lru_cache(maxsize=1)
+def _dummy_password_hash() -> str:
+    return get_password_hash(secrets.token_urlsafe(16))
+
+
+def spend_password_check_time(password: str) -> None:
+    """Run one bcrypt comparison that always fails.
+
+    Sign-in calls this when the email has no account (or no password), so
+    unknown and known emails take the same time to answer.
+    """
+    verify_password(password, _dummy_password_hash())
+
+
+PASSWORD_MAX_LENGTH = 128
+WEAK_PASSWORD_MESSAGE = "Use at least 8 characters with an uppercase letter, a number and a symbol."
+
+
+def password_problem(password: str) -> str | None:
+    """Why a new password is refused, or None. Mirrors the sign-up page's rules."""
+    if len(password) > PASSWORD_MAX_LENGTH:
+        return f"Use at most {PASSWORD_MAX_LENGTH} characters."
+    if (
+        len(password) < 8
+        or not re.search(r"[A-Z]", password)
+        or not re.search(r"[0-9]", password)
+        or not re.search(r"[^A-Za-z0-9]", password)
+    ):
+        return WEAK_PASSWORD_MESSAGE
+    return None
 
 
 def create_access_token(
