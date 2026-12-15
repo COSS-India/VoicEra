@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import re
-import uuid
+import secrets
+import time
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
 from app.auth import (
@@ -24,7 +27,7 @@ from app.models.schemas import UserCreate
 from app.services import login_guard, member_service, org_service
 from app.services.mail import EmailMessage, templates
 
-from app.rbac import effective_role
+from app.rbac import effective_role, invalidate_cache
 
 logger = logging.getLogger(__name__)
 
@@ -483,72 +486,122 @@ def list_organisations_for_user(email: str) -> dict[str, Any]:
         return {"status": "fail", "message": f"Error listing organisations: {exc}"}
 
 
-def request_password_reset(email: str) -> tuple[dict[str, Any], EmailMessage | None]:
-    """Generate a reset token. Returns the reply and the email for the caller to
-    send off the event loop (None when there is nothing to send)."""
-    try:
-        db = get_database()
-        users = db["Users"]
-        user = find_user(email)
-        if not user:
-            return {
-                "status": "success",
-                "message": "If user exists, password reset email has been sent",
-            }, None
-        email = str(user["email"])
+RESET_TTL = timedelta(hours=1)
+LINK_EXPIRED_MESSAGE = "This link has expired. Reset links work once and last 1 hour."
+_LEGACY_RESET_FIELDS = {"reset_token": "", "reset_token_expires": "", "reset_token_used": ""}
 
-        reset_token = str(uuid.uuid4())
-        expires_at = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()
-        users.update_one(
-            {"email": email},
-            {
-                "$set": {
-                    "reset_token": reset_token,
-                    "reset_token_expires": expires_at,
-                    "reset_token_used": False,
-                }
-            },
-        )
 
-        reset_url = f"{settings.FRONTEND_URL.rstrip('/')}/reset-password?token={reset_token}"
-        return (
-            {"status": "success", "message": "Password reset email has been sent"},
-            templates.reset_email(email, reset_url, expires_hours=1),
-        )
-    except Exception as exc:
-        logger.error("Creating a reset link failed: %s", type(exc).__name__)
-        return {"status": "fail", "message": "We couldn't start the reset just now. Try again."}, None
+def _reset_hash(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def mark_email_verified(email: str) -> None:
+    """Record that this address was proven (a code, a reset link or an invitation).
+
+    Only fills an empty field, so the first proof's time is kept.
+    """
+    get_database()["Users"].update_one(
+        {"email": email, "email_verified_at": None},
+        {"$set": {"email_verified_at": datetime.now(timezone.utc).isoformat()}},
+    )
+
+
+def remove_legacy_reset_tokens() -> int:
+    """Drop the old plaintext reset-token fields (startup clean-up, safe to repeat)."""
+    result = get_database()["Users"].update_many({"reset_token": {"$exists": True}}, {"$unset": _LEGACY_RESET_FIELDS})
+    if result.modified_count:
+        logger.info("Removed %d old plaintext reset link(s)", result.modified_count)
+    return int(result.modified_count)
+
+
+def request_password_reset(email: str, ip: str | None) -> EmailMessage | None:
+    """Store a new reset link for the account and return the email to send.
+
+    Returns None when the address has no account; the caller replies the same
+    either way. Raises ``login_codes.CodeError`` when email is off or the
+    address or network is over its budget.
+    """
+    # Local import: login_codes imports this module.
+    from app.services import login_codes
+
+    login_codes.check_email_available("reset")
+    login_codes.throttle("reset", email, ip)
+    user = find_user(email)
+    if not user:
+        return None
+    email = str(user["email"])
+    token = secrets.token_urlsafe(32)
+    get_database()["Users"].update_one(
+        {"email": email},
+        {
+            "$set": {"reset_token_hash": _reset_hash(token), "reset_token_expires_at": datetime.now(timezone.utc) + RESET_TTL},
+            "$unset": _LEGACY_RESET_FIELDS,
+        },
+    )
+    reset_url = f"{settings.FRONTEND_URL.rstrip('/')}/reset-password?token={token}"
+    return templates.reset_email(email, reset_url, expires_hours=int(RESET_TTL.total_seconds() // 3600))
+
+
+def _unexpired_reset(token: str) -> dict[str, Any]:
+    return {"reset_token_hash": _reset_hash(token or ""), "reset_token_expires_at": {"$gt": datetime.now(timezone.utc)}}
+
+
+def check_reset_token(token: str) -> dict[str, Any] | None:
+    """The address and expiry behind a usable reset link, or None."""
+    if not token or len(token) > 200:
+        return None
+    user = get_database()["Users"].find_one(_unexpired_reset(token), {"email": 1, "reset_token_expires_at": 1})
+    if not user:
+        return None
+    expires = user["reset_token_expires_at"]
+    expires = expires if expires.tzinfo else expires.replace(tzinfo=timezone.utc)
+    return {"email": str(user["email"]), "expires_at": expires.isoformat()}
 
 
 def reset_password_with_token(token: str, new_password: str) -> dict[str, Any]:
-    """Reset password using a previously issued reset token."""
+    """Set a new password with a reset link, sign out older sessions and sign in.
+
+    Statuses: success (with a session, or only a message when the account has
+    no usable organisation), link_expired (400) and weak_password (422).
+    """
     problem = password_problem(new_password)
     if problem:
         return {"status": "weak_password", "message": problem}
-    try:
-        users = get_database()["Users"]
-        user = users.find_one({"reset_token": token, "reset_token_used": False})
-        if not user:
-            return {"status": "fail", "message": "Invalid or expired reset token"}
+    if not token or len(token) > 200:
+        return {"status": "link_expired", "message": LINK_EXPIRED_MESSAGE}
+    users = get_database()["Users"]
+    user = users.find_one_and_update(
+        _unexpired_reset(token),
+        {
+            "$set": {"password": get_password_hash(new_password), "password_changed_at": int(time.time())},
+            "$unset": {"reset_token_hash": "", "reset_token_expires_at": ""},
+        },
+        return_document=ReturnDocument.AFTER,
+    )
+    if user is None:
+        return {"status": "link_expired", "message": LINK_EXPIRED_MESSAGE}
+    email = str(user["email"])
+    mark_email_verified(email)
+    login_guard.clear(email.lower())
+    invalidate_cache()  # older sessions stop working at once (rbac.authorize)
+    from app.services.secure import security_audit
 
-        expires_raw = user.get("reset_token_expires")
-        expires_at = datetime.fromisoformat(expires_raw)
-        if expires_at.tzinfo is None:
-            expires_at = expires_at.replace(tzinfo=timezone.utc)
-        if datetime.now(timezone.utc) > expires_at:
-            return {"status": "fail", "message": "Reset token has expired"}
-
-        users.update_one(
-            {"email": user.get("email")},
-            {
-                "$set": {
-                    "password": get_password_hash(new_password),
-                    "reset_token_used": True,
-                }
-            },
-        )
-        logger.info("Password reset completed")
-        return {"status": "success", "message": "Password reset successfully"}
-    except Exception as exc:
-        logger.error("Password reset failed: %s", type(exc).__name__)
-        return {"status": "fail", "message": "We couldn't reset the password just now. Try again."}
+    security_audit.record(
+        "auth.password_reset",
+        org_id=user.get("default_org_id"),
+        actor_type="user",
+        actor_id=email,
+        outcome="success",
+        action="password_reset",
+    )
+    logger.info("Password reset completed")
+    active, reason = _resolve_active_membership(email, user)
+    if not active:
+        return {"status": "success", "message": f"Your password was changed. {reason}"}
+    return auth_response_for_membership(
+        email,
+        active["org_id"],
+        effective_role(active.get("role", ROLE_MEMBER)),
+        message="Password changed",
+        is_first_login=user.get("last_logged_in_at") is None,
+    )

@@ -1,6 +1,6 @@
 ---
 title: Users and organisations
-description: Signup, login, membership, roles, and bot tokens.
+description: Signup, login, email sign-in codes, password reset, membership, roles, and bot tokens.
 ---
 
 ## Users
@@ -77,13 +77,33 @@ Bearer, self only. Any email other than the token's own returns `403 Not authori
 `/users/check/{email}` is public and unauthenticated. It confirms whether an email has an account. That is deliberate — the invite form needs it — but it is an enumeration surface. Rate-limit it at your proxy.
 </Warning>
 
+### `GET /users/auth-options`
+
+Public. Returns `{ "email_enabled": bool }`: whether this deployment can send email. The sign-in page shows "Email me a sign-in code" and "Forgot password?" only when it is `true`.
+
+### `POST /users/login-code`
+
+Public. Body `{ "email": "you@example.com" }`. Emails a 6-digit sign-in code that lasts 10 minutes. The reply is the same whether or not the address has an account; only existing accounts get an email. Returns `{status, message, expires_in, resend_after}` in seconds.
+
+Limits: one send every 30 seconds per address, 5 sends per address and 20 per network in 15 minutes. Over a limit returns `429` with `detail: {code, message, retry_after}` and a `Retry-After` header (`code` is `resend_too_soon` or `too_many_requests`). `503` with `email_unavailable` when email is off.
+
+### `POST /users/login-code/verify`
+
+Public. Body `{ "email": "…", "code": "482913" }` (spaces and hyphens are ignored). Returns `UserLoginResponse` and marks the email verified. Each code allows 5 tries and works once. Errors carry `detail: {code, message}`: `wrong_code` (`400`, with `tries_left`), `code_expired` (`400`), `locked` (`429`), `no_organisation` (`403`). A code never creates an account.
+
 ### `POST /users/forgot-password`
 
-Public. Body `{ "email": "you@example.com" }`. Sends a reset email. Returns `{status, message}`; a failure is `400`.
+Public. Body `{ "email": "you@example.com" }`. Emails a reset link that works once and lasts 1 hour, and returns the same `{status, message}` for every address. Sending a new link replaces the old one. Shares the send limits of `/users/login-code` (`429` with `retry_after`).
+
+### `POST /users/reset-password/check`
+
+Public. Body `{ "token": "…" }`. Returns `{email, expires_at}` for a usable link, so the page can show which account it resets. An unknown, used or expired link returns `400` with `detail: {code: "link_expired", message}`. Does not use up the link.
 
 ### `POST /users/reset-password`
 
-Public. Body `{ "token": "…", "new_password": "…" }`. Returns `{status, message}`; an invalid or expired token is `400`.
+Public. Body `{ "token": "…", "new_password": "…" }`. The password must have 8+ characters, an uppercase letter, a number and a symbol (`422` with `code: weak_password` otherwise). Returns `UserLoginResponse` signed in to the user's default organisation, or `access_token: null` with a message when the account has no organisation left. A bad link returns `400` with `code: link_expired`.
+
+A reset clears the sign-in lockout for the address and signs out every older session: tokens issued before the change get `401 Your password was changed. Sign in again.`
 
 ## Members
 

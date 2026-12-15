@@ -1,11 +1,11 @@
 "use client";
 
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Check } from "lucide-react";
 import { AuthHero } from "@/components/auth/AuthHero";
 import { OrgInviteShare } from "@/components/auth/OrgInviteShare";
+import { PasswordRulesList } from "@/components/auth/PasswordRulesList";
 import { PasswordInput } from "@/components/ui/Field";
 import { Spinner } from "@/components/ui/Spinner";
 import { joinOrganisation, lookupInvitation, type InvitationLookup } from "@/lib/api/members";
@@ -15,6 +15,7 @@ import { ApiError } from "@/lib/api/http";
 import { saveSession } from "@/lib/auth-storage";
 import { DemoAgentNote } from "@/components/auth/DemoAgentNote";
 import { landingAfterAuth } from "@/lib/first-run";
+import { passwordRulesMet } from "@/lib/password-rules";
 
 const authInputClass =
   "w-full box-border rounded-v-sm border border-v-line-strong bg-white px-3.5 py-3.5 text-[15.5px] text-v-fg focus:border-v-accent";
@@ -23,17 +24,6 @@ type SignupStep = 1 | 2 | 3;
 
 const primaryButtonClass =
   "mt-0.5 flex w-full cursor-pointer items-center justify-center gap-2.5 rounded-v-sm bg-v-fg px-4.5 py-3.5 text-[15px] font-semibold text-white transition-colors hover:bg-v-accent disabled:cursor-not-allowed disabled:opacity-50";
-
-const PASSWORD_RULES = [
-  { id: "length", label: "8+ characters", test: (pw: string) => pw.length >= 8 },
-  { id: "upper", label: "One uppercase", test: (pw: string) => /[A-Z]/.test(pw) },
-  { id: "number", label: "One number", test: (pw: string) => /\d/.test(pw) },
-  { id: "symbol", label: "One symbol", test: (pw: string) => /[^A-Za-z0-9]/.test(pw) },
-] as const;
-
-function passwordRulesMet(pw: string): boolean {
-  return PASSWORD_RULES.every((rule) => rule.test(pw));
-}
 
 function validatePassword(pw: string, confirm: string): string[] {
   const issues: string[] = [];
@@ -182,10 +172,6 @@ function InviteJoin({ token }: { token: string }) {
     };
   }, [token]);
 
-  const passwordRuleStatus = useMemo(
-    () => PASSWORD_RULES.map((rule) => ({ ...rule, met: rule.test(password) })),
-    [password],
-  );
   const canSubmit = existingAccount
     ? password.length > 0
     : fullName.trim().length > 0 && passwordRulesMet(password) && password === confirmPassword;
@@ -316,26 +302,7 @@ function InviteJoin({ token }: { token: string }) {
               You already have a VoicEra account with this email. Use its password to add {invite.org_name}.
             </p>
           ) : (
-            <ul className="flex flex-wrap gap-x-4 gap-y-1.5" aria-live="polite">
-              {passwordRuleStatus.map((rule) => (
-                <li
-                  key={rule.id}
-                  className={`flex items-center gap-1 text-[12px] font-medium transition-colors ${
-                    rule.met ? "text-v-accent" : "text-v-muted"
-                  }`}
-                >
-                  {rule.met ? (
-                    <Check className="size-3.5 shrink-0" strokeWidth={2.5} aria-hidden />
-                  ) : (
-                    <span
-                      className="inline-block size-3.5 shrink-0 rounded-full border border-v-line-strong"
-                      aria-hidden
-                    />
-                  )}
-                  {rule.label}
-                </li>
-              ))}
-            </ul>
+            <PasswordRulesList password={password} />
           )}
         </div>
 
@@ -404,10 +371,6 @@ function CreateOrganisationSignup() {
     confirmPassword.length > 0 &&
     passwordIssues.length === 0;
 
-  const passwordRuleStatus = useMemo(
-    () => PASSWORD_RULES.map((rule) => ({ ...rule, met: rule.test(password) })),
-    [password],
-  );
 
   const canCreate = organisationName.trim().length > 0;
 
@@ -523,26 +486,7 @@ function CreateOrganisationSignup() {
                 placeholder="Create a password"
                 className={authInputClass}
               />
-              <ul className="flex flex-wrap gap-x-4 gap-y-1.5" aria-live="polite">
-                {passwordRuleStatus.map((rule) => (
-                  <li
-                    key={rule.id}
-                    className={`flex items-center gap-1 text-[12px] font-medium transition-colors ${
-                      rule.met ? "text-v-accent" : "text-v-muted"
-                    }`}
-                  >
-                    {rule.met ? (
-                      <Check className="size-3.5 shrink-0" strokeWidth={2.5} aria-hidden />
-                    ) : (
-                      <span
-                        className="inline-block size-3.5 shrink-0 rounded-full border border-v-line-strong"
-                        aria-hidden
-                      />
-                    )}
-                    {rule.label}
-                  </li>
-                ))}
-              </ul>
+              <PasswordRulesList password={password} />
             </div>
 
             <div className="flex flex-col gap-2.5">

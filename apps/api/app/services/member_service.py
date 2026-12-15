@@ -107,6 +107,9 @@ def join_organisation(
                 }
             login_guard.clear(email)
             email = str(existing_user["email"])
+            from app.services.user_service import mark_email_verified  # local import: user_service imports this module
+
+            mark_email_verified(email)
             if memberships.find_one({"email": email, "org_id": org_id}):
                 return {"status": "fail", "message": "User is already a member of this organization"}
             if display_name and not existing_user.get("name"):
@@ -122,6 +125,7 @@ def join_organisation(
                     "name": display_name,
                     "created_at": now,
                     "default_org_id": org_id,
+                    "email_verified_at": now,  # the invitation link proved the address
                 }
             )
 

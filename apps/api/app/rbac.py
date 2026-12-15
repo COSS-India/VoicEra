@@ -226,6 +226,8 @@ ROUTE_POLICY: dict[tuple[str, str], str] = {
     ("POST", f"{_P}/users/login"): PUBLIC,
     ("POST", f"{_P}/users/forgot-password"): PUBLIC,
     ("POST", f"{_P}/users/reset-password"): PUBLIC,
+    ("POST", f"{_P}/users/reset-password/check"): PUBLIC,
+    ("GET", f"{_P}/users/auth-options"): PUBLIC,
     ("GET", f"{_P}/users/check/{{email}}"): PUBLIC,
     ("POST", f"{_P}/users/bot/token"): SERVICE,
     ("POST", f"{_P}/users/switch-organisation"): AUTHENTICATED,
@@ -463,6 +465,17 @@ def adopter_status(org_id: str) -> str:
     return _cached(("org", org_id), load)
 
 
+def _issued_before_password_change(email: str, payload: dict[str, Any]) -> bool:
+    """True for a token issued before the account's last password reset."""
+
+    def load() -> int:
+        doc = _db()["Users"].find_one({"email": email}, {"password_changed_at": 1})
+        return int((doc or {}).get("password_changed_at") or 0)
+
+    changed_at = _cached(("password_changed_at", email), load)
+    return bool(changed_at) and int(payload.get("iat") or 0) < changed_at
+
+
 def is_platform_admin(email: str | None) -> bool:
     if not email:
         return False
@@ -529,6 +542,8 @@ async def authorize(request: Request) -> None:
     if not payload or not payload.get("sub"):
         raise _deny(status.HTTP_401_UNAUTHORIZED, "Invalid authentication credentials")
     email = str(payload["sub"])
+    if email != BOT_SERVICE_EMAIL and _issued_before_password_change(email, payload):
+        raise _deny(status.HTTP_401_UNAUTHORIZED, "Your password was changed. Sign in again.")
     request.state.rbac_email = email
 
     if policy == AUTHENTICATED:

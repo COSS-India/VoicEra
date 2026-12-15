@@ -54,6 +54,28 @@ export interface UserOrganisationsResponse {
   count: number;
 }
 
+/** What the sign-in and sign-up pages may offer on this instance. */
+export interface AuthOptions {
+  email_enabled: boolean;
+}
+
+/** Reply to a code request: the same for every address. */
+export interface CodeSent {
+  status: string;
+  message: string;
+  expires_in: number;
+  resend_after: number;
+}
+
+/** A usable reset link: whose it is and when it stops working. */
+export interface ResetLinkCheck {
+  email: string;
+  expires_at: string;
+}
+
+/** A reset signs in, unless the account has no usable organisation. */
+export type ResetPasswordResult = Omit<LoginResponse, "access_token"> & { access_token: string | null };
+
 export interface CheckEmailResult {
   exists: boolean;
   already_in_org: boolean;

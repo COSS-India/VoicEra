@@ -4,18 +4,28 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from fastapi.concurrency import run_in_threadpool
-from pydantic import BaseModel, Field
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    HTTPException,
+    Query,
+    Request,
+    status,
+)
+from pydantic import BaseModel, Field, field_validator
 
 from app.auth import create_access_token, get_current_user, verify_api_key
 from app.database_init import ROLE_ADMIN
 from app.models.schemas import (
+    AuthOptions,
     BotTokenRequest,
     BotTokenResponse,
     CheckEmailResponse,
     ForgotPasswordRequest,
+    NormalizedEmail,
     ResetPasswordRequest,
+    ResetTokenCheck,
     SwitchOrganisationRequest,
     UserCreate,
     UserLogin,
@@ -52,21 +62,43 @@ def _raise_for_failure(result: dict[str, Any]) -> None:
             detail=result["message"],
             headers={"Retry-After": str(result.get("retry_after") or 900)},
         )
-    if result["status"] == "weak_password":
+    if result["status"] in ("weak_password", "link_expired"):
         raise HTTPException(
-            status_code=422,
-            detail={"code": "weak_password", "message": result["message"]},
+            status_code=422 if result["status"] == "weak_password" else status.HTTP_400_BAD_REQUEST,
+            detail={"code": result["status"], "message": result["message"]},
         )
     if result["status"] == "fail":
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=result["message"])
 
 
 class LoginCodeRequest(BaseModel):
-    email: str = Field(min_length=3, max_length=254)
+    email: NormalizedEmail
 
 
 class LoginCodeVerify(LoginCodeRequest):
-    code: str = Field(min_length=6, max_length=12)
+    code: str = Field(max_length=20)
+
+    @field_validator("code")
+    @classmethod
+    def _six_digits(cls, value: str) -> str:
+        digits = value.replace(" ", "").replace("-", "")
+        if len(digits) != 6 or not digits.isdigit():
+            raise ValueError("Enter the 6-digit code from the email.")
+        return digits
+
+
+def _code_error(exc: login_codes.CodeError) -> HTTPException:
+    return HTTPException(status_code=exc.status_code, detail=exc.detail(), headers=exc.headers())
+
+
+def _code_sent(email: str) -> dict[str, Any]:
+    minutes = int(login_codes.CODE_TTL.total_seconds() // 60)
+    return {
+        "status": "success",
+        "message": f"We sent a 6-digit code to {email}. It expires in {minutes} minutes.",
+        "expires_in": int(login_codes.CODE_TTL.total_seconds()),
+        "resend_after": int(login_codes.RESEND_WAIT.total_seconds()),
+    }
 
 
 def _request_ip(request: Request) -> str | None:
@@ -76,24 +108,30 @@ def _request_ip(request: Request) -> str | None:
 
 
 @router.post("/login-code")
-async def request_login_code(body: LoginCodeRequest, request: Request) -> dict[str, Any]:
-    """Email a one-time sign-in code. Never says whether the account exists."""
+async def request_login_code(
+    body: LoginCodeRequest, request: Request, background_tasks: BackgroundTasks
+) -> dict[str, Any]:
+    """Email a one-time sign-in code to an existing account.
+
+    The reply, and how long it takes, is the same whether or not the address
+    has an account: the email goes out after the response.
+    """
     try:
-        message = login_codes.request_code(body.email, _request_ip(request))
+        message = login_codes.request_sign_in_code(body.email, _request_ip(request))
     except login_codes.CodeError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
-    if not await run_in_threadpool(mail.send, message):
-        raise HTTPException(status_code=502, detail="Couldn't send the code just now. Try again in a minute.")
-    return {"status": "success", "message": login_codes.SENT_MESSAGE}
+        raise _code_error(exc) from exc
+    if message is not None:
+        background_tasks.add_task(mail.send, message)
+    return _code_sent(body.email)
 
 
 @router.post("/login-code/verify", response_model=UserLoginResponse)
 async def verify_login_code(body: LoginCodeVerify, request: Request) -> dict[str, Any]:
-    """Sign in with the emailed code; a new email gets an account and workspace."""
+    """Sign in with the emailed code. Never creates an account."""
     try:
-        return login_codes.verify_code(body.email, body.code, _request_ip(request))
+        return login_codes.sign_in_with_code(body.email, body.code, _request_ip(request))
     except login_codes.CodeError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+        raise _code_error(exc) from exc
 
 
 @router.post("/login", response_model=UserLoginResponse)
@@ -188,6 +226,12 @@ async def list_organisations(
     return result
 
 
+@router.get("/auth-options", response_model=AuthOptions)
+async def auth_options() -> dict[str, Any]:
+    """Public: which email features the sign-in and sign-up pages may offer."""
+    return {"email_enabled": mail.is_configured()}
+
+
 @router.get("/me", response_model=UserResponse)
 async def get_current_user_info(
     current_user: dict[str, Any] = Depends(get_current_user),
@@ -239,28 +283,40 @@ async def get_user(
 
 
 @router.post("/forgot-password", response_model=dict[str, Any])
-async def forgot_password(request: ForgotPasswordRequest) -> dict[str, Any]:
-    """Request a password-reset email (public)."""
-    result, message = user_service.request_password_reset(request.email)
-    if result["status"] == "fail":
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=result["message"],
-        )
-    if message is not None and not await run_in_threadpool(mail.send, message):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Failed to send password reset email. Please try again.",
-        )
-    return result
+async def forgot_password(
+    body: ForgotPasswordRequest, request: Request, background_tasks: BackgroundTasks
+) -> dict[str, Any]:
+    """Email a reset link. Same reply, and timing, whether or not the address has an account."""
+    try:
+        message = user_service.request_password_reset(body.email, _request_ip(request))
+    except login_codes.CodeError as exc:
+        raise _code_error(exc) from exc
+    if message is not None:
+        background_tasks.add_task(mail.send, message)
+    return {
+        "status": "success",
+        "message": f"If an account uses {body.email}, a reset link is on its way. It works once and expires in 1 hour.",
+    }
 
 
-@router.post("/reset-password", response_model=dict[str, Any])
-async def reset_password(request: ResetPasswordRequest) -> dict[str, Any]:
-    """Reset password using a reset token (public)."""
+@router.post("/reset-password/check")
+async def check_reset_link(body: ResetTokenCheck) -> dict[str, Any]:
+    """Public: the address behind a usable reset link, so the page can show it."""
+    found = user_service.check_reset_token(body.token)
+    if not found:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "link_expired", "message": user_service.LINK_EXPIRED_MESSAGE},
+        )
+    return found
+
+
+@router.post("/reset-password", response_model=UserLoginResponse)
+async def reset_password(body: ResetPasswordRequest) -> dict[str, Any]:
+    """Set a new password with a reset link; signs in and signs out older sessions."""
     result = user_service.reset_password_with_token(
-        request.token,
-        request.new_password,
+        body.token,
+        body.new_password,
     )
     _raise_for_failure(result)
     return result

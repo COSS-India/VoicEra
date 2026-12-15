@@ -1,8 +1,12 @@
 import { apiFetch } from "@/lib/api/http";
 import type {
+  AuthOptions,
   CheckEmailResult,
+  CodeSent,
   LoginResponse,
   OrganisationSummary,
+  ResetLinkCheck,
+  ResetPasswordResult,
   UserOrganisationsResponse,
   UserProfile,
 } from "@/lib/api-types";
@@ -71,13 +75,38 @@ export async function forgotPassword(email: string): Promise<{ status: string; m
   );
 }
 
-export async function resetPassword(
-  token: string,
-  newPassword: string,
-): Promise<{ status: string; message: string }> {
-  return apiFetch(
+export async function resetPassword(token: string, newPassword: string): Promise<ResetPasswordResult> {
+  return apiFetch<ResetPasswordResult>(
     "/users/reset-password",
     { method: "POST", body: JSON.stringify({ token, new_password: newPassword }) },
+    false,
+  );
+}
+
+/** Whose reset link this is, before the new-password form is shown. Throws `link_expired`. */
+export async function checkResetLink(token: string): Promise<ResetLinkCheck> {
+  return apiFetch<ResetLinkCheck>(
+    "/users/reset-password/check",
+    { method: "POST", body: JSON.stringify({ token }) },
+    false,
+  );
+}
+
+/** Which email features this instance offers (codes and resets need email set up). */
+export async function getAuthOptions(): Promise<AuthOptions> {
+  return apiFetch<AuthOptions>("/users/auth-options", {}, false);
+}
+
+/** Email a sign-in code. The reply is the same whether or not the address has an account. */
+export async function requestSignInCode(email: string): Promise<CodeSent> {
+  return apiFetch<CodeSent>("/users/login-code", { method: "POST", body: JSON.stringify({ email }) }, false);
+}
+
+/** Sign in with an emailed code. Throws `wrong_code` (with `tries_left`), `code_expired` or `locked`. */
+export async function verifySignInCode(email: string, code: string): Promise<LoginResponse> {
+  return apiFetch<LoginResponse>(
+    "/users/login-code/verify",
+    { method: "POST", body: JSON.stringify({ email, code }) },
     false,
   );
 }

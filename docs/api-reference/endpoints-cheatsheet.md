@@ -33,14 +33,18 @@ Every router below is mounted under `settings.API_V1_PREFIX`, which defaults to 
 | GET | `/health` | public | Liveness and readiness; pings FerretDB and reports `ok` or `degraded`. |
 | POST | `/api/v1/users/signup` | public | Create a user, a new organisation, and a `super_admin` membership. |
 | POST | `/api/v1/users/login` | public | Exchange email and password for a JWT. |
+| POST | `/api/v1/users/login-code` | public | Email a 6-digit sign-in code (same reply for every address). |
+| POST | `/api/v1/users/login-code/verify` | public | Exchange an emailed sign-in code for a JWT. |
+| GET | `/api/v1/users/auth-options` | public | Whether email sign-in and password reset are available. |
 | POST | `/api/v1/users/bot/token` | `X-API-Key` | Service bootstrap: exchange the internal key for an org-scoped JWT. |
 | POST | `/api/v1/users/switch-organisation` | Bearer | Reissue the JWT against a different organisation you belong to. |
 | GET | `/api/v1/users/organisations` | Bearer | List organisations the caller is a member of. |
 | GET | `/api/v1/users/me` | Bearer | Current user profile plus memberships. |
 | GET | `/api/v1/users/check/{email}` | public | Invite helper: whether the email exists and is already in the organisation. |
 | GET | `/api/v1/users/{email}` | Bearer | User profile by email. Self only — any other email returns `403`. |
-| POST | `/api/v1/users/forgot-password` | public | Request a password-reset email. |
-| POST | `/api/v1/users/reset-password` | public | Reset a password with a reset token. |
+| POST | `/api/v1/users/forgot-password` | public | Email a one-time reset link (same reply for every address). |
+| POST | `/api/v1/users/reset-password/check` | public | Show which account a reset link is for, without using it up. |
+| POST | `/api/v1/users/reset-password` | public | Set a new password from a reset link, sign in and sign out older sessions. |
 | POST | `/api/v1/members/invitations` | Bearer (admin) | Invite an email with a role; returns a one-time link and can email it. |
 | POST | `/api/v1/members/join` | public | Accept an invitation with its token and sign in. |
 | GET | `/api/v1/members/{org_id}` | Bearer | List members. The caller must hold a membership in that organisation. |

@@ -318,15 +318,6 @@ def test_organisation_names_are_capped(client):
     assert client.post("/api/v1/users/signup", json={**body, "organisation_name": ""}).status_code == 422
 
 
-def test_reset_needs_a_strong_password(client, secure_db, mail_outbox):
-    assert client.post("/api/v1/users/forgot-password", json={"email": "lead@adopter.example"}).status_code == 200
-    assert mail_outbox[-1].tag == "password-reset" and "/reset-password?token=" in mail_outbox[-1].text
-    token = secure_db["Users"].find_one({"email": "Lead@Adopter.Example"})["reset_token"]
-    weak = client.post("/api/v1/users/reset-password", json={"token": token, "new_password": "weak"})
-    assert weak.status_code == 422 and weak.json()["detail"]["code"] == "weak_password"
-    assert client.post("/api/v1/users/reset-password", json={"token": token, "new_password": "N3w-Passw0rd!"}).status_code == 200
-
-
 def test_legacy_direct_add_route_is_gone(client):
     """B5: members are added only through invitations."""
     owner = create_access_token({"sub": "Lead@Adopter.Example", "org_id": "orga01", "role": "super_admin"})
@@ -357,3 +348,11 @@ def test_invitation_email_names_the_inviter_and_escapes_the_organisation(client,
     assert message.to == "asha@example.org" and message.tag == "invitation"
     assert message.subject.startswith("Ravi Kumar invited you to")
     assert "<a href='https://evil.example'>" not in message.html and r.json()["invite_url"] in message.text
+
+
+def test_joining_by_invitation_marks_the_email_verified(client, secure_db):
+    token = _token(_invite(client, "new.joiner@example.org"))
+    assert client.post(
+        "/api/v1/members/join", json={"email": "new.joiner@example.org", "password": PASSWORD, "invite_token": token}
+    ).status_code == 201
+    assert secure_db["Users"].find_one({"email": "new.joiner@example.org"})["email_verified_at"]

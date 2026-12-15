@@ -87,6 +87,18 @@ class ResetPasswordRequest(BaseModel):
     new_password: str
 
 
+class ResetTokenCheck(BaseModel):
+    """A reset link's token, checked before the new-password form is shown."""
+
+    token: str = Field(max_length=200)
+
+
+class AuthOptions(BaseModel):
+    """What the sign-in and sign-up pages may offer on this instance."""
+
+    email_enabled: bool
+
+
 class SuccessResponse(BaseModel):
     """Generic success response."""
 

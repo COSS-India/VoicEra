@@ -56,6 +56,7 @@ def _ensure_users(db: Database, existing: set[str]) -> None:
 
     users = db["Users"]
     _ensure_index(users, "email", name="email_unique", unique=True)
+    _ensure_index(users, "reset_token_hash", name="reset_token_hash_index")
 
 
 def _ensure_invitations(db: Database, existing: set[str]) -> None:
