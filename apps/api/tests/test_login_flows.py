@@ -153,6 +153,23 @@ def test_signup_with_existing_email_in_other_case_reuses_the_account(client, sec
     assert wrong.status_code == 400
 
 
+def test_signup_adds_the_organisation_to_a_mixed_case_account(client, secure_db):
+    r = client.post(
+        "/api/v1/users/signup",
+        json={"email": "lead@adopter.example", "password": PASSWORD, "organisation_name": "Third Adopter"},
+    )
+    assert r.status_code == 201, r.text
+    org_id = r.json()["org_id"]
+    assert secure_db["Memberships"].find_one({"org_id": org_id})["email"] == "Lead@Adopter.Example"
+    assert secure_db["Users"].find_one({"email": "Lead@Adopter.Example"})["default_org_id"] == org_id
+    assert org_id in [o["org_id"] for o in r.json()["organisations"]]
+
+
+def test_check_email_route_is_gone(client):
+    """D1: nobody can ask whether an address has an account."""
+    assert client.get("/api/v1/users/check/lead@adopter.example").status_code in (401, 404)
+
+
 def test_expired_or_tampered_tokens_are_rejected(client):
     from datetime import timedelta
 
@@ -201,6 +218,7 @@ def test_join_via_invitation_creates_account_with_its_role(client, secure_db):
     assert stored["token_hash"] != token and token not in str(stored)
     lookup = client.get(f"/api/v1/members/invitations/lookup/{token}").json()
     assert lookup["org_name"] == "Adopter A" and lookup["email"] == "new.member@example.org"
+    assert lookup["account_exists"] is False
     r = client.post("/api/v1/members/join", json={"email": "New.Member@Example.org", "password": PASSWORD, "invite_token": token})
     assert r.status_code == 201, r.text
     assert r.json()["role"] == "admin" and r.json()["org_id"] == "orga01"
@@ -240,6 +258,7 @@ def test_existing_mixed_case_account_joins_without_duplicate(client, secure_db):
     rbac.invalidate_cache()
     inv = client.post("/api/v1/members/invitations", json={"email": "lead@adopter.example"}, headers=_bearer(owner_b))
     token = _token(inv)
+    assert client.get(f"/api/v1/members/invitations/lookup/{token}").json()["account_exists"] is True
     r = client.post("/api/v1/members/join", json={"email": "lead@adopter.example", "password": PASSWORD, "invite_token": token})
     assert r.status_code == 201, r.text
     assert secure_db["Users"].count_documents({"email": {"$regex": "^lead@adopter.example$", "$options": "i"}}) == 1

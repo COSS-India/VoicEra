@@ -157,27 +157,6 @@ def _resolve_active_membership(
     return usable[0], None
 
 
-def check_email_for_org(email: str, org_id: str | None = None) -> dict[str, Any]:
-    """Invite UI helper: whether email exists and is already in the org."""
-    try:
-        db = get_database()
-        exists = db["Users"].find_one({"email": email}) is not None
-        already_in_org = False
-        if org_id:
-            already_in_org = (
-                db["Memberships"].find_one({"email": email, "org_id": org_id})
-                is not None
-            )
-        return {
-            "exists": exists,
-            "already_in_org": already_in_org,
-            "can_join": not already_in_org,
-        }
-    except Exception as exc:
-        logger.error("Error checking email: %s", exc)
-        return {"exists": False, "already_in_org": False, "can_join": True}
-
-
 def auth_response_for_membership(
     email: str,
     org_id: str,
@@ -198,42 +177,74 @@ def auth_response_for_membership(
     )
 
 
-def sign_up_user(user_data: UserCreate, *, ip: str | None = None) -> dict[str, Any]:
-    """
-    Create a new organisation and attach the user as super_admin.
+VERIFICATION_REQUIRED_MESSAGE = "Confirm your email with a code first."
+VERIFICATION_EXPIRED_MESSAGE = "Your email confirmation has expired. Send a new code."
+ACCOUNT_EXISTS_MESSAGE = "You already have a VoicEra account with this email. Sign in instead."
 
-    One Users row per email globally. If the email already exists, verify the
-    password and add a super_admin membership for the new org; the same
-    account can belong to many organisations. Password checks go through the
-    sign-in lockout, so sign-up can't be used to guess passwords.
 
-    Statuses: success, fail (400), locked (429, with retry_after) and
-    weak_password (422).
+def _check_sign_up_proof(user_data: UserCreate, existing_user: dict[str, Any] | None, ip: str | None) -> dict[str, Any] | None:
+    """The failure that stops this sign-up, or None to go ahead.
+
+    With ``EMAIL_VERIFICATION_REQUIRED`` the verification token proves the
+    address, for new and existing accounts alike, so an existing account needs
+    no password. Without it, an existing account's password must match, behind
+    the sign-in lockout. A new account's password must meet the rules either way.
     """
-    try:
+    # Local import: login_codes imports this module.
+    from app.services import login_codes
+
+    if settings.EMAIL_VERIFICATION_REQUIRED:
+        token = user_data.email_verification_token or ""
+        if not token:
+            return {"status": "verification_required", "message": VERIFICATION_REQUIRED_MESSAGE}
+        if not login_codes.verification_valid(user_data.email, token):
+            return {"status": "verification_expired", "message": VERIFICATION_EXPIRED_MESSAGE}
+    elif existing_user:
         try:
             login_guard.check(user_data.email, ip)
         except login_guard.LoginLocked as exc:
             login_guard.record_lockout(user_data.email, ip)
             return {"status": "locked", "message": str(exc), "retry_after": exc.retry_after_seconds}
+        stored = existing_user.get("password")
+        if not stored or not verify_password(user_data.password or "", stored):
+            login_guard.record_failure(user_data.email, ip, reason="Wrong password at sign-up")
+            return {"status": "fail", "message": "That password doesn't match your existing account."}
 
+    if not existing_user:
+        problem = password_problem(user_data.password or "")
+        if problem:
+            return {"status": "weak_password", "message": problem}
+
+    # Used last, so a weak password doesn't spend the token.
+    if settings.EMAIL_VERIFICATION_REQUIRED and not login_codes.use_verification(
+        user_data.email, user_data.email_verification_token or ""
+    ):
+        return {"status": "verification_expired", "message": VERIFICATION_EXPIRED_MESSAGE}
+    return None
+
+
+def sign_up_user(user_data: UserCreate, *, ip: str | None = None) -> dict[str, Any]:
+    """
+    Create a new organisation and attach the user as super_admin.
+
+    One Users row per email globally. If the email already has an account, the
+    new organisation is added to it; the same account can belong to many
+    organisations. See ``_check_sign_up_proof`` for what each case must prove.
+
+    Statuses: success, fail (400), locked (429, with retry_after),
+    weak_password (422), verification_required and verification_expired (400)
+    and account_exists (409).
+    """
+    try:
         db = get_database()
         users = db["Users"]
         memberships = db["Memberships"]
 
         existing_user = find_user(user_data.email)
-        if existing_user:
-            stored = existing_user.get("password")
-            if not stored or not verify_password(user_data.password, stored):
-                login_guard.record_failure(user_data.email, ip, reason="Wrong password at sign-up")
-                return {
-                    "status": "fail",
-                    "message": "That password doesn't match your existing account.",
-                }
-        else:
-            problem = password_problem(user_data.password)
-            if problem:
-                return {"status": "weak_password", "message": problem}
+        failure = _check_sign_up_proof(user_data, existing_user, ip)
+        if failure:
+            return failure
+        verified = settings.EMAIL_VERIFICATION_REQUIRED
 
         now = datetime.now(timezone.utc).isoformat()
         display_name = (user_data.name or "").strip() or None
@@ -244,38 +255,40 @@ def sign_up_user(user_data: UserCreate, *, ip: str | None = None) -> dict[str, A
         org_id = org["org_id"]
 
         if existing_user:
+            email = str(existing_user["email"])
             patch: dict[str, Any] = {"default_org_id": org_id, "last_logged_in_at": now}
             if display_name and not existing_user.get("name"):
                 patch["name"] = display_name
             users.update_one(
-                {"email": user_data.email},
+                {"email": email},
                 {"$set": patch},
             )
+            if verified:
+                mark_email_verified(email)
             is_first_login = existing_user.get("last_logged_in_at") is None
         else:
+            email = user_data.email
+            new_user: dict[str, Any] = {
+                "email": email,
+                "password": get_password_hash(user_data.password or ""),
+                "name": display_name,
+                "created_at": now,
+                "default_org_id": org_id,
+                "last_logged_in_at": now,
+            }
+            if verified:
+                new_user["email_verified_at"] = now
             try:
-                users.insert_one(
-                    {
-                        "email": user_data.email,
-                        "password": get_password_hash(user_data.password),
-                        "name": display_name,
-                        "created_at": now,
-                        "default_org_id": org_id,
-                        "last_logged_in_at": now,
-                    }
-                )
+                users.insert_one(new_user)
             except DuplicateKeyError:
                 # Two sign-ups for one new address at once: keep the first.
                 org_service.delete_organisation(org_id)
-                return {
-                    "status": "fail",
-                    "message": "You already have a VoicEra account with this email. Sign in instead.",
-                }
+                return {"status": "account_exists", "message": ACCOUNT_EXISTS_MESSAGE}
             is_first_login = True
 
         memberships.insert_one(
             {
-                "email": user_data.email,
+                "email": email,
                 "org_id": org_id,
                 "role": ROLE_SUPER_ADMIN,
                 "created_at": now,
@@ -283,9 +296,9 @@ def sign_up_user(user_data: UserCreate, *, ip: str | None = None) -> dict[str, A
         )
 
         login_guard.clear(user_data.email)
-        logger.info("Sign-up created org=%s (new account: %s)", org_id, is_first_login)
+        logger.info("Sign-up created org=%s (new account: %s, verified: %s)", org_id, is_first_login, verified)
         return _auth_success_response(
-            user_data.email,
+            email,
             org_id,
             ROLE_SUPER_ADMIN,
             message="Organisation created successfully",

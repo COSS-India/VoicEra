@@ -162,6 +162,14 @@ def test_none_and_unknown_providers_leave_email_off(monkeypatch, caplog):
     assert "isn't a known provider" in caplog.text
 
 
+def test_verification_without_email_is_logged_at_startup(monkeypatch, caplog):
+    monkeypatch.setattr(settings, "EMAIL_PROVIDER", "none")
+    monkeypatch.setattr(settings, "EMAIL_VERIFICATION_REQUIRED", True)
+    with caplog.at_level(logging.ERROR):
+        mail.check_configuration()
+    assert "nobody can sign up" in caplog.text
+
+
 def test_email_needs_the_provider_settings_and_a_sender(monkeypatch):
     monkeypatch.setattr(settings, "EMAIL_PROVIDER", "mailtrap")
     monkeypatch.setattr(settings, "MAILTRAP_API_TOKEN", "token")

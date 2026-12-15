@@ -28,7 +28,7 @@ from pymongo import ReturnDocument
 from app.config import settings
 from app.database import get_database
 from app.rbac import effective_role
-from app.services import login_guard, mail, user_service
+from app.services import login_guard, mail, sandbox_limits, user_service
 from app.services.mail import EmailMessage, templates
 
 logger = logging.getLogger(__name__)
@@ -38,6 +38,7 @@ CODE_TTL = timedelta(minutes=10)
 MAX_ATTEMPTS = 5
 SEND_WINDOW = timedelta(minutes=15)
 RESEND_WAIT = timedelta(seconds=30)
+VERIFICATION_TTL = timedelta(minutes=30)
 MAX_SENDS_PER_EMAIL = 5
 MAX_SENDS_PER_IP = 20
 
@@ -55,6 +56,7 @@ _EMAIL_UNAVAILABLE = {
     "reset": "We couldn't send the email just now. Try again later.",
 }
 CODE_EXPIRED_MESSAGE = "That code has stopped working. Send a new one."
+EMAIL_FAILED_MESSAGE = "We couldn't send the email just now. Try again in a minute."
 
 
 class CodeError(Exception):
@@ -94,6 +96,10 @@ def _now() -> datetime:
 
 def _aware(value: datetime) -> datetime:
     return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+
+
+def _token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
 def _hash(email: str, code: str) -> str:
@@ -240,3 +246,52 @@ def sign_in_with_code(email: str, code: str, ip: str | None) -> dict[str, Any]:
     return user_service.auth_response_for_membership(
         email, active["org_id"], role, message="Signed in", is_first_login=user.get("last_logged_in_at") is None
     )
+
+
+def request_sign_up_code(email: str, ip: str | None) -> EmailMessage:
+    """Store a sign-up code and return the email to send. Every address gets
+    one, so the reply never says whether an account exists. A network at its
+    organisation limit is refused here, before the person types a code."""
+    check_email_available("signup")
+    try:
+        sandbox_limits.check_new_org(ip)
+    except sandbox_limits.SandboxLimitError as exc:
+        raise CodeError("org_limit", str(exc), exc.status_code) from exc
+    code = issue_code(email, "signup", ip)
+    return code_message(email, code, "signup")
+
+
+def verify_sign_up_code(email: str, code: str, ip: str | None) -> dict[str, Any]:
+    """Trade a right sign-up code for a one-time verification token.
+
+    The token is 32 random bytes; only its SHA-256 hash is stored, so it can
+    prove the address once to ``/users/signup`` and nothing else (it is not a
+    JWT, which ``authorize()`` would accept as a session).
+    """
+    verify_code(email, code, "signup", ip)
+    token = secrets.token_urlsafe(32)
+    col = _collection()
+    col.delete_many({"kind": "verification", "email": email})
+    col.insert_one(
+        {"kind": "verification", "email": email, "token_hash": _token_hash(token), "expires_at": _now() + VERIFICATION_TTL}
+    )
+    return {
+        "status": "success",
+        "email_verification_token": token,
+        "expires_in": int(VERIFICATION_TTL.total_seconds()),
+        "account_exists": user_service.find_user(email) is not None,
+    }
+
+
+def _verification_filter(email: str, token: str) -> dict[str, Any]:
+    return {"kind": "verification", "email": email, "token_hash": _token_hash(token), "expires_at": {"$gt": _now()}}
+
+
+def verification_valid(email: str, token: str) -> bool:
+    """Whether the token proves this address, without using it up."""
+    return bool(token) and _collection().find_one(_verification_filter(email, token), {"_id": 1}) is not None
+
+
+def use_verification(email: str, token: str) -> bool:
+    """Use the token up. False when it was invalid or a parallel request used it."""
+    return bool(token) and _collection().delete_one(_verification_filter(email, token)).deleted_count == 1

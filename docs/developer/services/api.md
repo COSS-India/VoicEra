@@ -36,6 +36,8 @@ The tables below are reproduced from `apps/api/README.md`. `/docs` on a running 
 |--------|------|------|
 | POST | `/users/signup` | public → JWT (`super_admin` of new org) |
 | POST | `/users/login` | public → JWT |
+| POST | `/users/signup-code` | public |
+| POST | `/users/signup-code/verify` | public |
 | POST | `/users/login-code` | public |
 | POST | `/users/login-code/verify` | public → JWT |
 | GET | `/users/auth-options` | public |
@@ -43,7 +45,6 @@ The tables below are reproduced from `apps/api/README.md`. `/docs` on a running 
 | POST | `/users/switch-organisation` | Bearer (persists default org for next login) |
 | GET | `/users/organisations` | Bearer |
 | GET | `/users/me` | Bearer |
-| GET | `/users/check/{email}` | public |
 | GET | `/users/{email}` | Bearer (self) |
 | POST | `/users/forgot-password` | public |
 | POST | `/users/reset-password/check` | public |

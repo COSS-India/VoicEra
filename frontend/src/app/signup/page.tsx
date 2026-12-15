@@ -8,27 +8,48 @@ import { OrgInviteShare } from "@/components/auth/OrgInviteShare";
 import { PasswordRulesList } from "@/components/auth/PasswordRulesList";
 import { PasswordInput } from "@/components/ui/Field";
 import { Spinner } from "@/components/ui/Spinner";
+import { CODE_LENGTH, CodeInput } from "@/components/auth/CodeInput";
+import { ResendCode } from "@/components/auth/ResendCode";
 import { joinOrganisation, lookupInvitation, type InvitationLookup } from "@/lib/api/members";
-import { checkEmail } from "@/lib/api/users";
+import { getAuthOptions, requestSignUpCode, verifySignUpCode } from "@/lib/api/users";
 import { signup } from "@/lib/api-client";
 import { ApiError } from "@/lib/api/http";
+import type { AuthOptions } from "@/lib/api-types";
 import { saveSession } from "@/lib/auth-storage";
 import { DemoAgentNote } from "@/components/auth/DemoAgentNote";
 import { landingAfterAuth } from "@/lib/first-run";
 import { passwordRulesMet } from "@/lib/password-rules";
+import { saveResetEmail } from "@/lib/reset-email";
 
 const authInputClass =
   "w-full box-border rounded-v-sm border border-v-line-strong bg-white px-3.5 py-3.5 text-[15.5px] text-v-fg focus:border-v-accent";
 
-type SignupStep = 1 | 2 | 3;
+type SignupStep = "details" | "code" | "organisation" | "done";
+
+const STEP_LABELS: Record<Exclude<SignupStep, "done">, string> = {
+  details: "Step 1 of 3 · Your details",
+  code: "Step 2 of 3 · Confirm email",
+  organisation: "Step 3 of 3 · Your organisation",
+};
+
+const EXISTING_ACCOUNT_NOTICE =
+  "You already have a VoicEra account with this email. The new organisation will be added to it, and your password stays the same.";
 
 const primaryButtonClass =
   "mt-0.5 flex w-full cursor-pointer items-center justify-center gap-2.5 rounded-v-sm bg-v-fg px-4.5 py-3.5 text-[15px] font-semibold text-white transition-colors hover:bg-v-accent disabled:cursor-not-allowed disabled:opacity-50";
 
-function validatePassword(pw: string, confirm: string): string[] {
-  const issues: string[] = [];
-  if (confirm && pw !== confirm) issues.push("Passwords don't match");
-  return issues;
+const linkClass = "cursor-pointer font-medium text-v-accent hover:text-v-accent-deep";
+
+function messageOf(err: unknown, fallback: string): string {
+  return err instanceof Error && err.message ? err.message : fallback;
+}
+
+function ErrorLine({ message }: { message: string }) {
+  return message ? (
+    <span role="alert" className="text-[12.5px] text-v-danger">
+      {message}
+    </span>
+  ) : null;
 }
 
 function isExistingAccountPasswordError(message: string): boolean {
@@ -85,6 +106,23 @@ function SignUpPageInner() {
   const inviteToken = searchParams.get("invite");
   // Old shared links (/signup?org=<id>) no longer let anyone in.
   const legacyOrgLink = searchParams.has("org");
+  // Until (or unless) these load, sign-up starts without a code; if the server
+  // requires one it says so and the page asks for it then.
+  const [options, setOptions] = useState<AuthOptions | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    getAuthOptions()
+      .then((loaded) => {
+        if (!cancelled) setOptions(loaded);
+      })
+      .catch(() => {
+        /* email features stay hidden */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   return (
     <main className="grid min-h-screen w-full grid-cols-1 lg:grid-cols-[1.04fr_1fr]">
@@ -93,11 +131,11 @@ function SignUpPageInner() {
       <div className="flex flex-col justify-center px-6 py-10 sm:px-12 sm:py-12">
         <div className="mx-auto flex w-full max-w-sm flex-col gap-6">
           {inviteToken ? (
-            <InviteJoin key={inviteToken} token={inviteToken} />
+            <InviteJoin key={inviteToken} token={inviteToken} emailEnabled={options?.email_enabled ?? false} />
           ) : legacyOrgLink ? (
             <InvitationNeeded />
           ) : (
-            <CreateOrganisationSignup />
+            <CreateOrganisationSignup verificationRequired={options?.email_verification_required ?? false} />
           )}
         </div>
       </div>
@@ -138,11 +176,10 @@ function InvitationNeeded() {
 
 /** /signup?invite=<token>: join the inviting organisation with the role the
  * invitation carries. The email is fixed by the invitation. */
-function InviteJoin({ token }: { token: string }) {
+function InviteJoin({ token, emailEnabled }: { token: string; emailEnabled: boolean }) {
   const router = useRouter();
   const [invite, setInvite] = useState<InvitationLookup | null>(null);
   const [lookupError, setLookupError] = useState("");
-  const [existingAccount, setExistingAccount] = useState(false);
   const [fullName, setFullName] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -152,15 +189,8 @@ function InviteJoin({ token }: { token: string }) {
   useEffect(() => {
     let cancelled = false;
     lookupInvitation(token)
-      .then(async (data) => {
-        // Someone who already has a VoicEra account signs in with that password
-        // instead of creating a new one.
-        const exists = await checkEmail(data.email)
-          .then((r) => r.exists)
-          .catch(() => false);
-        if (cancelled) return;
-        setExistingAccount(exists);
-        setInvite(data);
+      .then((data) => {
+        if (!cancelled) setInvite(data);
       })
       .catch((err) => {
         if (!cancelled) {
@@ -172,6 +202,8 @@ function InviteJoin({ token }: { token: string }) {
     };
   }, [token]);
 
+  // Someone who already has a VoicEra account joins with that password.
+  const existingAccount = invite?.account_exists ?? false;
   const canSubmit = existingAccount
     ? password.length > 0
     : fullName.trim().length > 0 && passwordRulesMet(password) && password === confirmPassword;
@@ -199,7 +231,9 @@ function InviteJoin({ token }: { token: string }) {
       const message = err instanceof Error ? err.message : "Couldn't complete your join. Try again.";
       setError(
         isExistingAccountPasswordError(message)
-          ? "That password doesn't match your existing VoicEra account. Sign in instead if you forgot it."
+          ? emailEnabled
+            ? "That password doesn't match your existing VoicEra account. To reset it, use Forgot password? above."
+            : "That password doesn't match your existing VoicEra account. Sign in instead if you forgot it."
           : message,
       );
       setSubmitting(false);
@@ -286,9 +320,23 @@ function InviteJoin({ token }: { token: string }) {
         ) : null}
 
         <div className="flex flex-col gap-2.5">
-          <label htmlFor="inv-password" className="text-[13px] font-medium">
-            {existingAccount ? "Your VoicEra password" : "Password"}
-          </label>
+          <div className="flex items-center justify-between">
+            <label htmlFor="inv-password" className="text-[13px] font-medium">
+              {existingAccount ? "Your VoicEra password" : "Password"}
+            </label>
+            {existingAccount && emailEnabled ? (
+              <button
+                type="button"
+                onClick={() => {
+                  saveResetEmail(invite.email);
+                  router.push("/forgot-password");
+                }}
+                className={`text-[12.5px] ${linkClass}`}
+              >
+                Forgot password?
+              </button>
+            ) : null}
+          </div>
           <PasswordInput
             id="inv-password"
             autoComplete={existingAccount ? "current-password" : "new-password"}
@@ -325,7 +373,7 @@ function InviteJoin({ token }: { token: string }) {
           </div>
         ) : null}
 
-        {error ? <span className="text-[12.5px] text-v-danger">{error}</span> : null}
+        <ErrorLine message={error} />
 
         <button type="submit" disabled={!canSubmit || submitting} className={primaryButtonClass}>
           {submitting ? <Spinner /> : null}
@@ -338,60 +386,89 @@ function InviteJoin({ token }: { token: string }) {
   );
 }
 
-/** The original two-step "create a new organisation" signup. */
-function CreateOrganisationSignup() {
+/**
+ * Create a new organisation. With email verification on: your details, a code
+ * emailed to the address, then the organisation (S3, S4, S6). Without it: your
+ * details, then the organisation.
+ */
+function CreateOrganisationSignup({ verificationRequired }: { verificationRequired: boolean }) {
   const router = useRouter();
-  const [step, setStep] = useState<SignupStep>(1);
+  const [step, setStep] = useState<SignupStep>("details");
 
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
-  const [passwordIssues, setPasswordIssues] = useState<string[]>([]);
-
   const [organisationName, setOrganisationName] = useState("");
 
+  const [code, setCode] = useState("");
+  const [codeInvalid, setCodeInvalid] = useState(false);
+  const [resendAt, setResendAt] = useState(0);
+  const [sendingCode, setSendingCode] = useState(false);
+  const [verifying, setVerifying] = useState(false);
+  // Kept in memory only, and dropped when the email changes.
+  const [verification, setVerification] = useState<{ token: string; accountExists: boolean } | null>(null);
+
   const [submitting, setSubmitting] = useState(false);
-  const [checkingEmail, setCheckingEmail] = useState(false);
-  const [existingAccount, setExistingAccount] = useState(false);
   const [createdOrg, setCreatedOrg] = useState<{ orgName: string; next: string } | null>(null);
   const [error, setError] = useState("");
 
-  useEffect(() => {
-    setPasswordIssues(validatePassword(password, confirmPassword));
-  }, [password, confirmPassword]);
-
-  const validEmail = /\S+@\S+\.\S+/.test(email);
-  const passwordValid = passwordRulesMet(password);
-  const step1Valid =
+  const target = email.trim().toLowerCase();
+  const mismatch = confirmPassword.length > 0 && password !== confirmPassword;
+  const detailsValid =
     fullName.trim().length > 0 &&
-    validEmail &&
-    passwordValid &&
-    password === confirmPassword &&
-    confirmPassword.length > 0 &&
-    passwordIssues.length === 0;
-
-
+    /\S+@\S+\.\S+/.test(email) &&
+    passwordRulesMet(password) &&
+    password === confirmPassword;
   const canCreate = organisationName.trim().length > 0;
+  const accountExists = verification?.accountExists ?? false;
 
-  async function goToStep2() {
-    if (!step1Valid) return;
+  async function sendCode() {
+    setSendingCode(true);
     setError("");
-    setCheckingEmail(true);
     try {
-      const result = await checkEmail(email.trim());
-      setExistingAccount(result.exists);
-      setStep(2);
+      const sent = await requestSignUpCode(target);
+      setResendAt(Date.now() + sent.resend_after * 1000);
+      setCode("");
+      setCodeInvalid(false);
+      setStep("code");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Couldn't verify that email. Try again.");
+      const retryAfter = err instanceof ApiError ? Number(err.data?.retry_after) : NaN;
+      if (err instanceof ApiError && err.code === "resend_too_soon" && Number.isFinite(retryAfter)) {
+        // The code sent moments ago still works.
+        setResendAt(Date.now() + retryAfter * 1000);
+        setStep("code");
+      }
+      setError(messageOf(err, "We couldn't send the email just now. Try again in a minute."));
     } finally {
-      setCheckingEmail(false);
+      setSendingCode(false);
     }
   }
 
-  function handleExistingAccountPasswordError() {
-    setStep(1);
-    setError("That password doesn't match your existing account. Re-enter it above, or sign in if you forgot it.");
+  async function verify() {
+    if (code.length !== CODE_LENGTH || verifying) return;
+    setVerifying(true);
+    setError("");
+    try {
+      const proof = await verifySignUpCode(target, code);
+      setVerification({ token: proof.email_verification_token, accountExists: proof.account_exists });
+      setStep("organisation");
+    } catch (err) {
+      setCodeInvalid(err instanceof ApiError && (err.code === "wrong_code" || err.code === "code_expired"));
+      setError(messageOf(err, "Couldn't reach the server. Try again."));
+    } finally {
+      setVerifying(false);
+    }
+  }
+
+  function continueFromDetails() {
+    if (!detailsValid || sendingCode) return;
+    setError("");
+    if (verificationRequired && !verification) {
+      void sendCode();
+    } else {
+      setStep("organisation");
+    }
   }
 
   async function handleCreateOrg() {
@@ -399,37 +476,62 @@ function CreateOrganisationSignup() {
     setSubmitting(true);
     setError("");
     try {
-      const data = await signup(email.trim(), password, organisationName.trim(), fullName.trim());
-      const err = finishAuth(data, email.trim(), organisationName.trim());
+      // An existing account keeps its password; it is sent only for a new one.
+      const data = await signup(
+        target,
+        accountExists ? undefined : password,
+        organisationName.trim(),
+        fullName.trim(),
+        verification?.token,
+      );
+      const err = finishAuth(data, target, organisationName.trim());
       if (err) {
         setError(err);
-        setSubmitting(false);
         return;
       }
       setCreatedOrg({ orgName: organisationName.trim(), next: landingAfterAuth(data.is_first_login) });
-      setStep(3);
-      setSubmitting(false);
+      setStep("done");
     } catch (err) {
-      const message = err instanceof ApiError ? err.message : err instanceof Error ? err.message : "Couldn't reach the server. Try again.";
-      if (isExistingAccountPasswordError(message)) {
-        handleExistingAccountPasswordError();
+      const message = messageOf(err, "Couldn't reach the server. Try again.");
+      const reason = err instanceof ApiError ? err.code : undefined;
+      if (reason === "verification_required") {
+        // Verification was switched on mid-way: confirm the email now.
+        await sendCode();
+      } else if (reason === "verification_expired") {
+        setVerification(null);
+        setCode("");
+        setResendAt(0);
+        setStep("code");
+        setError(message);
+      } else if (isExistingAccountPasswordError(message)) {
+        setStep("details");
+        setError("That password doesn't match your existing account. Re-enter it above, or sign in if you forgot it.");
       } else {
         setError(message);
       }
+    } finally {
       setSubmitting(false);
     }
   }
 
+  function stepLabel(current: Exclude<SignupStep, "done">) {
+    return verificationRequired ? (
+      <span className="font-mono text-[10px] font-semibold uppercase tracking-[.14em] text-v-muted">
+        {STEP_LABELS[current]}
+      </span>
+    ) : null;
+  }
+
+  if (step === "done" && createdOrg) {
+    return <OrgInviteShare orgName={createdOrg.orgName} onContinue={() => router.push(createdOrg.next)} />;
+  }
+
   return (
     <>
-      {step === 3 && createdOrg ? (
-        <OrgInviteShare
-          orgName={createdOrg.orgName}
-          onContinue={() => router.push(createdOrg.next)}
-        />
-      ) : step === 1 ? (
+      {step === "details" ? (
         <>
           <div className="flex flex-col gap-2">
+            {stepLabel("details")}
             <h2 className="m-0 text-3xl font-semibold tracking-tight">Create your sandbox</h2>
             <p className="m-0 text-sm font-light leading-relaxed text-v-muted">
               Free to build and test. No card required.
@@ -441,7 +543,7 @@ function CreateOrganisationSignup() {
             className="flex flex-col gap-4"
             onSubmit={(e) => {
               e.preventDefault();
-              goToStep2();
+              continueFromDetails();
             }}
           >
             <div className="flex flex-col gap-2.5">
@@ -468,10 +570,19 @@ function CreateOrganisationSignup() {
                 type="email"
                 autoComplete="email"
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                onChange={(e) => {
+                  setEmail(e.target.value);
+                  setVerification(null);
+                }}
                 placeholder="you@organisation.org"
+                aria-describedby={verificationRequired ? "su-email-hint" : undefined}
                 className={authInputClass}
               />
+              {verificationRequired ? (
+                <p id="su-email-hint" className="m-0 text-[12px] font-light text-v-muted">
+                  We&apos;ll email a 6-digit code to confirm this address.
+                </p>
+              ) : null}
             </div>
 
             <div className="flex flex-col gap-2.5">
@@ -499,34 +610,84 @@ function CreateOrganisationSignup() {
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 placeholder="Type it again"
+                aria-invalid={mismatch || undefined}
                 className={authInputClass}
               />
-              {passwordIssues.length > 0 ? (
-                <ul className="flex flex-col gap-0.5">
-                  {passwordIssues.map((issue) => (
-                    <li key={issue} className="text-[12.5px] text-v-danger">
-                      {issue}
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
+              {mismatch ? <span className="text-[12.5px] text-v-danger">Passwords don&apos;t match</span> : null}
             </div>
 
-            {error ? <span className="text-[12.5px] text-v-danger">{error}</span> : null}
+            <ErrorLine message={error} />
 
-            <button
-              type="submit"
-              disabled={!step1Valid || checkingEmail}
-              className="mt-0.5 flex w-full cursor-pointer items-center justify-center gap-2.5 rounded-v-sm bg-v-fg px-4.5 py-3.5 text-[15px] font-semibold text-white transition-colors hover:bg-v-accent disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {checkingEmail ? <Spinner /> : null}
-              {checkingEmail ? "Checking…" : "Continue"}
+            <button type="submit" disabled={!detailsValid || sendingCode} className={primaryButtonClass}>
+              {sendingCode ? <Spinner /> : null}
+              {sendingCode ? "Sending code" : "Continue"}
             </button>
           </form>
+        </>
+      ) : step === "code" ? (
+        <>
+          <div className="flex flex-col gap-2">
+            {stepLabel("code")}
+            <h2 className="m-0 text-3xl font-semibold tracking-tight">Confirm your email</h2>
+            <p className="m-0 text-sm font-light leading-relaxed text-v-muted">
+              Enter the 6-digit code we sent to <span className="font-medium text-v-fg">{target}</span>. It expires in 10
+              minutes.
+            </p>
+          </div>
+
+          <form
+            className="flex flex-col gap-4"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void verify();
+            }}
+          >
+            <CodeInput
+              label="Confirmation code"
+              value={code}
+              onChange={(digits) => {
+                setCode(digits);
+                setCodeInvalid(false);
+              }}
+              invalid={codeInvalid}
+              describedBy={error ? "su-code-error" : undefined}
+              disabled={verifying}
+              autoFocus
+            />
+            {error ? (
+              <span id="su-code-error" role="alert" className="text-[12.5px] text-v-danger">
+                {error}
+              </span>
+            ) : null}
+            <button type="submit" disabled={code.length !== CODE_LENGTH || verifying} className={primaryButtonClass}>
+              {verifying ? <Spinner /> : null}
+              Confirm and continue
+            </button>
+          </form>
+
+          <ResendCode
+            availableAt={resendAt}
+            onResend={() => void sendCode()}
+            busy={sendingCode}
+            prompt="Didn't get it? Check spam, or"
+            action="resend the code"
+          />
+          <button
+            type="button"
+            onClick={() => {
+              setStep("details");
+              setCode("");
+              setError("");
+            }}
+            className={`text-center text-xs ${linkClass}`}
+          >
+            ← Change email
+          </button>
         </>
       ) : (
         <>
           <div className="flex flex-col gap-2">
+            {stepLabel("organisation")}
             <h2 className="m-0 text-3xl font-semibold tracking-tight">Your organisation</h2>
             <p className="m-0 text-sm font-light leading-relaxed text-v-muted">
               Agents and call logs live inside an organisation. To join an existing one, open the invitation
@@ -538,17 +699,15 @@ function CreateOrganisationSignup() {
             className="flex flex-col gap-4"
             onSubmit={(e) => {
               e.preventDefault();
-              handleCreateOrg();
+              void handleCreateOrg();
             }}
           >
-            {existingAccount ? (
+            {accountExists ? (
               <p className="m-0 rounded-v-sm border border-v-line bg-v-soft/50 px-3.5 py-2.5 text-[12.5px] leading-relaxed text-v-muted">
-                You already have a Voicera account with this email. The password you entered
-                in step 1 must match that account to create another organisation.{" "}
-                <Link href="/signin" className="font-medium text-v-accent hover:text-v-accent-deep">
-                  Sign in
-                </Link>{" "}
-                if you forgot it.
+                {EXISTING_ACCOUNT_NOTICE}{" "}
+                <Link href="/signin" className={linkClass}>
+                  Sign in instead
+                </Link>
               </p>
             ) : null}
             <div className="flex flex-col gap-2.5">
@@ -559,6 +718,7 @@ function CreateOrganisationSignup() {
                 id="org-name"
                 type="text"
                 autoComplete="organization"
+                maxLength={100}
                 value={organisationName}
                 onChange={(e) => setOrganisationName(e.target.value)}
                 placeholder="COSS India"
@@ -566,13 +726,9 @@ function CreateOrganisationSignup() {
               />
             </div>
 
-            {error ? <span className="text-[12.5px] text-v-danger">{error}</span> : null}
+            <ErrorLine message={error} />
 
-            <button
-              type="submit"
-              disabled={!canCreate || submitting}
-              className="mt-0.5 flex w-full cursor-pointer items-center justify-center gap-2.5 rounded-v-sm bg-v-fg px-4.5 py-3.5 text-[15px] font-semibold text-white transition-colors hover:bg-v-accent disabled:cursor-not-allowed disabled:opacity-50"
-            >
+            <button type="submit" disabled={!canCreate || submitting} className={primaryButtonClass}>
               {submitting ? <Spinner /> : null}
               {submitting ? "Creating organisation" : "Create organisation"}
             </button>
@@ -581,7 +737,7 @@ function CreateOrganisationSignup() {
           <button
             type="button"
             onClick={() => {
-              setStep(1);
+              setStep("details");
               setError("");
             }}
             className="cursor-pointer text-center text-xs font-medium text-v-muted hover:text-v-accent"
@@ -591,7 +747,7 @@ function CreateOrganisationSignup() {
         </>
       )}
 
-      {step !== 3 ? <SignInLink /> : null}
+      <SignInLink />
     </>
   );
 }

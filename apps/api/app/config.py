@@ -59,6 +59,9 @@ class Settings(BaseSettings):
     MAILTRAP_SANDBOX_ID: str = Field(default="", description="Deliver to this Mailtrap testing inbox instead")
     SES_REGION: str = ""
     SES_CONFIGURATION_SET: str = ""
+    EMAIL_VERIFICATION_REQUIRED: bool = Field(
+        default=False, description="Sign-up needs a code emailed to the address before the account exists"
+    )
     FRONTEND_URL: str = "http://localhost:3000"
 
     INTERNAL_API_KEY: str = ""

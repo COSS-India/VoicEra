@@ -18,7 +18,7 @@ from app.config import settings
 from app.database import get_database
 from app.database_init import ROLE_ADMIN, ROLE_SUPER_ADMIN
 from app.rbac import ASSIGNABLE_ROLES, ROLES
-from app.services import org_service, sandbox_limits
+from app.services import org_service, sandbox_limits, user_service
 
 logger = logging.getLogger(__name__)
 
@@ -153,6 +153,9 @@ def lookup(token: str) -> dict[str, Any] | None:
         **_public(doc),
         "org_id": doc["org_id"],
         "org_name": org.get("name") or org.get("organisation_name") or doc["org_id"],
+        # The invite token is the proof, so the join page may say whether to
+        # ask for the existing account's password or a new one.
+        "account_exists": user_service.find_user(doc["email"]) is not None,
     }
 
 

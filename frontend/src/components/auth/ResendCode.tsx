@@ -50,7 +50,7 @@ export function ResendCode({
           disabled={busy}
           className="cursor-pointer font-medium text-v-accent hover:text-v-accent-deep disabled:cursor-not-allowed disabled:opacity-50"
         >
-          {action.charAt(0).toLowerCase() + action.slice(1)}
+          {action}
         </button>
       )}
       <span className="sr-only" aria-live="polite">

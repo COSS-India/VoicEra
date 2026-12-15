@@ -15,7 +15,7 @@ import { getAuthOptions, requestSignInCode, verifySignInCode } from "@/lib/api/u
 import type { LoginResponse } from "@/lib/api-types";
 import { DEMO_TOKEN, saveSession } from "@/lib/auth-storage";
 import { landingAfterAuth } from "@/lib/first-run";
-import { RESET_EMAIL_KEY } from "@/lib/reset-email";
+import { saveResetEmail } from "@/lib/reset-email";
 import { consumeSessionExpiredFlag } from "@/lib/session-timeout";
 
 const inputClass =
@@ -137,11 +137,7 @@ export default function SignInPage() {
   }
 
   function forgotPassword() {
-    try {
-      sessionStorage.setItem(RESET_EMAIL_KEY, email.trim());
-    } catch {
-      /* private mode: the reset page just starts empty */
-    }
+    saveResetEmail(email);
     router.push("/forgot-password");
   }
 

@@ -68,6 +68,7 @@ Read by `apps/api/app/config.py` (a pydantic `BaseSettings`), plus the ARQ worke
 | `MAILTRAP_SANDBOX_ID` | empty | No | Deliver every email to this Mailtrap testing inbox instead of real inboxes. |
 | `SES_REGION` | empty | For SES | AWS region of the SES account. Keys come from `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` (or a role). |
 | `SES_CONFIGURATION_SET` | empty | No | SES configuration set named on each email, for bounce and complaint events. |
+| `EMAIL_VERIFICATION_REQUIRED` | `false` | No | `true`: sign-up needs a 6-digit code emailed to the address before the account exists, and an existing account adds an organisation with that code instead of its password. Needs email set up. |
 | `FRONTEND_URL` | `http://localhost:3000` | No | Base URL used to build the password-reset link. |
 | `VOICE_SERVER_BASE_URL` | empty | Yes for telephony | Public base URL of the runtime. Required when creating or updating a telephony agent. |
 | `ENABLE_CAMPAIGN_ORCHESTRATOR` | `True` | No | Lets API startup spawn the orchestrator. Docker runs it as a separate service instead. |

@@ -22,9 +22,12 @@ class UserCreate(BaseModel):
     """Schema for creating a new user and organisation."""
 
     email: NormalizedEmail
-    password: str
+    # Not needed to add an organisation to an existing account once the email
+    # is verified (EMAIL_VERIFICATION_REQUIRED); the service checks each case.
+    password: Optional[str] = Field(default=None, max_length=200)
     organisation_name: str = Field(min_length=1, max_length=100)
     name: Optional[str] = Field(default=None, max_length=100)
+    email_verification_token: Optional[str] = Field(default=None, max_length=200)
 
 
 class OrganisationSummary(BaseModel):
@@ -97,6 +100,16 @@ class AuthOptions(BaseModel):
     """What the sign-in and sign-up pages may offer on this instance."""
 
     email_enabled: bool
+    email_verification_required: bool
+
+
+class SignupVerification(BaseModel):
+    """A one-time proof that the caller received a sign-up code at this address."""
+
+    status: str
+    email_verification_token: str
+    expires_in: int
+    account_exists: bool
 
 
 class SuccessResponse(BaseModel):
@@ -156,14 +169,6 @@ class RemoveMemberRequest(BaseModel):
     """Remove a member from the active organisation."""
 
     email: NormalizedEmail
-
-
-class CheckEmailResponse(BaseModel):
-    """Invite UI helper: whether email exists and is already in an org."""
-
-    exists: bool
-    already_in_org: bool = False
-    can_join: bool = True
 
 
 class ProviderAuthUpsert(BaseModel):

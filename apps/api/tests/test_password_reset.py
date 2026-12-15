@@ -163,6 +163,6 @@ def test_old_plaintext_reset_fields_are_removed(client, secure_db):
 def test_auth_options_report_email(client, monkeypatch):
     from app.config import settings
 
-    assert client.get("/api/v1/users/auth-options").json() == {"email_enabled": True}
+    assert client.get("/api/v1/users/auth-options").json()["email_enabled"] is True
     monkeypatch.setattr(settings, "EMAIL_PROVIDER", "none")
-    assert client.get("/api/v1/users/auth-options").json() == {"email_enabled": False}
+    assert client.get("/api/v1/users/auth-options").json()["email_enabled"] is False

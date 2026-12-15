@@ -9,23 +9,24 @@ from fastapi import (
     BackgroundTasks,
     Depends,
     HTTPException,
-    Query,
     Request,
     status,
 )
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field, field_validator
 
 from app.auth import create_access_token, get_current_user, verify_api_key
+from app.config import settings
 from app.database_init import ROLE_ADMIN
 from app.models.schemas import (
     AuthOptions,
     BotTokenRequest,
     BotTokenResponse,
-    CheckEmailResponse,
     ForgotPasswordRequest,
     NormalizedEmail,
     ResetPasswordRequest,
     ResetTokenCheck,
+    SignupVerification,
     SwitchOrganisationRequest,
     UserCreate,
     UserLogin,
@@ -54,6 +55,16 @@ async def sign_up(user_data: UserCreate, request: Request) -> dict[str, Any]:
     return result
 
 
+# Failures the frontend tells apart by ``detail.code``.
+_CODED_FAILURES = {
+    "weak_password": 422,
+    "link_expired": status.HTTP_400_BAD_REQUEST,
+    "verification_required": status.HTTP_400_BAD_REQUEST,
+    "verification_expired": status.HTTP_400_BAD_REQUEST,
+    "account_exists": status.HTTP_409_CONFLICT,
+}
+
+
 def _raise_for_failure(result: dict[str, Any]) -> None:
     """Turn a service's failure status into the matching HTTP error."""
     if result["status"] == "locked":
@@ -62,11 +73,9 @@ def _raise_for_failure(result: dict[str, Any]) -> None:
             detail=result["message"],
             headers={"Retry-After": str(result.get("retry_after") or 900)},
         )
-    if result["status"] in ("weak_password", "link_expired"):
-        raise HTTPException(
-            status_code=422 if result["status"] == "weak_password" else status.HTTP_400_BAD_REQUEST,
-            detail={"code": result["status"], "message": result["message"]},
-        )
+    coded = _CODED_FAILURES.get(result["status"])
+    if coded:
+        raise HTTPException(status_code=coded, detail={"code": result["status"], "message": result["message"]})
     if result["status"] == "fail":
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=result["message"])
 
@@ -130,6 +139,34 @@ async def verify_login_code(body: LoginCodeVerify, request: Request) -> dict[str
     """Sign in with the emailed code. Never creates an account."""
     try:
         return login_codes.sign_in_with_code(body.email, body.code, _request_ip(request))
+    except login_codes.CodeError as exc:
+        raise _code_error(exc) from exc
+
+
+@router.post("/signup-code")
+async def request_signup_code(body: LoginCodeRequest, request: Request) -> dict[str, Any]:
+    """Email a code that confirms the address before sign-up.
+
+    Every address gets one, so the reply never says whether an account exists;
+    the send is awaited so a failure can be reported.
+    """
+    try:
+        message = login_codes.request_sign_up_code(body.email, _request_ip(request))
+    except login_codes.CodeError as exc:
+        raise _code_error(exc) from exc
+    if not await run_in_threadpool(mail.send, message):
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail={"code": "email_failed", "message": login_codes.EMAIL_FAILED_MESSAGE},
+        )
+    return _code_sent(body.email)
+
+
+@router.post("/signup-code/verify", response_model=SignupVerification)
+async def verify_signup_code(body: LoginCodeVerify, request: Request) -> dict[str, Any]:
+    """Trade a right sign-up code for a one-time token that ``/signup`` accepts."""
+    try:
+        return login_codes.verify_sign_up_code(body.email, body.code, _request_ip(request))
     except login_codes.CodeError as exc:
         raise _code_error(exc) from exc
 
@@ -229,7 +266,10 @@ async def list_organisations(
 @router.get("/auth-options", response_model=AuthOptions)
 async def auth_options() -> dict[str, Any]:
     """Public: which email features the sign-in and sign-up pages may offer."""
-    return {"email_enabled": mail.is_configured()}
+    return {
+        "email_enabled": mail.is_configured(),
+        "email_verification_required": settings.EMAIL_VERIFICATION_REQUIRED,
+    }
 
 
 @router.get("/me", response_model=UserResponse)
@@ -247,18 +287,6 @@ async def get_current_user_info(
             detail="User not found",
         )
     return profile
-
-
-@router.get("/check/{email}", response_model=CheckEmailResponse)
-async def check_user_join_eligibility(
-    email: str,
-    org_id: str | None = Query(
-        None,
-        description="Organisation id when checking invite eligibility",
-    ),
-) -> dict[str, Any]:
-    """Public helper: whether an email exists and is already in the organisation."""
-    return user_service.check_email_for_org(email, org_id)
 
 
 @router.get("/{email}", response_model=UserResponse)

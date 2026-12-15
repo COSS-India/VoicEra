@@ -57,6 +57,16 @@ export interface UserOrganisationsResponse {
 /** What the sign-in and sign-up pages may offer on this instance. */
 export interface AuthOptions {
   email_enabled: boolean;
+  /** Sign-up needs a code emailed to the address first. */
+  email_verification_required: boolean;
+}
+
+/** A right sign-up code: a one-time proof of the address for `signup`. */
+export interface SignupVerification {
+  status: string;
+  email_verification_token: string;
+  expires_in: number;
+  account_exists: boolean;
 }
 
 /** Reply to a code request: the same for every address. */
@@ -75,12 +85,6 @@ export interface ResetLinkCheck {
 
 /** A reset signs in, unless the account has no usable organisation. */
 export type ResetPasswordResult = Omit<LoginResponse, "access_token"> & { access_token: string | null };
-
-export interface CheckEmailResult {
-  exists: boolean;
-  already_in_org: boolean;
-  can_join: boolean;
-}
 
 /** One language's STT / TTS / LLM provider settings. */
 export interface AgentModelStack {

@@ -72,6 +72,8 @@ def send(message: EmailMessage) -> bool:
 
 def check_configuration() -> None:
     """Log at startup when email is switched on but can't send."""
+    if settings.EMAIL_VERIFICATION_REQUIRED and not is_configured():
+        logger.error("EMAIL_VERIFICATION_REQUIRED is on but email isn't set up, so nobody can sign up")
     name = _provider_name()
     if name in ("", "none"):
         logger.info("Email is off (EMAIL_PROVIDER=%s)", name or "unset")

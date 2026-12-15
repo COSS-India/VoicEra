@@ -9,17 +9,36 @@ description: Signup, login, email sign-in codes, password reset, membership, rol
 
 ### `POST /users/signup`
 
-Public. `201`. Creates a user, a new organisation, and a `super_admin` membership in one call. This is the only way an organisation comes into existence.
+Public. `201`. Creates a new organisation with the caller as its `super_admin`, and the user too when the email has no account. This is the only way an organisation comes into existence.
 
 ```json
 {
   "email": "you@example.com",
   "password": "a-strong-password",
-  "organisation_name": "Acme Support"
+  "name": "Asha Rao",
+  "organisation_name": "Acme Support",
+  "email_verification_token": "<from /users/signup-code/verify>"
 }
 ```
 
-Returns `UserLoginResponse`: `status`, `message`, `access_token`, `token_type`, `org_id`, `role`, `organisations` (a list of `{org_id, name, role}`), and `is_first_login`. A duplicate email returns `400`.
+Returns `UserLoginResponse`: `status`, `message`, `access_token`, `token_type`, `org_id`, `role`, `organisations` (a list of `{org_id, name, role}`), and `is_first_login`.
+
+A new account's password must have 8+ characters, an uppercase letter, a number and a symbol (`422` with `code: weak_password`). What an existing email must prove depends on `EMAIL_VERIFICATION_REQUIRED`:
+
+* `true`: every sign-up needs `email_verification_token`. Without it the reply is `400` with `code: verification_required`; a used, expired or other address's token gets `400` with `code: verification_expired`. The token is the proof, so an existing account adds the organisation without its password, and the password stays as it was.
+* `false` (default): an existing account's password must match (`400` otherwise), and wrong passwords count toward the sign-in lockout (`429`). `email_verification_token` is ignored.
+
+Two sign-ups racing for one new address: the second gets `409` with `code: account_exists`.
+
+### `POST /users/signup-code`
+
+Public. Body `{ "email": "you@example.com" }`. Emails a 6-digit code that confirms the address before sign-up. Every address gets one, so the reply never says whether an account exists. Returns `{status, message, expires_in, resend_after}` in seconds.
+
+Sends have their own budget (one every 30 seconds per address, 5 per address and 20 per network in 15 minutes), apart from sign-in codes. Errors carry `detail: {code, message}`: `429` with `resend_too_soon`, `too_many_requests` or `locked` (with `retry_after` and a `Retry-After` header), `429` with `org_limit` when the network has created its sandbox organisations, `503` with `email_unavailable` when email is off, and `502` with `email_failed` when the provider refused the email.
+
+### `POST /users/signup-code/verify`
+
+Public. Body `{ "email": "…", "code": "482913" }`. Returns `{status, email_verification_token, expires_in, account_exists}`. The token works once, for this address, for 30 minutes; only its SHA-256 hash is stored, and it is not a session token. `account_exists` tells the sign-up page whether the organisation will be added to an existing account. Errors as for `/users/login-code/verify`, without the `403`.
 
 ### `POST /users/login`
 
@@ -65,21 +84,13 @@ Bearer. Organisations the caller is a member of, as an object with a `status` an
 
 Bearer. Returns `UserResponse` for the **active** organisation: `email`, `org_id`, `role`, `organisation_name`, `organisations` (every membership as `{org_id, name, role}`), and `created_at`. The joined fields are computed at read time, not stored on the user document.
 
-### `GET /users/check/{email}`
-
-Public. Invite helper. Optional `org_id` query parameter. Returns `CheckEmailResponse`: `exists`, `already_in_org`, `can_join`.
-
 ### `GET /users/{email}`
 
 Bearer, self only. Any email other than the token's own returns `403 Not authorized to access this user's data`. Returns `UserResponse`.
 
-<Warning>
-`/users/check/{email}` is public and unauthenticated. It confirms whether an email has an account. That is deliberate — the invite form needs it — but it is an enumeration surface. Rate-limit it at your proxy.
-</Warning>
-
 ### `GET /users/auth-options`
 
-Public. Returns `{ "email_enabled": bool }`: whether this deployment can send email. The sign-in page shows "Email me a sign-in code" and "Forgot password?" only when it is `true`.
+Public. Returns `{ "email_enabled": bool, "email_verification_required": bool }`. The sign-in page shows "Email me a sign-in code" and "Forgot password?" only when email is enabled; the sign-up page asks for a code when verification is required.
 
 ### `POST /users/login-code`
 
@@ -118,6 +129,10 @@ Bearer, `admin` or `super_admin`. `201`. Invites an email into the caller's **ac
 ```
 
 Returns the invitation with a one-time `invite_url` (shown once, valid for 7 days, for that email only) and `email_sent`. `409` if the person is already a member; `429` once the organisation reaches `SANDBOX_INVITES_PER_ORG_PER_DAY`.
+
+### `GET /members/invitations/lookup/{token}`
+
+Public. What the join page shows for an invite link: the invitation (`email`, `role`, `role_label`, `expires_at`), `org_id`, `org_name`, and `account_exists`, which tells the page whether to ask for the existing account's password or a new one. The invite token is the proof that the caller may know this. A used, expired or withdrawn link returns `404`.
 
 ### `POST /members/join`
 

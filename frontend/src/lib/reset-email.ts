@@ -1,6 +1,14 @@
 /** Hands the email typed on sign-in (or invite join) to the forgot-password
  * page through sessionStorage, so it never appears in a URL. */
-export const RESET_EMAIL_KEY = "voicera_reset_email";
+const RESET_EMAIL_KEY = "voicera_reset_email";
+
+export function saveResetEmail(email: string): void {
+  try {
+    sessionStorage.setItem(RESET_EMAIL_KEY, email.trim());
+  } catch {
+    /* private mode: the reset page starts empty */
+  }
+}
 
 /** The handed-over email. Side-effect free, so it is safe in a state initializer. */
 export function readResetEmail(): string {

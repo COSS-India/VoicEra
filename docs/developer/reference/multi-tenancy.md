@@ -102,11 +102,7 @@ sequenceDiagram
 
 Signup always creates an organisation and makes the signer its `super_admin`. There is no seeded default account — see [Generated secrets and defaults](../../guides/quickstart/secrets-and-defaults).
 
-Check whether an address is already known before inviting:
-
-```bash
-curl "http://localhost:8000/api/v1/users/check/someone@example.com"
-```
+No endpoint says whether an address has an account. The invitation lookup (`GET /members/invitations/lookup/{token}`) tells the join page, because the invite token proves the caller was invited, and the sign-up code check tells the sign-up page after a correct code.
 
 ## Machine access
 

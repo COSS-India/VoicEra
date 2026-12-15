@@ -44,6 +44,8 @@ export interface CreatedInvitation extends Invitation {
 export interface InvitationLookup extends Invitation {
   org_id: string;
   org_name: string;
+  /** The invited email already has a VoicEra account (join with its password). */
+  account_exists: boolean;
 }
 
 export async function createInvitation(email: string, role: string, sendEmail: boolean): Promise<CreatedInvitation> {
