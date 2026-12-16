@@ -1,42 +1,176 @@
 {
   "$defs": {
-    "Behaviour": {
+    "AtTime": {
       "additionalProperties": false,
-      "description": "A planned caller action, logged as ``behaviour`` or ``behaviour_skipped``.",
+      "description": "Start the turn at a fixed time.",
+      "properties": {
+        "at_s": {
+          "description": "Seconds from call start.",
+          "minimum": 0,
+          "title": "At S",
+          "type": "number"
+        }
+      },
+      "required": [
+        "at_s"
+      ],
+      "title": "AtTime",
+      "type": "object"
+    },
+    "Brief": {
+      "additionalProperties": false,
+      "description": "What a simulated farmer wants (S1-R15, S1-R16).",
+      "properties": {
+        "crop": {
+          "title": "Crop",
+          "type": "string"
+        },
+        "district": {
+          "title": "District",
+          "type": "string"
+        },
+        "problem": {
+          "title": "Problem",
+          "type": "string"
+        },
+        "style": {
+          "title": "Style",
+          "type": "string"
+        },
+        "goal": {
+          "title": "Goal",
+          "type": "string"
+        },
+        "end_rule": {
+          "title": "End Rule",
+          "type": "string"
+        },
+        "source_passage_id": {
+          "title": "Source Passage Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "crop",
+        "district",
+        "problem",
+        "style",
+        "goal",
+        "end_rule",
+        "source_passage_id"
+      ],
+      "title": "Brief",
+      "type": "object"
+    },
+    "DuringBotSpeech": {
+      "additionalProperties": false,
+      "description": "Start the turn while the bot is speaking.",
+      "properties": {
+        "during_bot_speech_offset_s": {
+          "description": "Seconds after the bot starts speaking.",
+          "minimum": 0,
+          "title": "During Bot Speech Offset S",
+          "type": "number"
+        }
+      },
+      "required": [
+        "during_bot_speech_offset_s"
+      ],
+      "title": "DuringBotSpeech",
+      "type": "object"
+    },
+    "ExpectedAnswer": {
+      "additionalProperties": false,
+      "description": "What a correct answer says (S8-R1).",
+      "properties": {
+        "topic": {
+          "title": "Topic",
+          "type": "string"
+        },
+        "crop": {
+          "title": "Crop",
+          "type": "string"
+        },
+        "must_contain": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Must Contain",
+          "type": "array"
+        },
+        "must_not_contain": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Must Not Contain",
+          "type": "array"
+        },
+        "source_passage_id": {
+          "title": "Source Passage Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "topic",
+        "crop",
+        "must_contain",
+        "must_not_contain",
+        "source_passage_id"
+      ],
+      "title": "ExpectedAnswer",
+      "type": "object"
+    },
+    "RuleSpec": {
+      "additionalProperties": false,
+      "description": "A pass or fail limit on one measure (S6-R4).",
       "properties": {
         "id": {
-          "description": "Unique within the scenario; checks list it in ``depends_on``.",
           "title": "Id",
           "type": "string"
         },
-        "type": {
-          "enum": [
-            "pause",
-            "interrupt",
-            "ack",
-            "silence",
-            "clip",
-            "hangup"
-          ],
-          "title": "Type",
+        "measure": {
+          "title": "Measure",
           "type": "string"
         },
-        "at": {
-          "$ref": "#/$defs/Trigger"
+        "limit": {
+          "title": "Limit",
+          "type": "number"
         },
-        "duration_s": {
+        "severity": {
+          "enum": [
+            "fatal",
+            "major",
+            "minor"
+          ],
+          "title": "Severity",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "measure",
+        "limit",
+        "severity"
+      ],
+      "title": "RuleSpec",
+      "type": "object"
+    },
+    "ScenarioTurn": {
+      "additionalProperties": false,
+      "description": "One thing the eval agent does. Give ``audio`` or ``text``, not both.",
+      "properties": {
+        "audio": {
           "anyOf": [
             {
-              "exclusiveMinimum": 0,
-              "type": "number"
+              "type": "string"
             },
             {
               "type": "null"
             }
           ],
           "default": null,
-          "description": "Required for ``pause`` and ``silence``.",
-          "title": "Duration S"
+          "description": "Path of a pre-recorded clip.",
+          "title": "Audio"
         },
         "text": {
           "anyOf": [
@@ -48,10 +182,10 @@
             }
           ],
           "default": null,
-          "description": "What the caller says, for ``interrupt`` and ``ack``.",
+          "description": "Spoken by the eval agent's TTS (S1-R12).",
           "title": "Text"
         },
-        "clip": {
+        "known_text": {
           "anyOf": [
             {
               "type": "string"
@@ -61,129 +195,60 @@
             }
           ],
           "default": null,
-          "description": "Name of a sound from the conditions catalogue. Required for ``clip``.",
-          "title": "Clip"
-        }
-      },
-      "required": [
-        "id",
-        "type",
-        "at"
-      ],
-      "title": "Behaviour",
-      "type": "object"
-    },
-    "Check": {
-      "additionalProperties": false,
-      "description": "A pass/fail rule on one grader's value, e.g.\n``{id: \"3.1\", scorer: user_barge_in_yield_ms, op: \"<=\",\nvalue: expect.barge_in_stop_max_ms}``.",
-      "properties": {
-        "id": {
-          "description": "Acceptance-criterion id from the scenario sheet, e.g. ``\"3.1\"``.",
-          "title": "Id",
-          "type": "string"
+          "description": "What the clip says. Required with ``audio``.",
+          "title": "Known Text"
         },
-        "scorer": {
-          "description": "Id of the grader whose value is compared.",
-          "title": "Scorer",
-          "type": "string"
-        },
-        "op": {
-          "enum": [
-            "<",
-            "<=",
-            ">",
-            ">=",
-            "==",
-            "!="
-          ],
-          "title": "Op",
-          "type": "string"
-        },
-        "value": {
+        "start": {
           "anyOf": [
             {
-              "type": "number"
-            },
-            {
-              "type": "boolean"
-            },
-            {
+              "const": "after_bot_stops",
               "type": "string"
+            },
+            {
+              "$ref": "#/$defs/AtTime"
+            },
+            {
+              "$ref": "#/$defs/DuringBotSpeech"
             }
           ],
-          "description": "A number or boolean, or ``expect.<key>`` to read it from the expectations.",
-          "title": "Value"
+          "title": "Start"
         },
-        "gate": {
-          "default": false,
-          "description": "The run fails if this check fails on any call.",
-          "title": "Gate",
-          "type": "boolean"
+        "behaviour": {
+          "anyOf": [
+            {
+              "enum": [
+                "repeat_previous",
+                "hello_after_silence",
+                "talk_over",
+                "hang_up_mid_answer"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Behaviour"
         },
-        "depends_on": {
-          "description": "Ids of behaviours this check needs. If one is skipped, the check is\ninconclusive.",
-          "items": {
-            "type": "string"
+        "expect": {
+          "additionalProperties": {
+            "type": "number"
           },
-          "title": "Depends On",
-          "type": "array"
+          "description": "Expected measures, e.g. ``{bot_speaks_within_s: 3}``.",
+          "title": "Expect",
+          "type": "object"
         }
       },
       "required": [
-        "id",
-        "scorer",
-        "op",
-        "value"
+        "start"
       ],
-      "title": "Check",
-      "type": "object"
-    },
-    "Trigger": {
-      "additionalProperties": false,
-      "description": "When a behaviour fires, e.g. 2 s into the agent's second turn:\n``{event: agent_speech_start, turn: 2, after_s: 2}``.",
-      "properties": {
-        "event": {
-          "enum": [
-            "socket_open",
-            "agent_speech_start",
-            "agent_speech_end",
-            "utterance_start",
-            "utterance_end"
-          ],
-          "title": "Event",
-          "type": "string"
-        },
-        "turn": {
-          "anyOf": [
-            {
-              "minimum": 1,
-              "type": "integer"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Which occurrence of the event, from 1: the agent's nth turn for\n``agent_speech_*``, the caller's nth utterance for ``utterance_*``. ``None``: the\nfirst.",
-          "title": "Turn"
-        },
-        "after_s": {
-          "default": 0,
-          "description": "Delay after the event, in seconds.",
-          "minimum": 0,
-          "title": "After S",
-          "type": "number"
-        }
-      },
-      "required": [
-        "event"
-      ],
-      "title": "Trigger",
+      "title": "ScenarioTurn",
       "type": "object"
     }
   },
   "additionalProperties": false,
-  "description": "One simulated call: the caller's persona, script and behaviours, and the checks\nthat decide pass or fail.",
+  "description": "One test: a scripted or simulated caller, and what the target must do.",
   "properties": {
     "schema_version": {
       "default": "1",
@@ -194,124 +259,99 @@
       "title": "Id",
       "type": "string"
     },
-    "title": {
-      "title": "Title",
-      "type": "string"
+    "version": {
+      "minimum": 1,
+      "title": "Version",
+      "type": "integer"
     },
-    "layer": {
-      "enum": [
-        "orchestration",
-        "stt",
-        "tts",
-        "llm",
-        "eval",
-        "needs_triage"
-      ],
-      "title": "Layer",
+    "description": {
+      "title": "Description",
       "type": "string"
     },
     "language": {
-      "description": "BCP 47 code of the language the caller speaks, e.g. ``mr-IN``.",
+      "const": "mr",
       "title": "Language",
       "type": "string"
     },
-    "persona": {
-      "description": "Who the caller is and how they speak; drives the caller's LLM.",
-      "title": "Persona",
-      "type": "string"
-    },
-    "goal": {
-      "description": "What the caller is trying to get done.",
-      "title": "Goal",
-      "type": "string"
-    },
-    "script": {
-      "description": "Lines the caller says in order. Empty: the persona speaks freely.",
-      "items": {
-        "type": "string"
-      },
-      "title": "Script",
-      "type": "array"
-    },
-    "behaviours": {
-      "items": {
-        "$ref": "#/$defs/Behaviour"
-      },
-      "title": "Behaviours",
-      "type": "array"
-    },
-    "checks": {
-      "items": {
-        "$ref": "#/$defs/Check"
-      },
-      "minItems": 1,
-      "title": "Checks",
-      "type": "array"
-    },
-    "conditions": {
-      "description": "Names from the conditions catalogue. Each one is a separate call.",
-      "items": {
-        "type": "string"
-      },
-      "title": "Conditions",
-      "type": "array"
-    },
-    "repeats": {
-      "anyOf": [
-        {
-          "minimum": 1,
-          "type": "integer"
-        },
-        {
-          "type": "null"
-        }
+    "caller_mode": {
+      "enum": [
+        "scripted",
+        "simulated_farmer"
       ],
-      "default": null,
-      "description": "``None``: the suite's value (3 in core, 1 in smoke).",
-      "title": "Repeats"
+      "title": "Caller Mode",
+      "type": "string"
+    },
+    "tags": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Tags",
+      "type": "array"
+    },
+    "condition": {
+      "default": "clean",
+      "enum": [
+        "clean",
+        "background_noise",
+        "low_voice",
+        "whisper",
+        "talk_over",
+        "other"
+      ],
+      "title": "Condition",
+      "type": "string"
+    },
+    "repeat": {
+      "default": 1,
+      "minimum": 1,
+      "title": "Repeat",
+      "type": "integer"
     },
     "max_duration_s": {
-      "description": "The caller hangs up at this point if the call is still going, logged as\n``socket_closed`` with ``by: timeout``.",
+      "default": 180,
       "exclusiveMinimum": 0,
       "title": "Max Duration S",
       "type": "number"
     },
-    "pair": {
-      "anyOf": [
-        {
-          "type": "string"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null,
-      "description": "Id of the paired must-not scenario, or why there is none.",
-      "title": "Pair"
+    "turns": {
+      "items": {
+        "$ref": "#/$defs/ScenarioTurn"
+      },
+      "title": "Turns",
+      "type": "array"
     },
-    "origin": {
+    "brief": {
       "anyOf": [
         {
-          "type": "string"
+          "$ref": "#/$defs/Brief"
         },
         {
           "type": "null"
         }
       ],
-      "default": null,
-      "description": "Where the scenario came from, e.g. ``issue/<issue_id>`` for one exported from\nan issue.",
-      "title": "Origin"
+      "default": null
+    },
+    "expected_answer": {
+      "$ref": "#/$defs/ExpectedAnswer",
+      "description": "Required (S8-R1)."
+    },
+    "rules": {
+      "items": {
+        "$ref": "#/$defs/RuleSpec"
+      },
+      "title": "Rules",
+      "type": "array"
     }
   },
   "required": [
     "id",
-    "title",
-    "layer",
+    "version",
+    "description",
     "language",
-    "persona",
-    "goal",
-    "checks",
-    "max_duration_s"
+    "caller_mode",
+    "tags",
+    "expected_answer",
+    "rules"
   ],
   "title": "Scenario",
   "type": "object"

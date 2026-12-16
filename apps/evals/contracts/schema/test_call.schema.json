@@ -1,0 +1,133 @@
+{
+  "additionalProperties": false,
+  "description": "One call placed against a target.",
+  "properties": {
+    "schema_version": {
+      "default": "1",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "call_ref": {
+      "description": "The eval agent's own id for the call.",
+      "title": "Call Ref",
+      "type": "string"
+    },
+    "call_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The target's own id for the call (S1-R2).",
+      "title": "Call Id"
+    },
+    "run_id": {
+      "title": "Run Id",
+      "type": "string"
+    },
+    "scenario_id": {
+      "title": "Scenario Id",
+      "type": "string"
+    },
+    "scenario_version": {
+      "title": "Scenario Version",
+      "type": "string"
+    },
+    "target_id": {
+      "title": "Target Id",
+      "type": "string"
+    },
+    "caller_mode": {
+      "enum": [
+        "scripted",
+        "simulated_farmer"
+      ],
+      "title": "Caller Mode",
+      "type": "string"
+    },
+    "condition": {
+      "enum": [
+        "clean",
+        "background_noise",
+        "low_voice",
+        "whisper",
+        "talk_over",
+        "other"
+      ],
+      "title": "Condition",
+      "type": "string"
+    },
+    "concurrency_level": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Concurrency Level"
+    },
+    "status": {
+      "description": "Whether the call is usable for scoring (S1-R8).",
+      "enum": [
+        "valid",
+        "invalid"
+      ],
+      "title": "Status",
+      "type": "string"
+    },
+    "end_reason": {
+      "enum": [
+        "scenario_end",
+        "bot_ended",
+        "timeout",
+        "error",
+        "farmer_gave_up"
+      ],
+      "title": "End Reason",
+      "type": "string"
+    },
+    "files": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "description": "Name to file. Names are ``caller_track.wav``, ``bot_track.wav``,\n``frames.jsonl``, ``server_transcript``, ``server_metrics``,\n``server_recording`` and ``simulated_texts``.",
+      "title": "Files",
+      "type": "object"
+    },
+    "simulated": {
+      "anyOf": [
+        {
+          "additionalProperties": true,
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "LLM model id, prompt version and temperature of a simulated farmer\n(S1-R18).",
+      "title": "Simulated"
+    }
+  },
+  "required": [
+    "call_ref",
+    "call_id",
+    "run_id",
+    "scenario_id",
+    "scenario_version",
+    "target_id",
+    "caller_mode",
+    "condition",
+    "status",
+    "end_reason",
+    "files"
+  ],
+  "title": "TestCall",
+  "type": "object"
+}

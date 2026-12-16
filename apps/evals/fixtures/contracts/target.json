@@ -1,8 +1,10 @@
 {
-  "instance": "staging",
-  "ws_url": "wss://staging.example.com/agent/org_123/agent_456",
+  "target_id": "staging-agent",
+  "label": "Staging agent",
+  "runtime_ws_base": "wss://runtime.staging.example.com",
+  "api_base_url": "https://api.staging.example.com",
+  "org_id": "org_123",
   "agent_id": "agent_456",
-  "api_base_url": "https://staging.example.com/api/v1",
-  "credential_ref": "staging-service-user",
-  "agent_category": "websocket"
+  "token_ref": "voicera_target",
+  "allow_production": false
 }

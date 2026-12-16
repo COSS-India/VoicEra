@@ -17,30 +17,34 @@ from typing import Any
 from pydantic import TypeAdapter
 
 from apps.evals.contracts import (
-    CALLER_LOG_EVENT_ADAPTER,
-    CallArtifactBundle,
-    CallResult,
-    Expectations,
     Finding,
-    Issue,
+    FrameLogLine,
+    JudgeVerdict,
+    Rubric,
+    RuleResult,
     Run,
     Scenario,
     Target,
+    TestCall,
+    TurnTrace,
+    WordTime,
 )
 
 SCHEMA_DIR = Path(__file__).parent / "schema"
 
-# File stem -> model. Nested models (Evidence, BundleFiles, ...) are embedded under $defs.
+# File stem -> model. Nested models (Brief, ScenarioTurn, ...) are embedded under $defs.
 SCHEMAS: dict[str, TypeAdapter[Any]] = {
     "target": TypeAdapter(Target),
-    "call_artifact_bundle": TypeAdapter(CallArtifactBundle),
-    "finding": TypeAdapter(Finding),
-    "issue": TypeAdapter(Issue),
-    "scenario": TypeAdapter(Scenario),
-    "expectations": TypeAdapter(Expectations),
-    "caller_log_event": CALLER_LOG_EVENT_ADAPTER,
-    "call_result": TypeAdapter(CallResult),
     "run": TypeAdapter(Run),
+    "scenario": TypeAdapter(Scenario),
+    "test_call": TypeAdapter(TestCall),
+    "frame_log_line": TypeAdapter(FrameLogLine),
+    "turn_trace": TypeAdapter(TurnTrace),
+    "rule_result": TypeAdapter(RuleResult),
+    "word_time": TypeAdapter(WordTime),
+    "rubric": TypeAdapter(Rubric),
+    "judge_verdict": TypeAdapter(JudgeVerdict),
+    "finding": TypeAdapter(Finding),
 }
 
 

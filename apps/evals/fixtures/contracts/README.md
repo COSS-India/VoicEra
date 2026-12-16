@@ -4,16 +4,19 @@ One valid sample of each contract in `apps/evals/contracts/`, checked by `apps/e
 
 | File | Contract |
 | :--- | :--- |
-| `scenario.yaml` | `Scenario` |
-| `expectations.yaml` | `Expectations` |
 | `target.json` | `Target` |
-| `call_artifact_bundle.json` | `CallArtifactBundle` (a bundle's `manifest.json`) |
-| `caller_log.jsonl` | Caller log events, one of each type |
-| `finding.json` | `Finding` |
-| `issue.json` | `Issue` |
-| `call_result.json` | `CallResult` |
 | `run.json` | `Run` |
+| `scenario.yaml` | `Scenario`, scripted |
+| `scenario_simulated.yaml` | `Scenario`, simulated farmer (not a separate schema) |
+| `test_call.json` | `TestCall` |
+| `frame_log_line.jsonl` | `FrameLogLine`, two lines of `frames.jsonl` |
+| `turn_trace.json` | `TurnTrace` |
+| `rule_result.json` | `RuleResult` |
+| `word_time.json` | `WordTime` |
+| `rubric.json` | `Rubric` |
+| `judge_verdict.json` | `JudgeVerdict` |
+| `finding.json` | `Finding` |
 
-Each file is a standalone example of its format. They reuse ids such as `call_789` for readability, but they do not describe one consistent call. For example, the caller log contains every event type, including a `caller_error` that would make a real call invalid.
+Each file is a standalone example of its format. They reuse ids such as `run_001` and `call_789` for readability, but they do not describe one consistent run.
 
 All data here is synthetic. When a contract changes, update its sample in the same pull request.

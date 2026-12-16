@@ -1,47 +1,33 @@
-"""Run: one suite executed against one target, and its summary."""
+"""Run: one execution of scenarios against one or more targets."""
 
 from __future__ import annotations
 
 from datetime import datetime
 from typing import Literal
 
-from pydantic import Field
-
-from apps.evals.contracts.common import SCHEMA_VERSION, ContractModel, Mode, Target
-
-
-class RunSummary(ContractModel):
-    calls: dict[str, int]
-    """Counts by key: ``completed``, ``failed``, ``invalid``, ``reruns``."""
-    pass_rate: float | None = Field(ge=0, le=1)
-    """Passed checks ÷ decided checks (inconclusive left out). ``None`` when no check
-    was decided."""
-    pass_k: float | None = Field(ge=0, le=1)
-    """Share of scenarios that passed on every repeat. ``None`` when no scenario was
-    decided."""
-    inconclusive_rate: float = Field(ge=0, le=1)
-    intermittent: list[str]
-    """Ids of scenarios that passed on some repeats only."""
-    gates_passed: bool
-    regressions: int | None = None
-    """Set when the run is compared to another (``compare_to``)."""
-    outcome: Literal["pass", "fail"]
-    """``fail`` on a failed gate or a regression; drives the CLI exit code."""
+from apps.evals.contracts.common import SCHEMA_VERSION, ContractModel, Target
 
 
 class Run(ContractModel):
-    """One suite executed against one target."""
+    """One execution of scenarios against one or more targets."""
 
     schema_version: str = SCHEMA_VERSION
     run_id: str
-    target: Target
-    target_agent_snapshot: dict | None
-    suite: str
-    mode: Mode
+    targets: list[Target]
+    scenario_versions: dict[str, str]
+    """Scenario id to the version run (S5-R2)."""
+    language: Literal["mr"]
+    kind: Literal["suite", "load", "calibration"]
     started_by: str
-    status: Literal["queued", "running", "scoring", "done", "cancelled", "failed"]
-    started_at: datetime
-    finished_at: datetime | None
-    call_ids: list[str]
-    compare_to: str | None = None
-    summary: RunSummary | None = None
+    status: Literal["awaiting_confirmation", "running", "done", "stopped", "failed"]
+    stop_reason: str | None = None
+    """Why the run was stopped early (X-R13)."""
+    versions: dict[str, str]
+    """Code, config, judge and ASR model ids, and prompt versions (X-R22)."""
+    seeds: dict[str, int]
+    target_snapshots: dict[str, dict]
+    """Target id to its agent record (S15-R1)."""
+    calibration_passed_at: datetime | None
+    """When calibration last passed for the run's language (C-R10)."""
+    baseline_of: str | None = None
+    """Set when this run is accepted as a baseline (S5-R6)."""

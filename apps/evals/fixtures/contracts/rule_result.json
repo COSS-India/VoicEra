@@ -1,0 +1,10 @@
+{
+  "schema_version": "1",
+  "rule_id": "reply-latency",
+  "call_ref": "run_001-cotton-pink-bollworm-01-1",
+  "turn": 1,
+  "measure": "reply_latency_s",
+  "value": 2.3,
+  "limit": 2.8,
+  "verdict": "pass"
+}

@@ -1,0 +1,48 @@
+{
+  "additionalProperties": false,
+  "description": "One judge check: its prompt and the shape of the answer.",
+  "properties": {
+    "schema_version": {
+      "default": "1",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "id": {
+      "title": "Id",
+      "type": "string"
+    },
+    "version": {
+      "title": "Version",
+      "type": "string"
+    },
+    "check": {
+      "title": "Check",
+      "type": "string"
+    },
+    "system": {
+      "description": "System prompt.",
+      "title": "System",
+      "type": "string"
+    },
+    "instructions": {
+      "title": "Instructions",
+      "type": "string"
+    },
+    "output_schema": {
+      "additionalProperties": true,
+      "description": "JSON Schema of the judge's answer.",
+      "title": "Output Schema",
+      "type": "object"
+    }
+  },
+  "required": [
+    "id",
+    "version",
+    "check",
+    "system",
+    "instructions",
+    "output_schema"
+  ],
+  "title": "Rubric",
+  "type": "object"
+}

@@ -1,43 +1,33 @@
 {
   "schema_version": "1",
   "run_id": "run_001",
-  "target": {
-    "instance": "staging",
-    "ws_url": "wss://staging.example.com/agent/org_123/agent_456",
-    "api_base_url": "https://staging.example.com/api/v1",
-    "credential_ref": "staging-service-user",
-    "agent_category": "websocket"
-  },
-  "target_agent_snapshot": {
-    "agent_id": "agent_456",
-    "greeting_message": "Namaskar, how can I help?"
-  },
-  "suite": "smoke",
-  "mode": "full",
-  "started_by": "admin@example.com",
-  "status": "done",
-  "started_at": "2026-12-02T10:00:00Z",
-  "finished_at": "2026-12-02T10:40:00Z",
-  "call_ids": [
-    "call_789",
-    "call_790"
+  "targets": [
+    {
+      "target_id": "staging-agent",
+      "label": "Staging agent",
+      "runtime_ws_base": "wss://runtime.staging.example.com",
+      "api_base_url": "https://api.staging.example.com",
+      "org_id": "org_123",
+      "agent_id": "agent_456",
+      "token_ref": "voicera_target",
+      "allow_production": false
+    }
   ],
-  "compare_to": null,
-  "summary": {
-    "calls": {
-      "completed": 2,
-      "failed": 0,
-      "invalid": 0,
-      "reruns": 0
-    },
-    "pass_rate": 0.5,
-    "pass_k": 0.0,
-    "inconclusive_rate": 0.0,
-    "intermittent": [
-      "barge_in_valid_interruption"
-    ],
-    "gates_passed": false,
-    "regressions": null,
-    "outcome": "fail"
-  }
+  "scenario_versions": {"cotton-pink-bollworm-01": "3"},
+  "language": "mr",
+  "kind": "suite",
+  "started_by": "tester@example.com",
+  "status": "done",
+  "stop_reason": null,
+  "versions": {
+    "code": "abc1234",
+    "config": "cfg-7",
+    "judge_model": "judge-model-1",
+    "asr_model": "asr-model-1",
+    "judge_prompts": "p2"
+  },
+  "seeds": {"farmer": 42},
+  "target_snapshots": {"staging-agent": {"llm": "model-x", "tts": "voice-y"}},
+  "calibration_passed_at": "2026-12-01T09:30:00Z",
+  "baseline_of": null
 }

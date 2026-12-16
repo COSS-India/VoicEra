@@ -1,0 +1,25 @@
+{
+  "additionalProperties": false,
+  "description": "One word with its start and end time, in seconds from the start of the\ntranscribed audio (not call start).",
+  "properties": {
+    "word": {
+      "title": "Word",
+      "type": "string"
+    },
+    "start_s": {
+      "title": "Start S",
+      "type": "number"
+    },
+    "end_s": {
+      "title": "End S",
+      "type": "number"
+    }
+  },
+  "required": [
+    "word",
+    "start_s",
+    "end_s"
+  ],
+  "title": "WordTime",
+  "type": "object"
+}

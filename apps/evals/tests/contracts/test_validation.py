@@ -1,177 +1,218 @@
-"""The rules the contracts enforce beyond field types."""
+"""The rules the models enforce, one failing case each."""
 
 from __future__ import annotations
 
+import copy
+import json
+from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 from pydantic import ValidationError
 
 from apps.evals.contracts import (
-    Behaviour,
-    Check,
-    Expectations,
     Finding,
+    RuleResult,
     Scenario,
-    ScorerResult,
-    SocketClosed,
+    ScenarioTurn,
     Target,
-    dump_caller_log_event,
-    parse_caller_log_event,
+    TestCall,
 )
 
-
-def _scenario(**overrides: Any) -> dict[str, Any]:
-    scenario = {
-        "id": "s1",
-        "title": "t",
-        "layer": "orchestration",
-        "language": "mr-IN",
-        "persona": "p",
-        "goal": "g",
-        "behaviours": [
-            {
-                "id": "b1",
-                "type": "interrupt",
-                "at": {"event": "agent_speech_start", "turn": 2},
-            }
-        ],
-        "checks": [
-            {
-                "id": "3.1",
-                "scorer": "user_barge_in_yield_ms",
-                "op": "<=",
-                "value": "expect.barge_in_stop_max_ms",
-                "depends_on": ["b1"],
-            }
-        ],
-        "max_duration_s": 60,
-    }
-    scenario.update(overrides)
-    return scenario
+SAMPLES = Path(__file__).resolve().parents[2] / "fixtures" / "contracts"
 
 
-def test_minimal_scenario_gets_defaults() -> None:
-    scenario = Scenario.model_validate(_scenario())
-    assert scenario.schema_version == "1"
-    assert scenario.repeats is None
-    assert scenario.checks[0].gate is False
-    assert scenario.behaviours[0].at.after_s == 0
+def _scripted() -> dict[str, Any]:
+    return yaml.safe_load((SAMPLES / "scenario.yaml").read_text(encoding="utf-8"))
+
+
+def _simulated() -> dict[str, Any]:
+    return yaml.safe_load(
+        (SAMPLES / "scenario_simulated.yaml").read_text(encoding="utf-8")
+    )
+
+
+def _finding() -> dict[str, Any]:
+    return json.loads((SAMPLES / "finding.json").read_text(encoding="utf-8"))
+
+
+def _turn(**fields: Any) -> dict[str, Any]:
+    return {"start": "after_bot_stops", **fields}
+
+
+def _scenario(**changes: Any) -> dict[str, Any]:
+    return {**copy.deepcopy(_scripted()), **changes}
+
+
+def test_samples_are_valid() -> None:
+    assert Scenario.model_validate(_scripted())
+    assert Scenario.model_validate(_simulated())
 
 
 def test_unknown_field_is_rejected() -> None:
-    with pytest.raises(ValidationError, match="extra_forbidden"):
-        Scenario.model_validate(_scenario(repeat=3))
-
-
-def test_scenario_needs_a_check() -> None:
     with pytest.raises(ValidationError):
-        Scenario.model_validate(_scenario(checks=[]))
-
-
-def test_duplicate_check_ids_are_rejected() -> None:
-    check = {"id": "1.1", "scorer": "x", "op": "==", "value": True}
-    with pytest.raises(ValidationError, match="duplicate check ids"):
-        Scenario.model_validate(_scenario(checks=[check, check]))
-
-
-def test_duplicate_behaviour_ids_are_rejected() -> None:
-    behaviour = {"id": "b1", "type": "hangup", "at": {"event": "socket_open"}}
-    with pytest.raises(ValidationError, match="duplicate behaviour ids"):
-        Scenario.model_validate(_scenario(behaviours=[behaviour, behaviour]))
-
-
-def test_check_cannot_depend_on_unknown_behaviour() -> None:
-    check = {"id": "3.1", "scorer": "x", "op": "<=", "value": 1, "depends_on": ["no"]}
-    with pytest.raises(ValidationError, match="unknown behaviours"):
-        Scenario.model_validate(_scenario(checks=[check]))
-
-
-@pytest.mark.parametrize(
-    ("value", "kind"),
-    [(300, float), (0.5, float), (True, bool), ("expect.reprompt_count", str)],
-)
-def test_check_value_accepts_literals_and_expectation_refs(
-    value: Any, kind: type
-) -> None:
-    check = Check(id="1", scorer="x", op="==", value=value)
-    assert check.value == value
-    assert type(check.value) is kind
-
-
-@pytest.mark.parametrize(
-    "value",
-    [
-        "300",
-        "expect.no_such_key",
-        "expect.schema_version",
-        "expect.reprompt_count\n",
-    ],
-)
-def test_check_value_rejects_other_strings(value: str) -> None:
-    with pytest.raises(ValidationError):
-        Check(id="1", scorer="x", op="==", value=value)
-
-
-@pytest.mark.parametrize(
-    ("behaviour", "message"),
-    [
-        ({"type": "pause"}, "needs duration_s"),
-        ({"type": "silence"}, "needs duration_s"),
-        ({"type": "clip"}, "needs clip"),
-    ],
-)
-def test_behaviour_requires_its_parameters(
-    behaviour: dict[str, Any], message: str
-) -> None:
-    with pytest.raises(ValidationError, match=message):
-        Behaviour.model_validate(
-            {"id": "b", "at": {"event": "socket_open"}, **behaviour}
-        )
-
-
-def test_pitch_band_must_be_ordered() -> None:
-    with pytest.raises(ValidationError, match="low < high"):
-        Expectations(pitch_band=(300, 100))
-
-
-@pytest.mark.parametrize("blank", [None, "", "  "])
-def test_finding_needs_check_or_description(blank: str | None) -> None:
-    finding = {
-        "finding_id": "f1",
-        "source": "tester",
-        "instance": "staging",
-        "call_id": "c1",
-        "reported_at": "2026-12-02T10:00:00Z",
-    }
-    with pytest.raises(ValidationError, match="check or a description"):
-        Finding.model_validate({**finding, "check": blank, "description": blank})
-    assert Finding.model_validate({**finding, "description": "agent cut me off"})
+        Scenario.model_validate({**_scripted(), "extra_field": 1})
 
 
 def test_nan_is_rejected() -> None:
-    # JSON has no NaN: it would be written as null and read back as "not available".
     with pytest.raises(ValidationError):
-        ScorerResult(scorer_id="x", scorer_version=1, value=float("nan"))
-
-
-def test_target_rejects_unknown_category() -> None:
-    with pytest.raises(ValidationError):
-        Target(instance="staging", ws_url="wss://x", agent_category="sip")
-
-
-def test_caller_log_rejects_unknown_event_type() -> None:
-    with pytest.raises(ValidationError):
-        parse_caller_log_event('{"type": "dtmf", "t": 1.0}')
-
-
-def test_caller_rating_is_bounded() -> None:
-    with pytest.raises(ValidationError):
-        parse_caller_log_event(
-            '{"type": "caller_rating", "t": 1.0, "rating": 11, "reason": "r"}'
+        RuleResult(
+            rule_id="r",
+            call_ref="c",
+            turn=None,
+            measure="m",
+            value=float("nan"),
+            limit=1.0,
+            verdict="pass",
         )
 
 
-def test_dumped_event_keeps_its_type() -> None:
-    event = SocketClosed(t=41.0, by="agent")
-    assert parse_caller_log_event(dump_caller_log_event(event)) == event
+def test_unknown_language_is_rejected() -> None:
+    with pytest.raises(ValidationError):
+        Scenario.model_validate(_scenario(language="hi"))
+
+
+def test_unknown_layer_is_rejected() -> None:
+    with pytest.raises(ValidationError):
+        Finding.model_validate({**_finding(), "layer": "stt"})
+
+
+def test_unknown_condition_is_rejected() -> None:
+    with pytest.raises(ValidationError):
+        Scenario.model_validate(_scenario(condition="windy"))
+
+
+def test_target_requires_its_fields() -> None:
+    with pytest.raises(ValidationError):
+        Target.model_validate({"target_id": "t"})
+
+
+def test_call_without_simulated_validates_with_none() -> None:
+    data = json.loads((SAMPLES / "test_call.json").read_text(encoding="utf-8"))
+    del data["simulated"]
+    assert TestCall.model_validate(data).simulated is None
+
+
+# --- ScenarioTurn ---------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "start",
+    ["after_bot_stops", {"at_s": 12.0}, {"during_bot_speech_offset_s": 1.5}],
+)
+def test_turn_accepts_the_three_start_forms(start: Any) -> None:
+    assert ScenarioTurn.model_validate({"text": "hello", "start": start})
+
+
+@pytest.mark.parametrize("start", [{"at_s": -1}, {"during_bot_speech_offset_s": -1}])
+def test_turn_start_offsets_cannot_be_negative(start: Any) -> None:
+    with pytest.raises(ValidationError):
+        ScenarioTurn.model_validate({"text": "hello", "start": start})
+
+
+def test_turn_start_is_required() -> None:
+    with pytest.raises(ValidationError):
+        ScenarioTurn.model_validate({"text": "hello"})
+
+
+def test_turn_rejects_both_audio_and_text() -> None:
+    with pytest.raises(ValidationError, match="not both"):
+        ScenarioTurn.model_validate(
+            _turn(audio="a.wav", known_text="k", text="hello", behaviour="talk_over")
+        )
+
+
+@pytest.mark.parametrize("behaviour", [None, "talk_over"])
+def test_turn_needs_audio_or_text_for_speaking_behaviours(
+    behaviour: str | None,
+) -> None:
+    with pytest.raises(ValidationError, match="exactly one"):
+        ScenarioTurn.model_validate(_turn(behaviour=behaviour))
+
+
+def test_turn_with_audio_needs_known_text() -> None:
+    with pytest.raises(ValidationError, match="known_text"):
+        ScenarioTurn.model_validate(_turn(audio="a.wav"))
+
+
+@pytest.mark.parametrize(
+    "behaviour", ["repeat_previous", "hello_after_silence", "hang_up_mid_answer"]
+)
+def test_turn_may_have_neither_audio_nor_text_for_other_behaviours(
+    behaviour: str,
+) -> None:
+    assert ScenarioTurn.model_validate(_turn(behaviour=behaviour))
+
+
+# --- Scenario -------------------------------------------------------------------
+
+
+def test_scripted_scenario_needs_a_turn() -> None:
+    with pytest.raises(ValidationError, match="at least one turn"):
+        Scenario.model_validate(_scenario(turns=[]))
+
+
+def test_scripted_scenario_takes_no_brief() -> None:
+    with pytest.raises(ValidationError, match="no brief"):
+        Scenario.model_validate(_scenario(brief=_simulated()["brief"]))
+
+
+def test_simulated_scenario_needs_a_brief() -> None:
+    data = {k: v for k, v in _simulated().items() if k != "brief"}
+    with pytest.raises(ValidationError, match="needs a brief"):
+        Scenario.model_validate(data)
+
+
+def test_simulated_scenario_takes_no_turns() -> None:
+    with pytest.raises(ValidationError, match="no turns"):
+        Scenario.model_validate({**_simulated(), "turns": [_turn(text="hello")]})
+
+
+def test_first_turn_cannot_be_repeat_previous() -> None:
+    turns = [_turn(behaviour="repeat_previous"), _turn(text="hello")]
+    with pytest.raises(ValidationError, match="first turn"):
+        Scenario.model_validate(_scenario(turns=turns))
+
+
+def test_repeat_previous_is_fine_after_the_first_turn() -> None:
+    turns = [_turn(text="hello"), _turn(behaviour="repeat_previous")]
+    assert Scenario.model_validate(_scenario(turns=turns))
+
+
+def test_duplicate_rule_ids_are_listed() -> None:
+    rule = {"id": "dup", "measure": "m", "limit": 1.0, "severity": "minor"}
+    other = {"id": "ok", "measure": "m", "limit": 1.0, "severity": "minor"}
+    with pytest.raises(ValidationError, match=r"duplicate rule ids \['dup'\]"):
+        Scenario.model_validate(_scenario(rules=[rule, other, rule]))
+
+
+def test_expected_answer_is_required() -> None:
+    data = {k: v for k, v in _scripted().items() if k != "expected_answer"}
+    with pytest.raises(ValidationError):
+        Scenario.model_validate(data)
+
+
+def test_scenario_defaults() -> None:
+    data = {
+        k: v
+        for k, v in _scripted().items()
+        if k not in ("condition", "repeat", "max_duration_s")
+    }
+    scenario = Scenario.model_validate(data)
+    assert (scenario.condition, scenario.repeat, scenario.max_duration_s) == (
+        "clean",
+        1,
+        180,
+    )
+
+
+@pytest.mark.parametrize("field", ["version", "repeat"])
+def test_scenario_version_and_repeat_start_at_one(field: str) -> None:
+    with pytest.raises(ValidationError):
+        Scenario.model_validate(_scenario(**{field: 0}))
+
+
+def test_scenario_max_duration_must_be_positive() -> None:
+    with pytest.raises(ValidationError):
+        Scenario.model_validate(_scenario(max_duration_s=0))

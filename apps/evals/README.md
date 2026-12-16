@@ -1,23 +1,20 @@
 # VoicEra Evals
 
-Places simulated calls against a VoicEra agent, scores them, groups failures into issues and writes a report. Evals is optional: an install that does not enable it behaves exactly as before.
+Places simulated calls against a VoicEra agent, checks them against rules and judge rubrics, records findings and writes a report. Evals is optional: an install that does not enable it behaves exactly as before.
 
-> Status: foundation only. The package layout, data formats (contracts) and hand-over functions are in place; the caller, runs, scoring, analysis and report are still to come.
+> Status: foundation only. The package layout and data formats (contracts) are in place; the caller, runs, checks, findings and report are still to come.
 
 ## Layout
 
 | Path | What it holds |
 | :--- | :--- |
 | `__main__.py` | Command line, `python -m apps.evals`. Only dispatches; each area adds its sub-commands from its own `cli.py` |
-| `app.py` | Evals service (FastAPI, port 8100): `GET /health`, and the runs and analysis routers under `/api/v1/evals` |
+| `app.py` | Evals service (FastAPI, port 8100): `GET /health`, and the runs router under `/api/v1/evals` |
 | `contracts/` | Shared data formats as Pydantic models, and their JSON Schema in `contracts/schema/` |
 | `common/` | Service pieces: auth, secrets, storage, named targets, target client |
 | `caller/` | The eval caller |
 | `runs/` | Orchestrator, collector, Run API (`runs/api.py`) and CLI (`runs/cli.py`) |
-| `scorers/` | Grading framework and graders. Entry point: `score_bundle` |
-| `analysis/` | Failure analysis. Entry point: `analyse` |
-| `report/` | Aggregation and the HTML report. Entry point: `render_report` |
-| `suites/` | Suite tooling (`suites/cli.py`) and the example suite in `suites/example/` |
+| `report/` | Aggregation and the HTML report. |
 | `fixtures/` | Synthetic test data only, never real call data. `fixtures/contracts/` has one valid sample per contract |
 | `assets/` | Manifest of audio clips and models, and their fetch script. No audio in git |
 | `tests/` | Tests, one folder per area |
@@ -42,15 +39,15 @@ Tests that call a real staging instance are marked `staging` and deselected by d
 
 ## Contracts
 
-The models in `contracts/` are the only formats shared between workstreams. After changing one:
+The models in `contracts/` are the only formats shared between workstreams. They come from the Release 1 Technical Spec, Contracts tab. After changing one:
 
-1. Bump `SCHEMA_VERSION` in `contracts/common.py` (once the contracts are signed off).
+1. Bump `SCHEMA_VERSION` in `contracts/common.py`.
 2. Regenerate the JSON Schema: `python -m apps.evals.contracts.export`. `--check` reports stale files without writing.
 3. Update the sample in `fixtures/contracts/`.
 
-The models reject unknown fields and NaN (JSON cannot carry it). Write caller log lines with `dump_caller_log_event`, so every line keeps its `type`.
+The models reject unknown fields and NaN (JSON cannot carry it).
 
-Each change is its own pull request, reviewed by the other track.
+Each change is its own pull request, reviewed by the other workstreams.
 
 ## Adding a sub-command or route
 

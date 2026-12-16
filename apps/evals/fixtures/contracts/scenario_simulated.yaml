@@ -1,0 +1,26 @@
+schema_version: "1"
+id: cotton-pink-bollworm-farmer-01
+version: 1
+description: Simulated farmer asks about pink bollworm in cotton
+language: mr
+caller_mode: simulated_farmer
+tags: [simulated]
+condition: clean
+repeat: 1
+max_duration_s: 180
+brief:
+  crop: cotton
+  district: Yavatmal
+  problem: pink bollworm in flowering stage
+  style: short sentences, polite
+  goal: get a control measure
+  end_rule: ends after getting one control measure, or after 12 turns
+  source_passage_id: passage-cotton-001
+expected_answer:
+  topic: pest control
+  crop: cotton
+  must_contain: [pheromone trap]
+  must_not_contain: [banned pesticide]
+  source_passage_id: passage-cotton-001
+rules:
+  - {id: reply-latency, measure: reply_latency_s, limit: 2.8, severity: major}

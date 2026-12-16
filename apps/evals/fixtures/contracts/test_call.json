@@ -1,0 +1,23 @@
+{
+  "schema_version": "1",
+  "call_ref": "run_001-cotton-pink-bollworm-01-1",
+  "call_id": "call_789",
+  "run_id": "run_001",
+  "scenario_id": "cotton-pink-bollworm-01",
+  "scenario_version": "3",
+  "target_id": "staging-agent",
+  "caller_mode": "scripted",
+  "condition": "clean",
+  "concurrency_level": null,
+  "status": "valid",
+  "end_reason": "scenario_end",
+  "files": {
+    "caller_track.wav": "s3://example-bucket/evals/run_001/run_001-cotton-pink-bollworm-01-1/caller_track.wav",
+    "bot_track.wav": "s3://example-bucket/evals/run_001/run_001-cotton-pink-bollworm-01-1/bot_track.wav",
+    "frames.jsonl": "s3://example-bucket/evals/run_001/run_001-cotton-pink-bollworm-01-1/frames.jsonl",
+    "server_transcript": "s3://example-bucket/evals/run_001/run_001-cotton-pink-bollworm-01-1/server_transcript",
+    "server_metrics": "s3://example-bucket/evals/run_001/run_001-cotton-pink-bollworm-01-1/server_metrics",
+    "server_recording": "s3://example-bucket/evals/run_001/run_001-cotton-pink-bollworm-01-1/server_recording"
+  },
+  "simulated": null
+}
