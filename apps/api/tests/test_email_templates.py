@@ -96,3 +96,41 @@ def test_every_email_shows_the_logo_from_the_site():
     ]
     for message in messages:
         assert '<img src="https://try.voicera.world/email/voicera-logo.png" alt=""' in message.html
+
+
+def _preview(html: str) -> str:
+    """The hidden inbox preview line, without the filler after it."""
+    start = html.index('opacity:0;">') + len('opacity:0;">')
+    return html[start : html.index(" &#847;", start)]
+
+
+def test_every_email_sets_its_inbox_preview():
+    code = templates.code_email("a@example.org", "123456", "signin", expires_minutes=10)
+    reset = templates.reset_email("a@example.org", "https://try.voicera.world/r", expires_hours=1)
+    invite = templates.invitation_email(
+        "a@example.org", inviter="Ravi", org_name="O", role_label="Admin", url="https://try.voicera.world/i", expires_days=7
+    )
+    assert _preview(code.html) == "Enter this code on the VoicEra page you came from."
+    assert _preview(reset.html).startswith("This link works once and expires in 1 hour.")
+    assert _preview(invite.html) == "Ravi added you as Admin. Accept to build and test voice agents with the team."
+    for message in (code, reset, invite):
+        assert "123456" not in _preview(message.html) and "https://" not in _preview(message.html)
+
+
+def test_inbox_preview_escapes_user_controlled_values():
+    message = templates.invitation_email(
+        "a@example.org",
+        inviter='Ravi <a href="https://evil.example">',
+        org_name="O",
+        role_label="Admin",
+        url="https://try.voicera.world/i",
+        expires_days=7,
+    )
+    assert _preview(message.html).startswith("Ravi &lt;a href=&quot;https://evil.example&quot;&gt; added you")
+
+
+def test_layout_holds_a_fixed_column_in_outlook():
+    message = templates.reset_email("a@example.org", "https://try.voicera.world/r", expires_hours=1)
+    assert '<!--[if mso]><table role="presentation" width="560"' in message.html
+    assert "max-width:560px" in message.html
+    assert 'mso-padding-alt:0' in message.html  # button keeps its padding and click area in Outlook
