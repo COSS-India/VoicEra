@@ -10,6 +10,7 @@ from pydantic import (
     EmailStr,
     Field,
     SerializerFunctionWrapHandler,
+    field_validator,
     model_serializer,
     model_validator,
 )
@@ -306,7 +307,7 @@ class AgentBehaviour(BaseModel):
     vad_idle: VadSettings = VadSettings()
 
 
-LanguageSwitchMode = Literal["lid", "llm_tool"]
+LanguageSwitchMode = Literal["lid", "dls", "hybrid"]
 
 
 class AgentLanguage(BaseModel):
@@ -315,12 +316,19 @@ class AgentLanguage(BaseModel):
     primary: str
     secondary: list[str] = []
     switch_mode: LanguageSwitchMode = Field(
-        default="llm_tool",
+        default="dls",
         description=(
             "How mid-call language switches happen when secondary languages "
-            "are configured: audio LID (model-server) or the LLM switch_language tool."
+            "are configured: audio LID, DLS, or both (hybrid)."
         ),
     )
+
+    @field_validator("switch_mode", mode="before")
+    @classmethod
+    def _legacy_llm_tool(cls, value: object) -> object:
+        if str(value or "").strip().lower() == "llm_tool":
+            return "dls"
+        return value
 
 
 KnowledgeBaseMode = Literal["tool", "context"]

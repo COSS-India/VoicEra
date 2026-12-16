@@ -90,6 +90,7 @@ export function AgentStackFields({
             onStackChange={onStackChange}
             switchMode={switchMode}
             onSwitchModeChange={onSwitchModeChange}
+            lidDeployed={catalogs.lidDeployed}
             catalogs={catalogs}
             selectableLanguages={selectableLanguages}
             stackSections={stackSections}

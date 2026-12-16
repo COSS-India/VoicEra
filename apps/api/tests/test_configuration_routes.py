@@ -174,6 +174,18 @@ def test_local_authenticated_false_when_model_missing():
     assert tts.json()["indic_orpheus"]["authenticated"] is False
 
 
+def test_lid_availability_reports_slot():
+    with patch("app.routers.configuration.lid_slot_deployed", return_value=True):
+        response = client.get("/api/v1/configuration/lid")
+    assert response.status_code == 200
+    assert response.json() == {"deployed": True}
+
+    with patch("app.routers.configuration.lid_slot_deployed", return_value=False):
+        response = client.get("/api/v1/configuration/lid")
+    assert response.status_code == 200
+    assert response.json() == {"deployed": False}
+
+
 def test_configuration_auth_routes_removed():
     assert client.get("/api/v1/configuration/auth").status_code == 404
     assert client.get("/api/v1/configuration/stt/auth/deepgram").status_code == 404

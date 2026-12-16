@@ -50,7 +50,7 @@ def test_validate_hi_ml_models():
     )
     validated = validate_agent_config(config)
     assert validated.language.primary == "hi"
-    assert validated.language.switch_mode == "llm_tool"
+    assert validated.language.switch_mode == "dls"
     assert set(validated.models) == {"hi", "ml"}
     assert validated.models["hi"].tts_config["voice"] == "alloy"
     assert validated.models["ml"].tts_config["voice"] == "shimmer"
@@ -79,6 +79,50 @@ def test_language_switch_mode_lid():
     )
     validated = validate_agent_config(config)
     assert validated.language.switch_mode == "lid"
+
+
+def test_language_switch_mode_hybrid():
+    config = AgentConfigPayload.model_validate(
+        {
+            "prompts": {
+                "system_prompt": "Helpful agent",
+                "greeting_message": "Namaste",
+            },
+            "language": {
+                "primary": "hi",
+                "secondary": ["ml"],
+                "switch_mode": "hybrid",
+            },
+            "models": {
+                "hi": _openai_stack(language="hi", voice="alloy"),
+                "ml": _openai_stack(language="ml", voice="shimmer"),
+            },
+        }
+    )
+    validated = validate_agent_config(config)
+    assert validated.language.switch_mode == "hybrid"
+
+
+def test_language_switch_mode_legacy_llm_tool_maps_to_dls():
+    config = AgentConfigPayload.model_validate(
+        {
+            "prompts": {
+                "system_prompt": "Helpful agent",
+                "greeting_message": "Namaste",
+            },
+            "language": {
+                "primary": "hi",
+                "secondary": ["ml"],
+                "switch_mode": "llm_tool",
+            },
+            "models": {
+                "hi": _openai_stack(language="hi", voice="alloy"),
+                "ml": _openai_stack(language="ml", voice="shimmer"),
+            },
+        }
+    )
+    validated = validate_agent_config(config)
+    assert validated.language.switch_mode == "dls"
 
 
 def test_validate_legacy_flat_models_only():

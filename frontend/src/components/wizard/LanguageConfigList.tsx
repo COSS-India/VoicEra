@@ -11,7 +11,13 @@ import { EMPTY_LANGUAGE_STACK, type LanguageStack } from "@/lib/language-stacks"
 import type { WizardCatalogs } from "@/lib/use-wizard-catalogs";
 import type { LanguagesMap } from "@/lib/catalog-types";
 
-export type LanguageSwitchMode = "lid" | "llm_tool";
+export type LanguageSwitchMode = "lid" | "dls" | "hybrid";
+
+const SWITCH_MODES: { id: LanguageSwitchMode; label: string; needsLid: boolean }[] = [
+  { id: "dls", label: "DLS", needsLid: false },
+  { id: "lid", label: "Audio LID", needsLid: true },
+  { id: "hybrid", label: "Hybrid", needsLid: true },
+];
 
 export interface LanguageConfigListProps {
   langs: string[];
@@ -29,6 +35,8 @@ export interface LanguageConfigListProps {
   stackSections?: StackEditorSection[];
   allowMultipleExpanded?: boolean;
   disabled?: boolean;
+  /** Show Audio LID and Hybrid only when the LID slot is deployed. */
+  lidDeployed?: boolean;
   /** The agent's greeting. When passed, each voice gets a play button that speaks it. */
   welcome?: string;
 }
@@ -46,14 +54,16 @@ export function LanguageConfigList({
   onPrimaryLangChange,
   onActiveLangChange,
   onStackChange,
-  switchMode = "llm_tool",
+  switchMode = "dls",
   onSwitchModeChange,
   catalogs,
   selectableLanguages,
   stackSections = ["stt", "llm", "tts"],
   disabled,
+  lidDeployed = false,
   welcome,
 }: LanguageConfigListProps) {
+  const switchOptions = SWITCH_MODES.filter((opt) => !opt.needsLid || lidDeployed);
   const resolvedPrimary = langs.includes(primaryLang) ? primaryLang : (langs[0] ?? "");
   const prevLangCountRef = useRef(langs.length);
   const cardsRef = useRef<HTMLDivElement>(null);
@@ -195,23 +205,18 @@ export function LanguageConfigList({
         <InfoTip text="The primary language opens the call. Each language keeps its own STT, TTS, and LLM when switching mid-call." />
       </header>
 
-      {langs.length > 1 && onSwitchModeChange ? (
+      {langs.length > 1 && onSwitchModeChange && lidDeployed ? (
         <div className="flex flex-col gap-2" data-testid="language-switch-mode">
           <div className="flex items-center gap-2">
             <span className="text-[13px] font-medium text-v-ink">Language switching</span>
-            <InfoTip text="Audio LID detects the spoken language before STT. LLM tool lets the model call switch_language when the user asks to change language." />
+            <InfoTip text="DLS lets the model switch when the user asks. Audio LID switches from speech before STT. Hybrid uses LID for confident speech, then DLS if the user asks to change language." />
           </div>
           <div
             role="radiogroup"
             aria-label="Language switching"
             className="inline-flex w-fit rounded-v-sm border border-v-line bg-v-soft/40 p-0.5"
           >
-            {(
-              [
-                { id: "lid", label: "Audio LID" },
-                { id: "llm_tool", label: "LLM tool" },
-              ] as const
-            ).map((opt) => {
+            {switchOptions.map((opt) => {
               const selected = switchMode === opt.id;
               return (
                 <button

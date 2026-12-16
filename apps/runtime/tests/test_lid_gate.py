@@ -155,14 +155,22 @@ class TestConfig(unittest.TestCase):
         availability.clear_deployed_cache()
 
     def test_agent_switch_mode(self) -> None:
-        self.assertEqual(agent_switch_mode({}), "llm_tool")
+        self.assertEqual(agent_switch_mode({}), "dls")
         self.assertEqual(
             agent_switch_mode({"config": {"language": {"switch_mode": "lid"}}}),
             "lid",
         )
         self.assertEqual(
+            agent_switch_mode({"config": {"language": {"switch_mode": "hybrid"}}}),
+            "hybrid",
+        )
+        self.assertEqual(
             agent_switch_mode({"config": {"language": {"switch_mode": "nope"}}}),
-            "llm_tool",
+            "dls",
+        )
+        self.assertEqual(
+            agent_switch_mode({"config": {"language": {"switch_mode": "llm_tool"}}}),
+            "dls",
         )
 
 

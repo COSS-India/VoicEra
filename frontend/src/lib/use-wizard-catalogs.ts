@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   getLanguages,
+  getLidAvailability,
   getLlmSettings,
   getSttSettings,
   getTtsSettings,
@@ -39,6 +40,8 @@ export interface WizardCatalogs {
   llmSettings: ProviderSettingsCatalog | null;
   loading: boolean;
   error: string;
+  /** True when model-server currently has a deployed LID slot. */
+  lidDeployed: boolean;
   /** Whether the languages differ from the ones this form started with — i.e.
    * the user changed them. Lives here (in the page) rather than in the stack
    * fields, which unmount while catalogs reload after a language change. */
@@ -68,6 +71,7 @@ export function useWizardCatalogs(
   const [llmSettings, setLlmSettings] = useState<ProviderSettingsCatalog | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [lidDeployed, setLidDeployed] = useState(false);
 
   const langKey = langIds.join(",");
   const [initialLangKey] = useState(langKey);
@@ -87,8 +91,9 @@ export function useWizardCatalogs(
       listTtsProviders(langIds),
       listLlmProviders(),
       listTelephonyProviders(),
+      getLidAvailability().catch(() => ({ deployed: false })),
     ])
-      .then(([langsRes, stt, tts, llm, tel]) => {
+      .then(([langsRes, stt, tts, llm, tel, lid]) => {
         if (cancelled) return;
         setLanguages(langsRes.languages);
         setSttProviders(stt);
@@ -96,6 +101,7 @@ export function useWizardCatalogs(
         setLlmProviders(llm);
         // Delivery only offers providers that can actually place a call.
         setTelephonyProviders(filterToAuthenticated(tel));
+        setLidDeployed(lid.deployed === true);
       })
       .catch((err) => {
         if (!cancelled) setError(err instanceof Error ? err.message : "Failed to load catalogs.");
@@ -230,6 +236,7 @@ export function useWizardCatalogs(
       llmSettings,
       loading,
       error,
+      lidDeployed,
       langsChanged,
     }),
     [
@@ -245,6 +252,7 @@ export function useWizardCatalogs(
       llmSettings,
       loading,
       error,
+      lidDeployed,
       langsChanged,
     ],
   );
