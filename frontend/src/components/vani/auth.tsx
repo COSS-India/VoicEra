@@ -260,8 +260,8 @@ export function Forgot() {
   };
   if (sent) {
     return (
-      <AuthShell title="Check your email" subtitle={<>If an account exists for <b className="ink">{email}</b>, a reset link is on its way. It works once and expires in an hour.</>} aside={false}>
-        <p style={{ fontSize: 13 }}>We don&apos;t say whether an address has an account. That keeps the list private.</p>
+      <AuthShell title="Check your email" subtitle={<>If <b className="ink">{email}</b> has an account, a password reset link is on its way. The link can be used once and expires in 1 hour.</>} aside={false}>
+        <p style={{ fontSize: 13 }}>It may take a few minutes to arrive. Check your spam or promotions folder, and confirm you entered the correct email address.</p>
         <DemoInbox email={email} kinds={["reset"]} label="Open the reset link" />
         <Link href="/vani/signin" className="mt-6 inline-flex items-center gap-1.5" style={{ fontSize: 13 }}><ArrowLeft size={14} /> Back to sign in</Link>
       </AuthShell>
