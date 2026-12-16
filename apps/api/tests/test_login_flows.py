@@ -361,17 +361,61 @@ def test_invitations_are_capped_per_organisation_per_day(client, monkeypatch):
 def test_invitation_email_names_the_inviter_and_escapes_the_organisation(client, secure_db, mail_outbox):
     secure_db["Users"].update_one({"email": "Lead@Adopter.Example"}, {"$set": {"name": "Ravi Kumar"}})
     secure_db["Organizations"].update_one({"org_id": "orga01"}, {"$set": {"name": "<a href='https://evil.example'>A</a>"}})
-    r = _invite(client, "asha@example.org", send_email=True)
+    r = _invite(client, "asha@example.org")
     assert r.status_code == 201 and r.json()["email_sent"] is True
     message = mail_outbox[-1]
     assert message.to == "asha@example.org" and message.tag == "invitation"
     assert message.subject.startswith("Ravi Kumar invited you to")
-    assert "<a href='https://evil.example'>" not in message.html and r.json()["invite_url"] in message.text
+    assert "<a href='https://evil.example'>" not in message.html and "/signup?invite=" in message.text
 
 
-def test_joining_by_invitation_marks_the_email_verified(client, secure_db):
+def _emailed_token(mail_outbox) -> str:
+    import re
+
+    return re.search(r"invite=([\w-]+)", mail_outbox[-1].text).group(1)
+
+
+def test_with_email_set_up_the_invite_is_only_emailed(client, mail_outbox):
+    """The inviter never sees the link, so opening it proves the inbox (pre-hijack fix)."""
+    r = _invite(client, "asha@example.org", send_email=False)
+    assert r.status_code == 201 and r.json()["email_sent"] is True and r.json()["invite_url"] is None
+    assert [m.to for m in mail_outbox] == ["asha@example.org"]
+
+
+def test_a_failed_invitation_email_withdraws_the_invitation(client, monkeypatch, mail_outbox):
+    from app.services import mail
+
+    monkeypatch.setattr(mail, "send", lambda _message: False)
+    r = _invite(client, "asha@example.org")
+    assert r.status_code == 502 and "couldn't send the invitation" in r.json()["detail"]
+    owner = create_access_token({"sub": "Lead@Adopter.Example", "org_id": "orga01", "role": "super_admin"})
+    assert client.get("/api/v1/members/invitations", headers=_bearer(owner)).json() == []
+
+
+def test_joining_by_an_emailed_invitation_marks_the_email_verified(client, secure_db, mail_outbox):
+    _invite(client, "new.joiner@example.org")
+    assert client.post(
+        "/api/v1/members/join",
+        json={"email": "new.joiner@example.org", "password": PASSWORD, "invite_token": _emailed_token(mail_outbox)},
+    ).status_code == 201
+    assert secure_db["Users"].find_one({"email": "new.joiner@example.org"})["email_verified_at"]
+
+
+def test_an_invitation_from_before_email_only_invites_is_not_proof(client, secure_db, mail_outbox):
+    """Older invitations were emailed and also shown to the inviter, so they prove nothing."""
+    _invite(client, "new.joiner@example.org")
+    secure_db["Invitations"].update_one({"email": "new.joiner@example.org"}, {"$unset": {"email_only": ""}})
+    assert client.post(
+        "/api/v1/members/join",
+        json={"email": "new.joiner@example.org", "password": PASSWORD, "invite_token": _emailed_token(mail_outbox)},
+    ).status_code == 201
+    assert "email_verified_at" not in secure_db["Users"].find_one({"email": "new.joiner@example.org"})
+
+
+def test_joining_by_a_shared_link_does_not_verify_the_email(client, secure_db):
+    """Without email the inviter shares the link, so joining proves nothing about the inbox."""
     token = _token(_invite(client, "new.joiner@example.org"))
     assert client.post(
         "/api/v1/members/join", json={"email": "new.joiner@example.org", "password": PASSWORD, "invite_token": token}
     ).status_code == 201
-    assert secure_db["Users"].find_one({"email": "new.joiner@example.org"})["email_verified_at"]
+    assert "email_verified_at" not in secure_db["Users"].find_one({"email": "new.joiner@example.org"})

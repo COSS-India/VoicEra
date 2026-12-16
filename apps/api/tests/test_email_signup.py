@@ -178,15 +178,27 @@ def test_a_weak_password_does_not_use_up_the_token(client, mail_outbox):
     assert _signup(client, NEW, token).status_code == 201
 
 
-def test_an_existing_account_adds_an_organisation_without_its_password(client, mail_outbox, secure_db):
-    """A3: the confirmed email is the proof; the password stays as it was."""
+def test_a_verified_account_adds_an_organisation_without_its_password(client, mail_outbox, secure_db):
+    """A3: the confirmed email is the proof; a verified account's password stays as it was."""
+    secure_db["Users"].update_one({"email": EXISTING}, {"$set": {"email_verified_at": "2026-12-01"}})
     token = _confirmed(client, mail_outbox, EXISTING)["email_verification_token"]
     r = _signup(client, EXISTING, token, password=None, org="Second Helpline")
     assert r.status_code == 201, r.text
     assert {"org1", r.json()["org_id"]} <= {o["org_id"] for o in r.json()["organisations"]}
     assert secure_db["Memberships"].count_documents({"email": EXISTING}) == 2
+    assert verify_password(EXISTING_PASSWORD, secure_db["Users"].find_one({"email": EXISTING})["password"])
+
+
+def test_an_unverified_account_loses_the_password_it_was_created_with(client, mail_outbox, secure_db):
+    """Pre-hijack: someone made the account for this address without owning it.
+    When the owner signs up with a code, that person's password stops working."""
+    token = _confirmed(client, mail_outbox, EXISTING)["email_verification_token"]
+    r = _signup(client, EXISTING, token, password=None, org="Owner's Org")
+    assert r.status_code == 201, r.text
     user = secure_db["Users"].find_one({"email": EXISTING})
-    assert verify_password(EXISTING_PASSWORD, user["password"]) and user["email_verified_at"]
+    assert "password" not in user and user["email_verified_at"] and user["password_changed_at"]
+    squatter = client.post("/api/v1/users/login", json={"email": EXISTING, "password": EXISTING_PASSWORD})
+    assert squatter.status_code == 401
 
 
 def test_auth_options_report_the_verification_setting(client, monkeypatch):

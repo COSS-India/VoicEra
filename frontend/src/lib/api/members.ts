@@ -35,9 +35,9 @@ export interface Invitation {
 }
 
 export interface CreatedInvitation extends Invitation {
-  /** One-time link; shown only now, never again. */
-  invite_url: string;
-  /** Why the email wasn't sent, when it wasn't. */
+  /** One-time link, only when email isn't set up (it's emailed otherwise); shown once. */
+  invite_url: string | null;
+  /** Why the link has to be shared by hand. */
   email_note?: string | null;
 }
 
@@ -48,10 +48,11 @@ export interface InvitationLookup extends Invitation {
   account_exists: boolean;
 }
 
-export async function createInvitation(email: string, role: string, sendEmail: boolean): Promise<CreatedInvitation> {
+/** Invite someone. With email set up the API emails the link and never returns it. */
+export async function createInvitation(email: string, role: string): Promise<CreatedInvitation> {
   return apiFetch<CreatedInvitation>("/members/invitations", {
     method: "POST",
-    body: JSON.stringify({ email, role, send_email: sendEmail }),
+    body: JSON.stringify({ email, role }),
   });
 }
 

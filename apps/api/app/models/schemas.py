@@ -144,11 +144,11 @@ class MemberJoin(BaseModel):
 
 
 class InvitationCreate(BaseModel):
-    """Invite someone by email with a role; optionally email them the link."""
+    """Invite someone by email with a role. The API emails it whenever email is set up."""
 
     email: NormalizedEmail
     role: Role = "member"
-    send_email: bool = False
+    send_email: bool = False  # ignored; kept so older clients aren't rejected
 
 
 class MemberListItem(BaseModel):

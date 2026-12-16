@@ -112,7 +112,9 @@ def _check_daily_cap(org_id: str, now: datetime) -> None:
 
 
 def mark_email_sent(invite_id: str) -> None:
-    get_database()[COLLECTION].update_one({"invite_id": invite_id}, {"$set": {"email_sent": True}})
+    """The link went only to the inbox (never shown to the inviter), so joining with
+    it proves the address. Invitations from before this rule lack ``email_only``."""
+    get_database()[COLLECTION].update_one({"invite_id": invite_id}, {"$set": {"email_sent": True, "email_only": True}})
 
 
 def list_pending(org_id: str) -> list[dict[str, Any]]:

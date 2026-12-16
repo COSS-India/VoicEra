@@ -64,10 +64,12 @@ def join_organisation(
     *,
     name: str | None = None,
     ip: str | None = None,
+    email_proven: bool = False,
 ) -> dict[str, Any]:
     """Accept an invitation: create the account (or verify its password) and add the membership.
 
     An existing account's password check goes through the sign-in lockout.
+    ``email_proven`` (the invitation was emailed) marks the address verified.
     Statuses: success, fail (400), locked (429, with retry_after), weak_password (422).
     """
     try:
@@ -107,9 +109,11 @@ def join_organisation(
                 }
             login_guard.clear(email)
             email = str(existing_user["email"])
-            from app.services.user_service import mark_email_verified  # local import: user_service imports this module
+            if email_proven:
+                # Local import: user_service imports this module.
+                from app.services.user_service import mark_email_verified
 
-            mark_email_verified(email)
+                mark_email_verified(email)
             if memberships.find_one({"email": email, "org_id": org_id}):
                 return {"status": "fail", "message": "User is already a member of this organization"}
             if display_name and not existing_user.get("name"):
@@ -118,16 +122,16 @@ def join_organisation(
             problem = password_problem(password)
             if problem:
                 return {"status": "weak_password", "message": problem}
-            users.insert_one(
-                {
-                    "email": email,
-                    "password": get_password_hash(password),
-                    "name": display_name,
-                    "created_at": now,
-                    "default_org_id": org_id,
-                    "email_verified_at": now,  # the invitation link proved the address
-                }
-            )
+            new_user: dict[str, Any] = {
+                "email": email,
+                "password": get_password_hash(password),
+                "name": display_name,
+                "created_at": now,
+                "default_org_id": org_id,
+            }
+            if email_proven:
+                new_user["email_verified_at"] = now
+            users.insert_one(new_user)
 
         memberships.insert_one(
             {

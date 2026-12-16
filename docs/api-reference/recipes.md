@@ -176,10 +176,10 @@ Browser websocket sessions create a `call_type: web` CallLog, so they produce tr
 curl -X POST "$API/api/v1/members/invitations" \
   -H "Authorization: Bearer $TOKEN" \
   -H 'Content-Type: application/json' \
-  -d '{"email": "colleague@example.com", "role": "member", "send_email": true}'
+  -d '{"email": "colleague@example.com", "role": "member"}'
 ```
 
-The response carries a one-time `invite_url`; with email set up it is also emailed. The person opens it and joins through `POST /api/v1/members/join`. Requires `admin` or `super_admin`. See [Multi-tenancy and roles](../developer/reference/multi-tenancy) for who can promote or remove members.
+With email set up, the invitation is emailed and the response has no link (`invite_url` is `null`), so only the inbox owner can use it. Without email, the response carries a one-time `invite_url` to share by hand. The person opens it and joins through `POST /api/v1/members/join`. Requires `admin` or `super_admin`. See [Multi-tenancy and roles](../developer/reference/multi-tenancy) for who can promote or remove members.
 
 ### Start a campaign
 

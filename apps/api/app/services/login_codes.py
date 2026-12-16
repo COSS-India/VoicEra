@@ -238,7 +238,7 @@ def sign_in_with_code(email: str, code: str, ip: str | None) -> dict[str, Any]:
     if user is None:  # only possible by guessing a code that was never sent
         raise CodeError("code_expired", CODE_EXPIRED_MESSAGE)
     email = str(user["email"])
-    user_service.mark_email_verified(email)
+    user_service.claim_email(email)
     active, reason = user_service._resolve_active_membership(email, user)
     if not active:
         raise CodeError("no_organisation", reason or "Your account has no active workspace.", 403)

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Mail, Search, Trash2, UserPlus, Users } from "lucide-react";
+import { Mail, Search, Trash2, TriangleAlert, UserPlus, Users } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
 import { Spinner } from "@/components/ui/Spinner";
@@ -129,7 +129,6 @@ function InviteDialog({
   const options = grantableRoles(roles, callerIsSuperAdmin);
   const [email, setEmail] = useState("");
   const [role, setRole] = useState("member");
-  const [sendEmail, setSendEmail] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [created, setCreated] = useState<CreatedInvitation | null>(null);
@@ -142,7 +141,7 @@ function InviteDialog({
     setSubmitting(true);
     setError("");
     try {
-      const res = await createInvitation(email.trim(), chosen.id, sendEmail);
+      const res = await createInvitation(email.trim(), chosen.id);
       setCreated(res);
       onInvited();
     } catch (err) {
@@ -155,30 +154,39 @@ function InviteDialog({
   if (created) {
     return (
       <Dialog open onClose={onClose} widthClassName="max-w-lg">
-        <DialogHeader title="Invitation ready" subtitle={`${created.email} · ${created.role_label}`} onClose={onClose} />
+        <DialogHeader
+          title={created.email_sent ? "Invitation sent" : "Invite link ready"}
+          subtitle={`${created.email} · ${created.role_label}`}
+          onClose={onClose}
+        />
         <div className="flex flex-col gap-4 p-5 text-left">
-          <div className="flex flex-col gap-2">
-            <Label>One-time invite link</Label>
-            <InviteLinkCopy link={absoluteLink(created.invite_url)} />
-            <span className="text-xs font-light leading-relaxed text-v-muted">
-              Copy it now: it won&apos;t be shown again. It expires in 7 days and works once, only for{" "}
-              <span className="font-medium text-v-fg">{created.email}</span>.
-            </span>
-          </div>
           {created.email_sent ? (
             <div className="flex items-start gap-2 rounded-v-md border border-v-line bg-v-ok-tint px-3.5 py-2.5 text-[13px] text-v-ok-ink">
               <Mail className="mt-0.5 size-4 shrink-0" strokeWidth={1.75} />
-              The invite was also emailed to {created.email}.
+              <span>
+                Invite emailed to <span className="font-medium">{created.email}</span>. The link works once, only for
+                them, and expires in 7 days.
+              </span>
             </div>
           ) : (
-            <div className="flex items-start gap-2 rounded-v-md border border-v-line bg-v-surface-sunk px-3.5 py-2.5 text-[13px] text-v-body">
-              <Mail className="mt-0.5 size-4 shrink-0 text-v-muted" strokeWidth={1.75} />
+            <div className="flex items-start gap-2 rounded-v-md border border-v-warn-tint bg-v-warn-tint px-3.5 py-2.5 text-[13px] text-v-warn-ink">
+              <TriangleAlert className="mt-0.5 size-4 shrink-0" strokeWidth={1.75} />
               <span>
-                No email was sent{created.email_note ? `: ${created.email_note}` : "."} Share the link with them
-                yourself.
+                No email was sent{created.email_note ? `: ${created.email_note}` : "."} Share the link below with
+                them yourself.
               </span>
             </div>
           )}
+          {created.invite_url ? (
+            <div className="flex flex-col gap-2">
+              <Label>One-time invite link</Label>
+              <InviteLinkCopy link={absoluteLink(created.invite_url)} />
+              <span className="text-xs font-light leading-relaxed text-v-muted">
+                Copy it now: it won&apos;t be shown again. It expires in 7 days and works once, only for{" "}
+                <span className="font-medium text-v-fg">{created.email}</span>.
+              </span>
+            </div>
+          ) : null}
           <div className="flex justify-end gap-2 pt-1">
             <Button
               size="sm"
@@ -269,15 +277,6 @@ function InviteDialog({
             </div>
           ) : null}
         </fieldset>
-        <label className="flex cursor-pointer items-center gap-2.5 text-[13px] text-v-body">
-          <input
-            type="checkbox"
-            checked={sendEmail}
-            onChange={(e) => setSendEmail(e.target.checked)}
-            className="size-4 cursor-pointer accent-v-accent"
-          />
-          Also send the invite by email
-        </label>
         {error ? <span className="text-[12.5px] text-v-danger">{error}</span> : null}
         <div className="flex justify-end gap-2">
           <Button type="button" size="sm" variant="ghost" onClick={onClose} disabled={submitting}>

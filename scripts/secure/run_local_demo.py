@@ -181,7 +181,11 @@ async def _invite_and_join(client, headers: dict[str, str], email: str, password
     r = await client.post("/members/invitations", headers=headers, json={"email": email, "role": role})
     if r.status_code >= 400:
         raise RuntimeError(f"Inviting {email} as {role} failed: {r.text}")
-    token = r.json()["invite_url"].split("invite=", 1)[1]
+    link = r.json().get("invite_url")
+    if not link:
+        # With email set up, invitations are only emailed; the demo needs the link.
+        raise RuntimeError("Run the demo with email off (EMAIL_PROVIDER=none) so invitation links are returned.")
+    token = link.split("invite=", 1)[1]
     r = await client.post("/members/join", json={"email": email, "password": password, "invite_token": token})
     if r.status_code >= 400:
         raise RuntimeError(f"{email} joining as {role} failed: {r.text}")

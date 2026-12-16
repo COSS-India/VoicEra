@@ -70,6 +70,8 @@ async def join_organisation(body: MemberJoin, request: Request) -> dict[str, Any
         invitation["role"],
         name=body.name,
         ip=_client_ip(request),
+        # Only an emailed link proves the address; a shared one was seen by the inviter.
+        email_proven=bool(invitation.get("email_only")),
     )
     if result["status"] == "locked":
         raise HTTPException(
@@ -112,7 +114,13 @@ async def create_invitation(
     body: InvitationCreate,
     current_user: dict[str, Any] = Depends(get_current_user),
 ) -> dict[str, Any]:
-    """Invite a person with a role. Returns the one-time link; optionally emails it."""
+    """Invite a person with a role.
+
+    With email set up, the invitation is always emailed and the link is never
+    returned, so opening it proves the person owns that inbox. Without email,
+    the link is returned for the inviter to share, and joining with it doesn't
+    count as proof of the address.
+    """
     org_id = _require_active_org(current_user)
     caller_email = str(current_user["email"])
     caller_role = rbac.membership_role(caller_email, org_id) or str(current_user.get("role") or "")
@@ -123,27 +131,25 @@ async def create_invitation(
     except invitation_service.InvitationError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
     url = invitation_service.invite_url(token)
-    email_sent = False
-    email_note = None
-    if body.send_email:
-        if not mail.is_configured():
-            email_note = "Email isn't set up on this VoicEra yet. Copy the link and send it yourself."
-        else:
-            org = org_service.get_organisation(org_id) or {}
-            inviter = (user_service.find_user(caller_email) or {}).get("name") or caller_email
-            message = templates.invitation_email(
-                str(body.email),
-                inviter=str(inviter),
-                org_name=str(org.get("name") or org_id),
-                role_label=invitation["role_label"],
-                url=url,
-                expires_days=invitation_service.INVITE_TTL.days,
+    email_sent = mail.is_configured()
+    if email_sent:
+        org = org_service.get_organisation(org_id) or {}
+        inviter = (user_service.find_user(caller_email) or {}).get("name") or caller_email
+        message = templates.invitation_email(
+            str(body.email),
+            inviter=str(inviter),
+            org_name=str(org.get("name") or org_id),
+            role_label=invitation["role_label"],
+            url=url,
+            expires_days=invitation_service.INVITE_TTL.days,
+        )
+        if not await run_in_threadpool(mail.send, message):
+            invitation_service.revoke(org_id, invitation["invite_id"])
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="We couldn't send the invitation just now. Try again in a minute.",
             )
-            email_sent = await run_in_threadpool(mail.send, message)
-            if email_sent:
-                invitation_service.mark_email_sent(invitation["invite_id"])
-            else:
-                email_note = "The email couldn't be sent. Copy the link and send it yourself."
+        invitation_service.mark_email_sent(invitation["invite_id"])
     audit_log.record(
         org_id,
         entity_type="member",
@@ -154,7 +160,14 @@ async def create_invitation(
         entity_name=str(body.email),
         detail=f"role={body.role} email_sent={email_sent}",
     )
-    return {**invitation, "email_sent": email_sent, "email_note": email_note, "invite_url": url}
+    if email_sent:
+        return {**invitation, "email_sent": True, "email_note": None, "invite_url": None}
+    return {
+        **invitation,
+        "email_sent": False,
+        "email_note": "email isn't set up on this VoicEra",
+        "invite_url": url,
+    }
 
 
 @router.get("/invitations")
