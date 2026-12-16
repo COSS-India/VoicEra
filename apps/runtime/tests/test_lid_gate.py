@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import os
 import unittest
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 from pipecat.audio.vad.vad_analyzer import VADState
 from pipecat.frames.frames import Frame, InputAudioRawFrame
@@ -12,6 +13,7 @@ from pipecat.processors.frame_processor import FrameDirection
 
 from apps.runtime.services.language_switch.frames import LanguageSwitchFrame
 from apps.runtime.services.lid.backends.http import HttpLidBackend
+from apps.providers import availability
 from apps.runtime.services.lid.config import (
     LidSettings,
     agent_switch_mode,
@@ -122,6 +124,35 @@ class TestConfig(unittest.TestCase):
             self.assertEqual(settings.url, "http://127.0.0.1:8100/v1")
             self.assertEqual(settings.path, "/audio/lid")
             self.assertEqual(settings.min_seconds, 1.5)
+
+    def test_enabled_when_live_v1_models_lists_lid(self) -> None:
+        availability.clear_deployed_cache()
+        body = json.dumps(
+            {
+                "object": "list",
+                "data": [{"id": "bhashalid", "object": "model", "kind": "lid"}],
+            }
+        ).encode()
+        mock_resp = MagicMock()
+        mock_resp.read.return_value = body
+        mock_resp.__enter__.return_value = mock_resp
+        mock_resp.__exit__.return_value = None
+        with patch.dict(
+            os.environ,
+            {"MODEL_SERVER_URL": "http://host.docker.internal:8100/v1"},
+            clear=False,
+        ):
+            with patch("urllib.request.urlopen", return_value=mock_resp) as urlopen:
+                settings = load_lid_settings()
+        assert settings is not None
+        self.assertEqual(settings.url, "http://host.docker.internal:8100/v1")
+        self.assertEqual(settings.path, "/audio/lid")
+        urlopen.assert_called()
+        self.assertEqual(
+            urlopen.call_args.args[0],
+            "http://host.docker.internal:8100/v1/models",
+        )
+        availability.clear_deployed_cache()
 
     def test_agent_switch_mode(self) -> None:
         self.assertEqual(agent_switch_mode({}), "llm_tool")

@@ -55,10 +55,13 @@ def deployed_llm_model_ids() -> frozenset[str]:
 
 
 def lid_slot_deployed() -> bool:
-    """True when model-server has a deployed LID slot model (GET /models)."""
-    return any(
-        kind == "lid" and deployed for _entry_id, kind, deployed in _cached_catalogue_entries()
-    )
+    """True when model-server currently lists a live LID model.
+
+    Same live list STT/TTS use: ``{MODEL_SERVER_URL}/models`` (``/v1/models``
+    when compose sets the OpenAI base). That list only contains models that
+    can be called right now, so a ``kind == "lid"`` entry means the slot is on.
+    """
+    return any(kind == "lid" for _entry_id, kind, _deployed in _cached_catalogue_entries())
 
 
 def is_authenticated(provider: str, configured: AbstractSet[str]) -> bool:
