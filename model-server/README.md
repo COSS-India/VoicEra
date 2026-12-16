@@ -1,12 +1,12 @@
 # Model server
 
-> Optional self-hosted STT, TTS, and LLM behind one gateway.
+> Optional self-hosted STT, TTS, LLM, and LID behind one gateway.
 
 [![Gateway](https://img.shields.io/badge/gateway-8100-blue.svg)](#gateway)
 [![GPU](https://img.shields.io/badge/GPU-NVIDIA-76B900.svg?logo=nvidia&logoColor=white)](#gpu)
 [![Optional](https://img.shields.io/badge/status-optional-lightgrey.svg)](#)
 
-Three slots — STT, TTS, LLM — each running whichever model you selected, without the gateway knowing which one.
+Four slots — STT, TTS, LLM, LID — each running whichever model you selected, without the gateway knowing which one.
 
 ```
 model-server/
@@ -19,11 +19,13 @@ model-server/
 │   └── higgs-tts-3/
 ├── llm/                   language-model slot        :8003 (internal)
 │   └── qwen3.5-4b/
+├── lid/                   language-ID slot           :8004 (internal, CPU)
+│   └── bhashalid/
 ├── models.yaml            catalogue of every model, served at /models
 └── tests/                 run without a GPU
 ```
 
-Three **slots**, each holding as many **models** as you have folders for. A slot
+Four **slots**, each holding as many **models** as you have folders for. A slot
 is one container on a fixed port; which model fills it is a folder name in
 `.env`. Adding a model is adding a folder — no service, no port, no gateway
 change, which is what makes swapping one a one-line edit rather than a project.
@@ -53,17 +55,19 @@ docker compose -f compose.model-server.yml up -d --build
   Choose [1]:
 ```
 
-The list is the folders in `stt/`, `tts/` and `llm/` — so a model you add shows
-up in the installer without anyone editing the installer. Set `STT_MODEL`,
-`TTS_MODEL` or `LLM_MODEL` in the environment to skip a menu and run unattended.
+The list is the folders in `stt/`, `tts/`, `llm/` and `lid/` — so a model you add
+shows up in the installer without anyone editing the installer. Set `STT_MODEL`,
+`TTS_MODEL`, `LLM_MODEL` or `LID_MODEL` in the environment to skip a menu and run
+unattended.
 
 `.env` answers two separate questions:
 
 ```bash
-COMPOSE_PROFILES=stt,tts      # which slots run at all
+COMPOSE_PROFILES=stt,tts,lid  # which slots run at all
 STT_MODEL=indic-conformer     # which folder under stt/ fills the slot
 TTS_MODEL=indic-parler
 LLM_MODEL=qwen3.5-4b
+LID_MODEL=bhashalid
 ```
 
 The profile is the slot name, never a model name. Keeping those jobs apart is
@@ -88,6 +92,7 @@ about what is running.
 | `POST /v1/audio/transcriptions` | speech to text, one segment per request |
 | `WS /v1/asr/ws` | speech to text, incremental — when the deployed model serves it |
 | `POST /v1/audio/speech` | text to speech |
+| `POST /v1/audio/lid` | spoken language ID (LID slot) |
 | `POST /v1/chat/completions` | LLM, when a model is deployed |
 | `GET /models` | every model, and which are running |
 | `GET /v1/models` | OpenAI-compatible: only what can be called right now |

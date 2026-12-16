@@ -236,6 +236,8 @@ export interface AgentForm {
   langs: string[];
   /** Default language for prompts and multilingual settings — independent of `langs` order. */
   primaryLang: string;
+  /** Mid-call language switch: audio LID or LLM tool (only used when langs.length > 1). */
+  switchMode: "lid" | "llm_tool";
   /** Full STT/TTS/LLM stack per configured language — mirrors `config.models[lang]`. */
   languageStacks: Record<string, LanguageStack>;
   /** Which language badge is selected in the stack editor. */
@@ -276,6 +278,7 @@ export const DEFAULT_FORM: AgentForm = {
   kbDocs: [],
   langs: ["hi"],
   primaryLang: "hi",
+  switchMode: "llm_tool",
   languageStacks: { hi: { ...EMPTY_LANGUAGE_STACK } },
   activeLang: "hi",
   bufferMs: 50,

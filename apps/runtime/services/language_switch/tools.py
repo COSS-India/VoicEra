@@ -18,6 +18,7 @@ from apps.runtime.services.language_switch.switcher import (
     ModelLLMSwitcher,
     ModelServiceSwitcher,
 )
+from apps.runtime.services.lid.config import agent_switch_mode
 
 
 def _append_tools(context: LLMContext, tools: list[Any]) -> None:
@@ -51,14 +52,23 @@ def configure_language_switching(
     llm_switcher: ModelLLMSwitcher | ModelServiceSwitcher,
     agent_id: str | None = None,
 ) -> None:
-    """Register ``switch_language`` when the agent has multiple languages.
+    """Register ``switch_language`` when multi-lang and ``switch_mode=llm_tool``.
 
     The tool only emits a ``LanguageSwitchFrame`` into the pipeline. Each
-    switcher applies the switch when it sees that frame.
+    switcher applies the switch when it sees that frame. Audio LID agents
+    (``switch_mode=lid``) do not get this tool.
     """
     del stt_switcher, tts_switcher  # kept in signature for call-site uniformity
     languages = configured_languages(agent)
     if len(languages) <= 1:
+        return
+    if agent_switch_mode(agent) == "lid":
+        logger.info(
+            "Skipping switch_language tool (switch_mode=lid) agent_id={}",
+            agent_id,
+        )
+        if isinstance(llm_switcher, ModelLLMSwitcher):
+            llm_switcher.bind_context(context)
         return
 
     allowed = set(languages)
