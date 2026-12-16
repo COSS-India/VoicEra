@@ -264,7 +264,7 @@ def sign_up_user(user_data: UserCreate, *, ip: str | None = None) -> dict[str, A
                 {"$set": patch},
             )
             if verified:
-                claim_email(email)
+                mark_email_verified(email)
             is_first_login = existing_user.get("last_logged_in_at") is None
         else:
             email = user_data.email
@@ -509,8 +509,8 @@ def _reset_hash(token: str) -> str:
 
 
 def mark_email_verified(email: str) -> None:
-    """Record that this address was proven together with the account's current
-    password (a reset that just set it, or an emailed invitation joined with it).
+    """Record that the account's owner proved this address: a sign-in or sign-up
+    code, a reset link, or an emailed invitation. The password is left as it is.
 
     Only fills an empty field, so the first proof's time is kept.
     """
@@ -518,27 +518,6 @@ def mark_email_verified(email: str) -> None:
         {"email": email, "email_verified_at": None},
         {"$set": {"email_verified_at": datetime.now(timezone.utc).isoformat()}},
     )
-
-
-def claim_email(email: str) -> None:
-    """Record proof of the address by a code alone (code sign-in, or sign-up with
-    a confirmed email).
-
-    On an account that never proved its address, whoever created it may not own
-    the address, so the password they chose is removed and their sessions end
-    (account pre-hijacking). The owner signs in with codes or sets a password
-    through "Forgot password?". Accounts already verified are left as they are.
-    """
-    result = get_database()["Users"].update_one(
-        {"email": email, "email_verified_at": None},
-        {
-            "$set": {"email_verified_at": datetime.now(timezone.utc).isoformat(), "password_changed_at": int(time.time())},
-            "$unset": {"password": ""},
-        },
-    )
-    if result.modified_count:
-        invalidate_cache()
-        logger.info("First proof of an unverified address: its password was removed and its sessions ended")
 
 
 def remove_legacy_reset_tokens() -> int:

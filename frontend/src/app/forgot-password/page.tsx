@@ -7,6 +7,7 @@ import { ResendCode } from "@/components/auth/ResendCode";
 import { Spinner } from "@/components/ui/Spinner";
 import { ApiError } from "@/lib/api-client";
 import { forgotPassword } from "@/lib/api/users";
+import { errorMessage } from "@/lib/error-message";
 import { clearResetEmail, readResetEmail } from "@/lib/reset-email";
 
 const RESEND_WAIT_MS = 30_000;
@@ -36,14 +37,14 @@ export default function ForgotPasswordPage() {
     setError("");
     try {
       await forgotPassword(target);
-      setTyped(target); // keep it for "Send again" once the hand-over is cleared
+      setTyped(target); // keep it for "Resend link" once the hand-over is cleared
       clearResetEmail();
       setSentTo(target);
       setResendAt(Date.now() + RESEND_WAIT_MS);
     } catch (err) {
       const retryAfter = err instanceof ApiError ? Number(err.data?.retry_after) : NaN;
       if (Number.isFinite(retryAfter)) setResendAt(Date.now() + retryAfter * 1000);
-      setError(err instanceof Error && err.message ? err.message : "Couldn't reach the server. Try again.");
+      setError(errorMessage(err, "Couldn't reach the server. Try again."));
     } finally {
       setSending(false);
     }
@@ -60,12 +61,16 @@ export default function ForgotPasswordPage() {
               <div className="flex flex-col gap-2">
                 <h2 className="m-0 text-3xl font-semibold tracking-tight">Check your email</h2>
                 <p className="m-0 text-sm font-light leading-relaxed text-v-muted">
-                  If an account uses <span className="font-medium text-v-fg">{sentTo}</span>, a reset link is on its way.
-                  It works once and expires in 1 hour.
+                  If <span className="font-medium text-v-fg">{sentTo}</span> has an account, a password reset link is on
+                  its way.
+                </p>
+                <p className="m-0 text-sm font-light leading-relaxed text-v-muted">
+                  The link can be used once and expires in 1 hour.
                 </p>
               </div>
               <p className="m-0 rounded-v-sm border border-v-line bg-v-soft/50 px-3.5 py-2.5 text-[12.5px] leading-relaxed text-v-muted">
-                Not there in a few minutes? Check spam or promotions, and make sure this is the email you signed up with.
+                It may take a few minutes to arrive. Check your spam or promotions folder, and confirm you entered the
+                correct email address.
               </p>
               {error ? (
                 <span role="alert" className="text-[12.5px] text-v-danger">
@@ -78,7 +83,14 @@ export default function ForgotPasswordPage() {
               >
                 Back to sign in
               </Link>
-              <ResendCode availableAt={resendAt} onResend={() => void send()} busy={sending} action="Send again" />
+              <ResendCode
+                availableAt={resendAt}
+                onResend={() => void send()}
+                busy={sending}
+                prompt=""
+                waiting="Resend available"
+                action="Resend link"
+              />
             </>
           ) : (
             <>

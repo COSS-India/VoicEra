@@ -189,16 +189,16 @@ def test_a_verified_account_adds_an_organisation_without_its_password(client, ma
     assert verify_password(EXISTING_PASSWORD, secure_db["Users"].find_one({"email": EXISTING})["password"])
 
 
-def test_an_unverified_account_loses_the_password_it_was_created_with(client, mail_outbox, secure_db):
-    """Pre-hijack: someone made the account for this address without owning it.
-    When the owner signs up with a code, that person's password stops working."""
+def test_an_unverified_account_keeps_its_password_and_becomes_verified(client, mail_outbox, secure_db):
+    """An account made before verification adds an organisation with a code; its
+    password keeps working and the address now counts as verified."""
     token = _confirmed(client, mail_outbox, EXISTING)["email_verification_token"]
     r = _signup(client, EXISTING, token, password=None, org="Owner's Org")
     assert r.status_code == 201, r.text
     user = secure_db["Users"].find_one({"email": EXISTING})
-    assert "password" not in user and user["email_verified_at"] and user["password_changed_at"]
-    squatter = client.post("/api/v1/users/login", json={"email": EXISTING, "password": EXISTING_PASSWORD})
-    assert squatter.status_code == 401
+    assert user["email_verified_at"] and verify_password(EXISTING_PASSWORD, user["password"])
+    login = client.post("/api/v1/users/login", json={"email": EXISTING, "password": EXISTING_PASSWORD})
+    assert login.status_code == 200
 
 
 def test_auth_options_report_the_verification_setting(client, monkeypatch):

@@ -10,5 +10,10 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["src/lib/landing-prompts.ts", "src/lib/tests/landing-prompts.test.ts"]
+  "include": [
+    "src/lib/landing-prompts.ts",
+    "src/lib/tests/landing-prompts.test.ts",
+    "src/lib/password-rules.ts",
+    "src/lib/tests/password-rules.test.ts"
+  ]
 }

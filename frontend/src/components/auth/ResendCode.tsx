@@ -13,6 +13,8 @@ type ResendCodeProps = {
   busy?: boolean;
   prompt?: string;
   action?: string;
+  /** Countdown text before the time; defaults to `action`. */
+  waiting?: string;
 };
 
 /**
@@ -30,6 +32,7 @@ function Countdown({
   busy = false,
   prompt = "Didn't get it?",
   action = "Resend code",
+  waiting = action,
 }: ResendCodeProps) {
   const [now, setNow] = useState(() => Date.now());
   const left = Math.max(0, Math.ceil((availableAt - now) / 1000));
@@ -45,10 +48,10 @@ function Countdown({
 
   return (
     <p className="m-0 text-center text-[12.5px] text-v-muted">
-      {prompt}{" "}
+      {prompt ? `${prompt} ` : null}
       {left > 0 ? (
         <span>
-          {action} in {clock(left)}
+          {waiting} in {clock(left)}
         </span>
       ) : (
         <button

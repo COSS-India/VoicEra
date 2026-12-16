@@ -25,7 +25,7 @@ Returns `UserLoginResponse`: `status`, `message`, `access_token`, `token_type`, 
 
 A new account's password must have 8+ characters, an uppercase letter, a number and a symbol (`422` with `code: weak_password`). What an existing email must prove depends on `EMAIL_VERIFICATION_REQUIRED`:
 
-* `true`: every sign-up needs `email_verification_token`. Without it the reply is `400` with `code: verification_required`; a used, expired or other address's token gets `400` with `code: verification_expired`. The token is the proof, so an existing account adds the organisation without its password. A verified account keeps its password. An account that never proved its email (created before verification, or by joining through a hand-shared invite link) loses the password it was created with, and its sessions end: whoever chose that password may not own the address. The owner signs in with codes or sets a password with `POST /users/forgot-password`.
+* `true`: every sign-up needs `email_verification_token`. Without it the reply is `400` with `code: verification_required`; a used, expired or other address's token gets `400` with `code: verification_expired`. The token is the proof, so an existing account adds the organisation without its password. The account keeps its password, and its email counts as verified from then on.
 * `false` (default): an existing account's password must match (`400` otherwise), and wrong passwords count toward the sign-in lockout (`429`). `email_verification_token` is ignored.
 
 Two sign-ups racing for one new address: the second gets `409` with `code: account_exists`.
@@ -100,7 +100,7 @@ Limits: one send every 30 seconds per address, 5 sends per address and 20 per ne
 
 ### `POST /users/login-code/verify`
 
-Public. Body `{ "email": "…", "code": "482913" }` (spaces and hyphens are ignored). Returns `UserLoginResponse` and marks the email verified. Each code allows 5 tries and works once. The first code sign-in to an account that never proved its email removes the password it was created with and ends its sessions, for the same reason as on sign-up. Errors carry `detail: {code, message}`: `wrong_code` (`400`, with `tries_left`), `code_expired` (`400`), `locked` (`429`), `no_organisation` (`403`). A code never creates an account.
+Public. Body `{ "email": "…", "code": "482913" }` (spaces and hyphens are ignored). Returns `UserLoginResponse` and marks the email verified. Each code allows 5 tries and works once. The account's password and other sessions are left as they are. Errors carry `detail: {code, message}`: `wrong_code` (`400`, with `tries_left`), `code_expired` (`400`), `locked` (`429`), `no_organisation` (`403`). A code never creates an account.
 
 ### `POST /users/forgot-password`
 

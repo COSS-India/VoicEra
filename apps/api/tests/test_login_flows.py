@@ -65,6 +65,13 @@ def test_wrong_password_and_unknown_email_get_the_same_message(client):
     assert wrong.json()["detail"] == unknown.json()["detail"] == "Incorrect email or password."
 
 
+def test_look_alike_email_is_refused_before_any_lookup(client):
+    """A Cyrillic "е" in place of the Latin one can't sign in as, or alongside, the real account."""
+    r = _login(client, "l\u0435ad@adopter.example")
+    assert r.status_code == 422
+    assert r.json()["detail"][0]["msg"].startswith("Enter a valid email address")
+
+
 def test_repeated_failures_lock_the_account_then_success_clears(client, secure_db):
     for _ in range(login_guard.MAX_PER_EMAIL):
         assert _login(client, "lead@adopter.example", "bad-password").status_code == 401

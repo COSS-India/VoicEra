@@ -4,11 +4,32 @@ from __future__ import annotations
 
 from typing import Annotated, Any, Literal, Optional
 
+from email_validator import EmailNotValidError, validate_email
 from pydantic import AfterValidator, BaseModel, ConfigDict, EmailStr, Field, model_validator
 
-# Emails identify accounts, so they are compared case-insensitively: every
-# request email is trimmed and lower-cased before it reaches a service.
-NormalizedEmail = Annotated[EmailStr, AfterValidator(lambda v: v.strip().lower())]
+_LOCAL_PART_MAX_LENGTH = 64  # RFC 5321
+
+
+def _canonical_email(value: str) -> str:
+    """One stored form per mailbox: lower-case, ASCII local part, punycode domain.
+
+    Non-ASCII local parts need SMTPUTF8, which many mail servers lack, and
+    allow look-alike accounts (Cyrillic "а" for Latin "a"). Domains are kept in
+    punycode so a look-alike domain shows as ``xn--...`` instead of passing as
+    the real one.
+    """
+    try:
+        info = validate_email(value.strip(), allow_smtputf8=False, check_deliverability=False)
+    except EmailNotValidError as exc:
+        raise ValueError(str(exc)) from exc
+    if len(info.local_part) > _LOCAL_PART_MAX_LENGTH:
+        raise ValueError(f"The part before the @ can be at most {_LOCAL_PART_MAX_LENGTH} characters.")
+    return info.ascii_email.lower()
+
+
+# Emails identify accounts, so every request email reaches a service in its
+# canonical form (see _canonical_email) and is compared case-insensitively.
+NormalizedEmail = Annotated[EmailStr, AfterValidator(_canonical_email)]
 
 Role = Literal[
     "super_admin",
