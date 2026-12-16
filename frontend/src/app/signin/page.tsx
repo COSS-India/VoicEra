@@ -14,6 +14,7 @@ import { ApiError, login } from "@/lib/api-client";
 import { getAuthOptions, requestSignInCode, verifySignInCode } from "@/lib/api/users";
 import type { LoginResponse } from "@/lib/api-types";
 import { DEMO_TOKEN, saveSession } from "@/lib/auth-storage";
+import { errorMessage } from "@/lib/error-message";
 import { landingAfterAuth } from "@/lib/first-run";
 import { saveResetEmail } from "@/lib/reset-email";
 import { consumeSessionExpiredFlag } from "@/lib/session-timeout";
@@ -23,10 +24,6 @@ const inputClass =
 const primaryButtonClass =
   "mt-0.5 flex w-full cursor-pointer items-center justify-center gap-2.5 rounded-v-sm bg-v-fg px-4.5 py-3.5 text-[15px] font-semibold text-white transition-colors hover:bg-v-accent disabled:cursor-not-allowed disabled:opacity-50";
 const linkButtonClass = "cursor-pointer font-medium text-v-accent hover:text-v-accent-deep disabled:opacity-50";
-
-function messageOf(err: unknown, fallback: string): string {
-  return err instanceof Error && err.message ? err.message : fallback;
-}
 
 export default function SignInPage() {
   const router = useRouter();
@@ -85,7 +82,7 @@ export default function SignInPage() {
       }
       finishSignIn(data, email);
     } catch (err) {
-      setError(messageOf(err, "Couldn't reach the server. Try again."));
+      setError(errorMessage(err, "Couldn't reach the server. Try again."));
       setSigningIn(false);
     }
   }
@@ -114,7 +111,7 @@ export default function SignInPage() {
         setCode("");
         setCodeInvalid(false);
       }
-      setError(messageOf(err, "We couldn't send the email just now. Try again, or sign in with your password."));
+      setError(errorMessage(err, "We couldn't send the email just now. Try again, or sign in with your password."));
     } finally {
       setSendingCode(false);
     }
@@ -128,7 +125,7 @@ export default function SignInPage() {
       finishSignIn(await verifySignInCode(codeEmail, digits), codeEmail);
     } catch (err) {
       setCodeInvalid(err instanceof ApiError && (err.code === "wrong_code" || err.code === "code_expired"));
-      setError(messageOf(err, "Couldn't reach the server. Try again."));
+      setError(errorMessage(err, "Couldn't reach the server. Try again."));
       setSigningIn(false);
     }
   }
@@ -224,7 +221,7 @@ export default function SignInPage() {
                 </button>
               </form>
 
-              <ResendCode availableAt={resendAt} onResend={() => void sendCode()} busy={sendingCode} />
+              <ResendCode availableAt={resendAt} onResend={() => void sendCode()} busy={sendingCode || signingIn} />
               <p className="m-0 text-center text-xs text-v-muted">
                 <button
                   type="button"

@@ -7,6 +7,7 @@ import { ResendCode } from "@/components/auth/ResendCode";
 import { Spinner } from "@/components/ui/Spinner";
 import { ApiError } from "@/lib/api-client";
 import { forgotPassword } from "@/lib/api/users";
+import { errorMessage } from "@/lib/error-message";
 import { clearResetEmail, readResetEmail } from "@/lib/reset-email";
 
 const RESEND_WAIT_MS = 30_000;
@@ -43,7 +44,7 @@ export default function ForgotPasswordPage() {
     } catch (err) {
       const retryAfter = err instanceof ApiError ? Number(err.data?.retry_after) : NaN;
       if (Number.isFinite(retryAfter)) setResendAt(Date.now() + retryAfter * 1000);
-      setError(err instanceof Error && err.message ? err.message : "Couldn't reach the server. Try again.");
+      setError(errorMessage(err, "Couldn't reach the server. Try again."));
     } finally {
       setSending(false);
     }

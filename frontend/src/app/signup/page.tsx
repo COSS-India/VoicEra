@@ -17,6 +17,7 @@ import { ApiError } from "@/lib/api/http";
 import type { AuthOptions } from "@/lib/api-types";
 import { saveSession } from "@/lib/auth-storage";
 import { DemoAgentNote } from "@/components/auth/DemoAgentNote";
+import { errorMessage } from "@/lib/error-message";
 import { landingAfterAuth } from "@/lib/first-run";
 import { passwordRulesMet } from "@/lib/password-rules";
 import { saveResetEmail } from "@/lib/reset-email";
@@ -42,10 +43,6 @@ const primaryButtonClass =
 
 const linkClass =
   "cursor-pointer font-medium text-v-accent hover:text-v-accent-deep disabled:cursor-not-allowed disabled:opacity-50";
-
-function messageOf(err: unknown, fallback: string): string {
-  return err instanceof Error && err.message ? err.message : fallback;
-}
 
 function ErrorLine({ message }: { message: string }) {
   return message ? (
@@ -106,9 +103,16 @@ export default function SignUpPage() {
 
 function SignUpPageInner() {
   const searchParams = useSearchParams();
-  const inviteToken = searchParams.get("invite");
+  // Read once: the invite token is stripped from the address bar right after.
+  const [inviteToken] = useState(() => searchParams.get("invite"));
   // Old shared links (/signup?org=<id>) no longer let anyone in.
   const legacyOrgLink = searchParams.has("org");
+
+  // Keep the invite token out of history and bookmarks; an emailed link proves the address.
+  useEffect(() => {
+    if (inviteToken) window.history.replaceState(null, "", "/signup");
+  }, [inviteToken]);
+
   // Until (or unless) these load, sign-up starts without a code; if the server
   // requires one it says so and the page asks for it then.
   const [options, setOptions] = useState<AuthOptions | null>(null);
@@ -466,7 +470,7 @@ function CreateOrganisationSignup({ verificationRequired }: { verificationRequir
         setResendAt(Date.now() + retryAfter * 1000);
         setStep("code");
       }
-      setError(messageOf(err, "We couldn't send the email just now. Try again in a minute."));
+      setError(errorMessage(err, "We couldn't send the email just now. Try again in a minute."));
     } finally {
       setSendingCode(false);
     }
@@ -482,7 +486,7 @@ function CreateOrganisationSignup({ verificationRequired }: { verificationRequir
       setStep("organisation");
     } catch (err) {
       setCodeInvalid(err instanceof ApiError && (err.code === "wrong_code" || err.code === "code_expired"));
-      setError(messageOf(err, "Couldn't reach the server. Try again."));
+      setError(errorMessage(err, "Couldn't reach the server. Try again."));
     } finally {
       setVerifying(false);
     }
@@ -519,7 +523,7 @@ function CreateOrganisationSignup({ verificationRequired }: { verificationRequir
       setCreatedOrg({ orgName: organisationName.trim(), next: landingAfterAuth(data.is_first_login) });
       setStep("done");
     } catch (err) {
-      const message = messageOf(err, "Couldn't reach the server. Try again.");
+      const message = errorMessage(err, "Couldn't reach the server. Try again.");
       const reason = err instanceof ApiError ? err.code : undefined;
       if (reason === "verification_required") {
         // Verification was switched on mid-way: confirm the email now.
@@ -694,7 +698,7 @@ function CreateOrganisationSignup({ verificationRequired }: { verificationRequir
           <ResendCode
             availableAt={resendAt}
             onResend={() => void sendCode()}
-            busy={sendingCode}
+            busy={sendingCode || verifying}
             prompt="Didn't get it? Check spam, or"
             action="resend the code"
           />

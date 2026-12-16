@@ -10,6 +10,7 @@ import { Spinner } from "@/components/ui/Spinner";
 import { ApiError } from "@/lib/api-client";
 import { checkResetLink, resetPassword } from "@/lib/api/users";
 import { saveSession } from "@/lib/auth-storage";
+import { errorMessage } from "@/lib/error-message";
 import { landingAfterAuth } from "@/lib/first-run";
 import { PASSWORD_MAX_LENGTH, passwordRulesMet } from "@/lib/password-rules";
 
@@ -23,10 +24,6 @@ const secondaryButtonClass =
 const EXPIRED_MESSAGE = "This link has expired. Reset links work once and last 1 hour.";
 
 type Phase = "checking" | "unreachable" | "missing" | "expired" | "ready" | "done";
-
-function messageOf(err: unknown, fallback: string): string {
-  return err instanceof Error && err.message ? err.message : fallback;
-}
 
 export default function ResetPasswordPage() {
   return (
@@ -74,7 +71,10 @@ function ResetPasswordInner() {
       })
       .catch((err) => {
         if (cancelled) return;
-        setPhase(err instanceof ApiError && err.code === "link_expired" ? "expired" : "unreachable");
+        // Any refusal (expired, or a link mangled into an invalid token) needs a new link;
+        // only network trouble, rate limits and server errors are worth retrying.
+        const refused = err instanceof ApiError && err.status < 500 && err.status !== 429;
+        setPhase(refused ? "expired" : "unreachable");
       });
     return () => {
       cancelled = true;
@@ -109,7 +109,7 @@ function ResetPasswordInner() {
       if (err instanceof ApiError && err.code === "link_expired") {
         setPhase("expired");
       } else {
-        setError(messageOf(err, "Couldn't save your password. Try again."));
+        setError(errorMessage(err, "Couldn't save your password. Try again."));
       }
       setSaving(false);
     }
