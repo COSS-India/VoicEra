@@ -8,9 +8,10 @@ from __future__ import annotations
 from typing import Any, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, Field
 
 from app.auth import get_current_user
+from app.models.schemas import NormalizedEmail
 from app.services import platform_service
 from app.services.platform_service import PlatformError
 from app.services.secure.keys import VaultKeyError
@@ -20,7 +21,7 @@ router = APIRouter(prefix="/platform", tags=["platform"])
 
 class AdopterCreate(BaseModel):
     name: str = Field(min_length=2, max_length=120)
-    owner_email: EmailStr
+    owner_email: NormalizedEmail
     owner_password: Optional[str] = Field(
         default=None, min_length=8, description="First password for a new owner account; omit if the user exists"
     )
