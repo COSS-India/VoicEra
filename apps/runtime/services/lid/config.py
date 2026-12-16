@@ -64,11 +64,24 @@ def lid_enabled() -> bool:
     return load_lid_settings() is not None
 
 
+_SWITCH_MODES = frozenset({"lid", "dls", "hybrid"})
+
+
 def agent_switch_mode(agent: dict) -> str:
-    """Return ``lid`` or ``llm_tool`` from agent config (default ``llm_tool``)."""
+    """Return ``lid``, ``dls``, or ``hybrid`` (default ``dls``)."""
     config = agent.get("config") if isinstance(agent, dict) else None
     language = config.get("language") if isinstance(config, dict) else None
     if not isinstance(language, dict):
-        return "llm_tool"
-    mode = str(language.get("switch_mode") or "llm_tool").strip().lower()
-    return mode if mode in {"lid", "llm_tool"} else "llm_tool"
+        return "dls"
+    mode = str(language.get("switch_mode") or "dls").strip().lower()
+    if mode == "llm_tool":
+        mode = "dls"
+    return mode if mode in _SWITCH_MODES else "dls"
+
+
+def uses_lid_gate(mode: str) -> bool:
+    return mode in {"lid", "hybrid"}
+
+
+def uses_dls(mode: str) -> bool:
+    return mode in {"dls", "hybrid"}

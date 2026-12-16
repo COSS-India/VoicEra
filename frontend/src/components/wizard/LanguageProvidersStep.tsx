@@ -1,6 +1,7 @@
 "use client";
 
-import type { Dispatch, SetStateAction } from "react";
+import { useEffect, type Dispatch, type SetStateAction } from "react";
+import { normalizeSwitchMode } from "@/lib/agent-mapper";
 import { AgentStackFields } from "@/components/wizard/AgentStackFields";
 import { patchLanguageStack, syncLanguageStacks, type LanguageStack } from "@/lib/language-stacks";
 import type { AgentForm } from "@/lib/wizard-data";
@@ -13,6 +14,14 @@ interface LanguageProvidersStepProps {
 }
 
 export function LanguageProvidersStep({ form, setForm, catalogs }: LanguageProvidersStepProps) {
+  useEffect(() => {
+    if (catalogs.loading) return;
+    if (catalogs.lidDeployed) return;
+    const mode = normalizeSwitchMode(form.switchMode);
+    if (mode === "dls") return;
+    setForm((f) => ({ ...f, switchMode: "dls" }));
+  }, [catalogs.loading, catalogs.lidDeployed, form.switchMode, setForm]);
+
   const handleLangsChange = (langs: string[]) => {
     setForm((f) => {
       let primaryLang = f.primaryLang;

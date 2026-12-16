@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from app.auth import get_current_user
 from app.services import auth_service
-from apps.providers.availability import is_authenticated
+from apps.providers.availability import is_authenticated, lid_slot_deployed
 from apps.providers.base import Kind
 from apps.providers.languages import UnknownLanguageError
 from apps.providers.schema import (
@@ -67,6 +68,15 @@ def _catalog_http_error(exc: Exception) -> None:
             detail=str(exc),
         ) from exc
     raise exc
+
+
+@router.get("/lid", summary="Whether a model-server LID slot is deployed")
+async def lid_availability(
+    current_user: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, bool]:
+    """Audio LID and hybrid switching are only offered when this is true."""
+    del current_user
+    return {"deployed": await asyncio.to_thread(lid_slot_deployed)}
 
 
 @router.get("/stt", summary="List speech-to-text providers")
