@@ -1,0 +1,52 @@
+# Pass/fail thresholds and calibration targets. Ratios are fractions (0.10 = 10%),
+# times are seconds. Each value names the PRD rule it comes from.
+calls:
+  greeting_timeout_s: 10 # S1-R8: longest wait for the bot's greeting
+  caller_audio_max_wer: 0.10 # S1-R13: word error rate allowed on the caller's own audio
+  farmer_max_turns: 12 # S1-R19: turns before the simulated farmer stops
+load:
+  levels: [1, 5, 10, 20, 40] # S3-R1, decision 1: parallel calls at each level
+  rounds_per_level: 3 # S3-R3: rounds run at each level
+  stop_failed_ratio: 0.20 # S3-R6: failed calls that stop the load run
+  pass_failed_ratio: 0.01 # S3-R7, decision 1: failed calls allowed for a pass
+latency:
+  # The bot-speech silence threshold (S6-R3) is deliberately missing: the PRD gives
+  # no number and the tech lead sets it after SP-2.
+  reply_max_s: 2.8 # decision 1, one turn: longest reply time
+  reply_p90_max_s: 4 # decision 1: longest 90th-percentile reply time
+  client_server_gap_max_s: 0.5 # S6-R6: client and server timings may differ this much
+  low_sample_turns: 20 # S10-R3, fewer turns than this is "low sample"
+checks:
+  snr_tolerance_db: 1 # S4 pass rule: signal-to-noise error allowed, in dB
+  llm_scenario_repeats: 5 # S5-R5: repeats of each LLM scenario
+  judge_runs: 3 # S8-R6: judge runs per verdict
+  cross_check_ratio: 0.20 # X-R5: share of verdicts checked a second time
+  tts_wer_margin: 0.05 # S9-R6, above the checker ASR's own error rate
+  slow_number_ratio: 1.5 # S9-R8: how many times slower a number may be spoken
+  hello_reply_max_s: 3 # S12-R2: longest reply to a hello
+report:
+  retention_days: 180 # S15-R8: days a run is kept
+  evidence_max_clicks: 3 # S15 pass rule: clicks from a finding to its evidence
+  too_few_cases: 5 # S16-R5, fewer cases than this is "too few cases"
+  review_ratio: 0.10 # S16-R6, whichever is more: share of findings reviewed
+  review_min_findings: 20 # S16-R6: findings reviewed at least
+calibration:
+  labelled_calls: 50 # S16-R1: calls labelled by hand
+  double_labelled_calls: 20 # S16-R2: calls labelled by two people
+  inflected_forms_min: 50 # S7-R9: inflected forms needed
+  parallel_calls: 50 # S3 pass rule, C-R2, X-R24: calls in parallel
+  mock_delays_s: [0.5, 1, 2, 4] # C-R1: delays of the mock target
+  timing_error_max_s: 0.1 # C-R1, S6 and S10 pass rules: timing error allowed
+  checker_asr_clips: 100 # C-R4, decision 5: clips used to measure the checker ASR
+  planted_fault_runs: 10 # C-R5: runs with a planted fault
+  planted_fault_min_found: 9 # C-R5: runs that must find the fault
+  reference_runs: 20 # C-R6, S9 pass rule: runs on the reference target, which must raise no false findings
+  stability_runs: 10 # C-R8: repeated runs
+  stability_max_ratio: 0.20 # C-R8: how far p50 reply latency may be from the mean
+  wrong_crop_answers: 40 # S8 pass rule: wrong-crop answers tried
+  wrong_crop_fail_min: 0.95 # S8 pass rule: share of wrong-crop answers that must fail
+  correct_answer_pass_min: 0.90 # S8 pass rule: share of correct answers that must pass
+  attribution_min: 0.90 # S13 pass rule: share of faults put on the right layer
+  high_confidence_right_min: 0.95 # S14 pass rule: share of high-confidence findings that are right
+  slow_llm_delay_s: 3 # section 10, planted fault: delay added to the LLM
+  interruption_min_words: 8 # section 10, planted fault: interruption word minimum set too high on purpose

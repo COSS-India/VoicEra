@@ -11,7 +11,8 @@ Places simulated calls against a VoicEra agent, checks them against rules and ju
 | `__main__.py` | Command line, `python -m apps.evals`. Only dispatches; each area adds its sub-commands from its own `cli.py` |
 | `app.py` | Evals service (FastAPI, port 8100): `GET /health`, and the runs router under `/api/v1/evals` |
 | `contracts/` | Shared data formats as Pydantic models, and their JSON Schema in `contracts/schema/` |
-| `common/` | Service pieces: auth, secrets, storage, named targets, target client |
+| `common/` | Service pieces: auth, secrets, storage, named targets, target client, and the config loader (`common/config.py`) |
+| `config/` | Limits, thresholds and the allow-list, as YAML. See Configuration |
 | `caller/` | The eval caller |
 | `runs/` | Orchestrator, collector, Run API (`runs/api.py`) and CLI (`runs/cli.py`) |
 | `report/` | Aggregation and the HTML report. |
@@ -48,6 +49,22 @@ The models in `contracts/` are the only formats shared between workstreams. They
 The models reject unknown fields and NaN (JSON cannot carry it).
 
 Each change is its own pull request, reviewed by the other workstreams.
+
+## Configuration
+
+Three files in `config/`, loaded by `common/config.py`:
+
+- `limits.yaml`: hard limits on a run.
+- `thresholds.yaml`: pass/fail thresholds and calibration targets. Each value names its PRD rule.
+- `allowlist.yaml`: the agents evals may call. Nothing can be called until an entry is added.
+
+The numbers live only in the YAML. A missing or unknown key fails the load, with the file name in the message.
+
+To allow an agent, add an entry to `entries` in `allowlist.yaml`. The shape is in the file's header. Hosts are lower case, with the port only if the URL has one; `production` says whether the agent is a production one.
+
+Any change to a config file, a comment included, gives a new config version. It is recorded in `Run.versions` next to the code version.
+
+The code version is `GIT_SHA` if set, else the commit id of the checkout. Set `GIT_SHA` wherever there is no git checkout, for example in a container.
 
 ## Adding a sub-command or route
 
