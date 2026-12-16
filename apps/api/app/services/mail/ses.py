@@ -17,6 +17,21 @@ _CONNECT_TIMEOUT_SECONDS = 5
 _READ_TIMEOUT_SECONDS = 10
 _clients: dict[str, Any] = {}
 _clients_lock = threading.Lock()
+_credentials_found: bool | None = None
+
+
+def _has_credentials() -> bool:
+    """Whether boto3 finds AWS credentials (environment, shared files or a role).
+
+    Looked up once per process, because the role lookup can take a second and
+    this runs on every ``is_configured()`` call. New credentials need a restart.
+    """
+    global _credentials_found
+    if _credentials_found is None:
+        import boto3
+
+        _credentials_found = boto3.Session().get_credentials() is not None
+    return _credentials_found
 
 
 def _client(region: str) -> Any:
@@ -51,7 +66,7 @@ class SesSender:
         self._identity = identity
 
     def configured(self) -> bool:
-        return bool(self._region)
+        return bool(self._region) and _has_credentials()
 
     def send(self, message: EmailMessage) -> str | None:
         from botocore.exceptions import BotoCoreError, ClientError

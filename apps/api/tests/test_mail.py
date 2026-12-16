@@ -96,6 +96,7 @@ def ses_client(monkeypatch):
     monkeypatch.setenv("AWS_ACCESS_KEY_ID", "testing")
     monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "testing")
     monkeypatch.setattr(ses_module, "_clients", {})
+    monkeypatch.setattr(ses_module, "_credentials_found", None)
     client = ses_module._client("ap-south-1")
     with Stubber(client) as stubber:
         yield stubber
@@ -127,6 +128,17 @@ def _ses_sends_the_message(stubber) -> None:
         sender.send(MESSAGE)
     assert (caught.value.reason, caught.value.status) == ("MessageRejected", 400)
     assert RECIPIENT not in str(caught.value)
+
+
+def test_ses_without_aws_credentials_isnt_configured(monkeypatch):
+    """Otherwise the sign-in page would offer codes that can never be sent."""
+    for name in ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN", "AWS_PROFILE"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("AWS_SHARED_CREDENTIALS_FILE", "/nonexistent")
+    monkeypatch.setenv("AWS_CONFIG_FILE", "/nonexistent")
+    monkeypatch.setenv("AWS_EC2_METADATA_DISABLED", "true")
+    monkeypatch.setattr(ses_module, "_credentials_found", None)
+    assert SesSender(_settings(SES_REGION="ap-south-1"), IDENTITY).configured() is False
 
 
 def test_ses_without_a_region_isnt_configured():

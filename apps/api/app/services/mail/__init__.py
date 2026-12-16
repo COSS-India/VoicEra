@@ -82,4 +82,8 @@ def check_configuration() -> None:
         logger.error("EMAIL_PROVIDER=%s isn't a known provider (%s); email is off", name, ", ".join(sorted(PROVIDERS)))
         return
     if not is_configured():
-        logger.info("EMAIL_PROVIDER=%s is missing its settings or EMAIL_FROM_ADDRESS; email is off", name)
+        logger.warning(
+            "EMAIL_PROVIDER=%s is missing its settings (SES: SES_REGION and AWS credentials; "
+            "Mailtrap: MAILTRAP_API_TOKEN) or EMAIL_FROM_ADDRESS; email is off",
+            name,
+        )
