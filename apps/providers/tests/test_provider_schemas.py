@@ -33,8 +33,8 @@ def _expected_provider_ids(annotated_union) -> set[str]:
 
 
 def test_union_variant_counts_match_registry():
-    assert len(_union_variants(STTConfig)) == 16
-    assert len(_union_variants(TTSConfig)) == 22
+    assert len(_union_variants(STTConfig)) == 17
+    assert len(_union_variants(TTSConfig)) == 23
     assert len(_union_variants(LLMConfig)) == 11
     assert set(STT_CREATORS) == set(_expected_provider_ids(STTConfig))
     assert set(TTS_CREATORS) == set(_expected_provider_ids(TTSConfig))
@@ -107,6 +107,8 @@ def test_provider_type_from_package_path():
     assert provider_schemas(Kind.TTS)["bhashini"]["provider_type"] == ProviderType.ADAPTER
     assert provider_schemas(Kind.STT)["raya"]["provider_type"] == ProviderType.ADAPTER
     assert provider_schemas(Kind.TTS)["raya"]["provider_type"] == ProviderType.ADAPTER
+    assert provider_schemas(Kind.STT)["bodhan"]["provider_type"] == ProviderType.ADAPTER
+    assert provider_schemas(Kind.TTS)["bodhan"]["provider_type"] == ProviderType.ADAPTER
     assert provider_schemas(Kind.TTS)["indic_orpheus"]["provider_type"] == ProviderType.LOCAL
     assert provider_schemas(Kind.STT)["indic_nemotron"]["provider_type"] == ProviderType.LOCAL
 
@@ -119,8 +121,112 @@ def test_catalog_provider_and_display_name():
     assert provider_schemas(Kind.TTS)["bhashini"]["name"] == "Bhashini"
     assert provider_schemas(Kind.STT)["raya"]["name"] == "Raya"
     assert provider_schemas(Kind.TTS)["raya"]["name"] == "Raya"
+    assert provider_schemas(Kind.STT)["bodhan"]["name"] == "Bodhan"
+    assert provider_schemas(Kind.TTS)["bodhan"]["name"] == "Bodhan"
     assert provider_schemas(Kind.STT)["indic_nemotron"]["name"] == "Indic Nemotron"
     assert provider_schemas(Kind.LLM)["aws_bedrock"]["name"] == "AWS Bedrock"
+
+
+def test_bodhan_stt_registered():
+    from apps.providers.adapters.bodhan.catalog import (
+        LOOKAHEAD_MS_OPTIONS,
+        STT_CAPABILITIES,
+        STT_MODEL,
+        realtime_connect_url,
+        resolve_wire_language,
+    )
+    from apps.providers.adapters.bodhan.config import BodhanSTTConfig
+    from apps.providers.adapters.bodhan.stt import BodhanSTTService
+    from apps.providers.capabilities import model_ids
+    from apps.providers.schema import provider_level_auth
+
+    schema = provider_schemas(Kind.STT)["bodhan"]
+    assert schema["provider_type"] == ProviderType.ADAPTER
+    assert schema["name"] == "Bodhan"
+    assert set(schema["secrets"]) == {"stt_api_key", "tts_api_key"}
+    models = model_ids(STT_CAPABILITIES)
+    assert models[0] == STT_MODEL
+    assert STT_MODEL in schema["fields"]["model"]["examples"]
+    assert resolve_wire_language(STT_MODEL, "or") == "or"
+    assert resolve_wire_language(STT_MODEL, "bhb") == "bhb"
+    assert resolve_wire_language(STT_MODEL, "bgc") == "bgc"
+    for lang in ("hi", "or", "bhb", "bgc", "hne"):
+        assert lang in schema["fields"]["language"]["examples"]
+    assert "multi" not in schema["fields"]["language"]["examples"]
+    assert schema["fields"]["lookahead_ms"]["examples"] == list(LOOKAHEAD_MS_OPTIONS)
+    assert realtime_connect_url() == (
+        "wss://api.bodhan.ai/v1/realtime"
+        "?model=indic-transcribe-realtime&intent=transcription"
+    )
+
+    auth = provider_level_auth("bodhan")
+    assert auth is not None
+    assert set(auth["secrets"]) == {"stt_api_key", "tts_api_key"}
+    assert set(auth["kinds"]) == {"stt", "tts"}
+
+    svc = STT_CREATORS["bodhan"](BodhanSTTConfig(stt_api_key="stt-key", language="hi"))
+    assert isinstance(svc, BodhanSTTService)
+    assert svc._wire_language == "hi"
+    assert svc._lookahead_ms == 320
+
+    with pytest.raises(ValueError, match="stt_api_key"):
+        STT_CREATORS["bodhan"](BodhanSTTConfig(language="hi"))
+
+
+def test_bodhan_tts_registered():
+    from apps.providers.adapters.bodhan.catalog import (
+        TTS_CAPABILITIES,
+        TTS_MODEL,
+        TTS_SPEAKERS,
+        resolve_wire_language,
+        speech_payload,
+    )
+    from apps.providers.adapters.bodhan.config import BodhanTTSConfig
+    from apps.providers.adapters.bodhan.tts import BodhanTTSService
+    from apps.providers.capabilities import model_ids
+    from apps.providers.scoped_settings import CAPABILITIES_KEY
+
+    schema = provider_schemas(Kind.TTS)["bodhan"]
+    assert schema["provider_type"] == ProviderType.ADAPTER
+    assert schema["name"] == "Bodhan"
+    assert set(schema["secrets"]) == {"stt_api_key", "tts_api_key"}
+    models = model_ids(TTS_CAPABILITIES)
+    assert models[0] == TTS_MODEL
+    assert TTS_MODEL in schema["fields"]["model"]["examples"]
+    assert resolve_wire_language(TTS_MODEL, "hi", kind="tts") == "hi"
+    assert "hi" in schema["fields"]["language"]["examples"]
+    assert "ta" in schema["fields"]["language"]["examples"]
+    assert "bhb" not in schema["fields"]["language"]["examples"]
+    assert "multi" not in schema["fields"]["language"]["examples"]
+
+    settings = schema[CAPABILITIES_KEY][TTS_MODEL]["settings"]
+    assert settings["hi"]["voice"]["options"] == list(TTS_SPEAKERS["hi"])
+    assert "amit" in settings["hi"]["voice"]["options"]
+    assert "kavya" in settings["hi"]["voice"]["options"]
+    assert "amit" not in settings["ta"]["voice"]["options"]
+    assert settings["ta"]["voice"]["options"] == list(TTS_SPEAKERS["ta"])
+    assert settings["en"]["voice"]["options"] == list(TTS_SPEAKERS["en"])
+
+    payload = speech_payload(
+        text="Namaste",
+        model=TTS_MODEL,
+        voice="amit",
+        language="hi",
+        style="default",
+        pace="moderate",
+    )
+    assert payload["instructions"] == '{"language":"hi","style":"default","pace":"moderate"}'
+
+    svc = TTS_CREATORS["bodhan"](
+        BodhanTTSConfig(tts_api_key="tts-key", language="hi", voice="amit")
+    )
+    assert isinstance(svc, BodhanTTSService)
+    assert svc._voice == "amit"
+    assert svc._language == "hi"
+    assert svc._request_params("Namaste")["model"] == TTS_MODEL
+
+    with pytest.raises(ValueError, match="tts_api_key"):
+        TTS_CREATORS["bodhan"](BodhanTTSConfig(language="hi"))
 
 
 def test_raya_stt_registered():
