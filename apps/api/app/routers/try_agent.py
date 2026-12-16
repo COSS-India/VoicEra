@@ -139,6 +139,8 @@ async def optional_user(
     if not payload or not payload.get("sub") or not payload.get("org_id"):
         return None
     email, org_id = str(payload["sub"]), str(payload["org_id"])
+    if rbac.issued_before_password_change(email, payload):
+        return None  # signed out by a password reset, as on every other route
     role = rbac.membership_role(email, org_id)
     if role is None:
         return None

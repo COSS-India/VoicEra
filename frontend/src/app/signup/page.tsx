@@ -35,10 +35,13 @@ const STEP_LABELS: Record<Exclude<SignupStep, "done">, string> = {
 const EXISTING_ACCOUNT_NOTICE =
   "You already have a VoicEra account with this email. The new organisation will be added to it, and your password stays the same.";
 
+const eyebrowClass = "font-mono text-[10px] font-semibold uppercase tracking-[.14em] text-v-muted";
+
 const primaryButtonClass =
   "mt-0.5 flex w-full cursor-pointer items-center justify-center gap-2.5 rounded-v-sm bg-v-fg px-4.5 py-3.5 text-[15px] font-semibold text-white transition-colors hover:bg-v-accent disabled:cursor-not-allowed disabled:opacity-50";
 
-const linkClass = "cursor-pointer font-medium text-v-accent hover:text-v-accent-deep";
+const linkClass =
+  "cursor-pointer font-medium text-v-accent hover:text-v-accent-deep disabled:cursor-not-allowed disabled:opacity-50";
 
 function messageOf(err: unknown, fallback: string): string {
   return err instanceof Error && err.message ? err.message : fallback;
@@ -179,7 +182,8 @@ function InvitationNeeded() {
 function InviteJoin({ token, emailEnabled }: { token: string; emailEnabled: boolean }) {
   const router = useRouter();
   const [invite, setInvite] = useState<InvitationLookup | null>(null);
-  const [lookupError, setLookupError] = useState("");
+  const [lookupFailure, setLookupFailure] = useState<"invalid" | "unavailable" | null>(null);
+  const [lookupAttempt, setLookupAttempt] = useState(0);
   const [fullName, setFullName] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -193,14 +197,14 @@ function InviteJoin({ token, emailEnabled }: { token: string; emailEnabled: bool
         if (!cancelled) setInvite(data);
       })
       .catch((err) => {
-        if (!cancelled) {
-          setLookupError(err instanceof Error ? err.message : "This invitation link isn't valid.");
-        }
+        // Only a 404 means the link itself is dead; anything else (offline,
+        // 5xx, rate limit) may succeed on retry.
+        if (!cancelled) setLookupFailure(err instanceof ApiError && err.status === 404 ? "invalid" : "unavailable");
       });
     return () => {
       cancelled = true;
     };
-  }, [token]);
+  }, [token, lookupAttempt]);
 
   // Someone who already has a VoicEra account joins with that password.
   const existingAccount = invite?.account_exists ?? false;
@@ -240,18 +244,44 @@ function InviteJoin({ token, emailEnabled }: { token: string; emailEnabled: bool
     }
   }
 
-  if (lookupError) {
+  if (lookupFailure === "invalid") {
     return (
       <>
         <div className="flex flex-col gap-2">
-          <h2 className="m-0 text-3xl font-semibold tracking-tight">Invitation not valid</h2>
-          <p className="m-0 text-sm font-light leading-relaxed text-v-danger">{lookupError}</p>
-          <p className="m-0 text-[12.5px] font-light leading-relaxed text-v-muted">
-            Invitation links expire after 7 days and work once. Ask your organisation&apos;s Super admin or an Admin for a new
-            one.
+          <span className={eyebrowClass}>Invitation</span>
+          <h2 className="m-0 text-3xl font-semibold tracking-tight">This link no longer works</h2>
+          <p className="m-0 text-sm font-light leading-relaxed text-v-muted">
+            Invitation links work once and expire after 7 days. If you&apos;ve already joined, sign in. Otherwise, ask
+            the person who invited you to send a new one.
           </p>
         </div>
-        <SignInLink />
+        <Link href="/signin" className={primaryButtonClass}>
+          Sign in
+        </Link>
+      </>
+    );
+  }
+
+  if (lookupFailure === "unavailable") {
+    return (
+      <>
+        <div className="flex flex-col gap-2">
+          <span className={eyebrowClass}>Invitation</span>
+          <h2 className="m-0 text-3xl font-semibold tracking-tight">Couldn&apos;t check this link</h2>
+          <p className="m-0 text-sm font-light leading-relaxed text-v-muted">
+            This can happen when you&apos;re offline or VoicEra is briefly unavailable.
+          </p>
+        </div>
+        <button
+          type="button"
+          className={primaryButtonClass}
+          onClick={() => {
+            setLookupFailure(null);
+            setLookupAttempt((n) => n + 1);
+          }}
+        >
+          Try again
+        </button>
       </>
     );
   }
@@ -267,17 +297,14 @@ function InviteJoin({ token, emailEnabled }: { token: string; emailEnabled: bool
   return (
     <>
       <div className="flex flex-col gap-2">
-        <span className="font-mono text-[10px] font-semibold uppercase tracking-[.14em] text-v-muted">
-          You&apos;re invited
-        </span>
+        <span className={eyebrowClass}>You&apos;re invited</span>
         <h2 className="m-0 text-3xl font-semibold tracking-tight">
-          Join {invite.org_name} as {invite.role_label}
+          Join {invite.org_name}
         </h2>
-        {invite.expires_at ? (
-          <p className="m-0 text-sm font-light leading-relaxed text-v-muted">
-            This invitation expires {new Date(invite.expires_at).toLocaleString()}.
-          </p>
-        ) : null}
+        <p className="m-0 text-sm font-light leading-relaxed text-v-muted">
+          You&apos;ll join as <span className="font-medium text-v-fg">{invite.role_label}</span>.
+          {invite.expires_at ? ` This invitation expires ${new Date(invite.expires_at).toLocaleString()}.` : null}
+        </p>
       </div>
 
       <form
@@ -516,9 +543,7 @@ function CreateOrganisationSignup({ verificationRequired }: { verificationRequir
 
   function stepLabel(current: Exclude<SignupStep, "done">) {
     return verificationRequired ? (
-      <span className="font-mono text-[10px] font-semibold uppercase tracking-[.14em] text-v-muted">
-        {STEP_LABELS[current]}
-      </span>
+      <span className={eyebrowClass}>{STEP_LABELS[current]}</span>
     ) : null;
   }
 
@@ -575,6 +600,7 @@ function CreateOrganisationSignup({ verificationRequired }: { verificationRequir
                   setVerification(null);
                 }}
                 placeholder="you@organisation.org"
+                disabled={sendingCode}
                 aria-describedby={verificationRequired ? "su-email-hint" : undefined}
                 className={authInputClass}
               />
@@ -679,6 +705,7 @@ function CreateOrganisationSignup({ verificationRequired }: { verificationRequir
               setCode("");
               setError("");
             }}
+            disabled={verifying || sendingCode}
             className={`text-center text-xs ${linkClass}`}
           >
             ← Change email
@@ -740,7 +767,8 @@ function CreateOrganisationSignup({ verificationRequired }: { verificationRequir
               setStep("details");
               setError("");
             }}
-            className="cursor-pointer text-center text-xs font-medium text-v-muted hover:text-v-accent"
+            disabled={submitting}
+            className="cursor-pointer text-center text-xs font-medium text-v-muted hover:text-v-accent disabled:cursor-not-allowed disabled:opacity-50"
           >
             ← Back to account details
           </button>

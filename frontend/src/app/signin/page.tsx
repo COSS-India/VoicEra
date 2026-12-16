@@ -108,7 +108,11 @@ export default function SignInPage() {
     } catch (err) {
       const retryAfter = err instanceof ApiError ? Number(err.data?.retry_after) : NaN;
       if (err instanceof ApiError && err.code === "resend_too_soon" && Number.isFinite(retryAfter)) {
+        // The code sent moments ago still works: show its screen with the wait.
         setResendAt(Date.now() + retryAfter * 1000);
+        setCodeEmail(target.toLowerCase());
+        setCode("");
+        setCodeInvalid(false);
       }
       setError(messageOf(err, "We couldn't send the email just now. Try again, or sign in with your password."));
     } finally {
@@ -222,11 +226,21 @@ export default function SignInPage() {
 
               <ResendCode availableAt={resendAt} onResend={() => void sendCode()} busy={sendingCode} />
               <p className="m-0 text-center text-xs text-v-muted">
-                <button type="button" onClick={() => leaveCodeScreen(true)} className={linkButtonClass}>
+                <button
+                  type="button"
+                  onClick={() => leaveCodeScreen(true)}
+                  disabled={sendingCode || signingIn}
+                  className={linkButtonClass}
+                >
                   Sign in with a password instead
                 </button>
                 {" · "}
-                <button type="button" onClick={() => leaveCodeScreen(false)} className={linkButtonClass}>
+                <button
+                  type="button"
+                  onClick={() => leaveCodeScreen(false)}
+                  disabled={sendingCode || signingIn}
+                  className={linkButtonClass}
+                >
                   Use a different email
                 </button>
               </p>

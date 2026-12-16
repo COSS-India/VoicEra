@@ -22,7 +22,7 @@ const secondaryButtonClass =
 
 const EXPIRED_MESSAGE = "This link has expired. Reset links work once and last 1 hour.";
 
-type Phase = "checking" | "unreachable" | "expired" | "ready" | "done";
+type Phase = "checking" | "unreachable" | "missing" | "expired" | "ready" | "done";
 
 function messageOf(err: unknown, fallback: string): string {
   return err instanceof Error && err.message ? err.message : fallback;
@@ -48,7 +48,8 @@ function ResetPasswordInner() {
   const searchParams = useSearchParams();
   // Read once: the token is stripped from the address bar right after.
   const [token] = useState(() => searchParams.get("token") ?? "");
-  const [phase, setPhase] = useState<Phase>(token ? "checking" : "expired");
+  // No token: opened without the emailed link, or refreshed after it was stripped.
+  const [phase, setPhase] = useState<Phase>(token ? "checking" : "missing");
   const [checkAttempt, setCheckAttempt] = useState(0);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -97,18 +98,19 @@ function ResetPasswordInner() {
           orgId: data.org_id,
           role: data.role,
         });
+        // Stay busy while navigating: the link is used up, so a second click would fail.
         router.push(landingAfterAuth(data.is_first_login));
         return;
       }
       setDoneMessage(data.message);
       setPhase("done");
+      setSaving(false);
     } catch (err) {
       if (err instanceof ApiError && err.code === "link_expired") {
         setPhase("expired");
       } else {
         setError(messageOf(err, "Couldn't save your password. Try again."));
       }
-    } finally {
       setSaving(false);
     }
   }
@@ -139,6 +141,20 @@ function ResetPasswordInner() {
         >
           Try again
         </button>
+      </>
+    );
+  } else if (phase === "missing") {
+    content = (
+      <>
+        <div className="flex flex-col gap-2">
+          <h2 className="m-0 text-3xl font-semibold tracking-tight">Open the link from your email</h2>
+          <p className="m-0 text-sm font-light leading-relaxed text-v-muted">
+            This page works only from the reset link we emailed you. Open that link again, or send a new one.
+          </p>
+        </div>
+        <Link href="/forgot-password" className={secondaryButtonClass}>
+          Send a new link
+        </Link>
       </>
     );
   } else if (phase === "expired") {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { AuthHero } from "@/components/auth/AuthHero";
 import { ResendCode } from "@/components/auth/ResendCode";
@@ -11,10 +11,19 @@ import { clearResetEmail, readResetEmail } from "@/lib/reset-email";
 
 const RESEND_WAIT_MS = 30_000;
 
+// sessionStorage doesn't announce changes within the tab; one read after hydration is enough.
+function subscribeToNothing(): () => void {
+  return () => {};
+}
+
 /** S7 (ask for a reset link) and S8 (check your email). The reply is the same
  * for every address, so this page never says whether an account exists. */
 export default function ForgotPasswordPage() {
-  const [email, setEmail] = useState(() => readResetEmail());
+  // The email handed over from sign-in, read in a hydration-safe way: the server
+  // and the first client render both see "", then React renders the stored one.
+  const handedOver = useSyncExternalStore(subscribeToNothing, readResetEmail, () => "");
+  const [typed, setTyped] = useState<string | null>(null);
+  const email = typed ?? handedOver;
   const [sentTo, setSentTo] = useState<string | null>(null);
   const [resendAt, setResendAt] = useState(0);
   const [sending, setSending] = useState(false);
@@ -27,6 +36,7 @@ export default function ForgotPasswordPage() {
     setError("");
     try {
       await forgotPassword(target);
+      setTyped(target); // keep it for "Send again" once the hand-over is cleared
       clearResetEmail();
       setSentTo(target);
       setResendAt(Date.now() + RESEND_WAIT_MS);
@@ -94,7 +104,7 @@ export default function ForgotPasswordPage() {
                     type="email"
                     autoComplete="email"
                     value={email}
-                    onChange={(e) => setEmail(e.target.value)}
+                    onChange={(e) => setTyped(e.target.value)}
                     placeholder="you@organisation.org"
                     className="w-full box-border rounded-v-sm border border-v-line-strong bg-white px-3.5 py-3.5 text-[15.5px] text-v-fg focus:border-v-accent"
                   />

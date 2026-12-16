@@ -466,7 +466,7 @@ def adopter_status(org_id: str) -> str:
     return _cached(("org", org_id), load)
 
 
-def _issued_before_password_change(email: str, payload: dict[str, Any]) -> bool:
+def issued_before_password_change(email: str, payload: dict[str, Any]) -> bool:
     """True for a token issued before the account's last password reset."""
 
     def load() -> int:
@@ -543,7 +543,7 @@ async def authorize(request: Request) -> None:
     if not payload or not payload.get("sub"):
         raise _deny(status.HTTP_401_UNAUTHORIZED, "Invalid authentication credentials")
     email = str(payload["sub"])
-    if email != BOT_SERVICE_EMAIL and _issued_before_password_change(email, payload):
+    if email != BOT_SERVICE_EMAIL and issued_before_password_change(email, payload):
         raise _deny(status.HTTP_401_UNAUTHORIZED, "Your password was changed. Sign in again.")
     request.state.rbac_email = email
 

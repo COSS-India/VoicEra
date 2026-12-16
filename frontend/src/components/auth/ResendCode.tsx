@@ -6,24 +6,31 @@ function clock(seconds: number): string {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
-/**
- * "Didn't get it? Resend code in 0:24", then a link once `availableAt` passes.
- * Screen readers hear only when resending becomes available, not every tick.
- */
-export function ResendCode({
-  availableAt,
-  onResend,
-  busy = false,
-  prompt = "Didn't get it?",
-  action = "Resend code",
-}: {
+type ResendCodeProps = {
   /** Epoch milliseconds when another email may be requested. */
   availableAt: number;
   onResend: () => void;
   busy?: boolean;
   prompt?: string;
   action?: string;
-}) {
+};
+
+/**
+ * "Didn't get it? Resend code in 0:24", then a link once `availableAt` passes.
+ * Screen readers hear only when resending becomes available, not every tick.
+ */
+export function ResendCode(props: ResendCodeProps) {
+  // A new deadline starts a fresh countdown, so its first second shows the right time.
+  return <Countdown key={props.availableAt} {...props} />;
+}
+
+function Countdown({
+  availableAt,
+  onResend,
+  busy = false,
+  prompt = "Didn't get it?",
+  action = "Resend code",
+}: ResendCodeProps) {
   const [now, setNow] = useState(() => Date.now());
   const left = Math.max(0, Math.ceil((availableAt - now) / 1000));
 

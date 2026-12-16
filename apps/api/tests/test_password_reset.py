@@ -142,6 +142,25 @@ def test_older_sessions_stop_working_after_a_reset(client, mail_outbox):
     assert client.get("/api/v1/users/me", headers=bot).status_code != 401  # service tokens are exempt
 
 
+def test_older_sessions_count_as_signed_out_on_try_routes(client, mail_outbox):
+    """/try routes accept an optional session; one from before a reset is ignored."""
+    import asyncio
+
+    from fastapi.security import HTTPAuthorizationCredentials
+
+    from app.routers.try_agent import optional_user
+
+    def who(token: str):
+        return asyncio.run(optional_user(HTTPAuthorizationCredentials(scheme="Bearer", credentials=token)))
+
+    old = _token_issued(60)
+    assert who(old)["email"] == KNOWN
+    _forgot(client)
+    fresh = _reset(client, _token(mail_outbox)).json()["access_token"]
+    assert who(old) is None
+    assert who(fresh)["email"] == KNOWN
+
+
 def test_the_reset_is_audited_without_the_token(client, secure_db, mail_outbox):
     _forgot(client)
     token = _token(mail_outbox)

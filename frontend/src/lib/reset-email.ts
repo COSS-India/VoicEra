@@ -10,7 +10,8 @@ export function saveResetEmail(email: string): void {
   }
 }
 
-/** The handed-over email. Side-effect free, so it is safe in a state initializer. */
+/** The handed-over email ("" on the server). Read it through useSyncExternalStore
+ * with a "" server snapshot, so hydration matches the pre-rendered page. */
 export function readResetEmail(): string {
   if (typeof window === "undefined") return "";
   try {
