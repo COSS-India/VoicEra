@@ -1,6 +1,6 @@
-"""Unit tests for the shared Agrillm JWT construction (apps.providers.adapters.agrillm.catalog.generate_jwt).
+"""Unit tests for the shared MahaVISTAAR JWT construction (apps.providers.adapters.mahavistaar.catalog.generate_jwt).
 
-Previously duplicated inline inside AgrillmLLMService._generate_jwt and
+Previously duplicated inline inside MahaVistaarLLMService._generate_jwt and
 BharatVistaarLLMService._generate_jwt — these tests lock in that both
 backends' payload shapes still match what those two services produced
 before the extraction.
@@ -13,7 +13,7 @@ import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 
-from apps.providers.adapters.agrillm.catalog import generate_jwt
+from apps.providers.adapters.mahavistaar.catalog import generate_jwt
 
 
 @pytest.fixture(scope="module")
@@ -31,7 +31,7 @@ def rsa_keypair() -> tuple[str, str]:
     return private_pem, public_pem
 
 
-def test_vistaar_payload_shape_matches_agrillm_llm_service(rsa_keypair):
+def test_vistaar_payload_shape_matches_mahavistaar_llm_service(rsa_keypair):
     private_pem, public_pem = rsa_keypair
     token = generate_jwt(private_pem, backend="vistaar", subject="+91-9036722772")
 

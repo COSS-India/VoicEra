@@ -47,10 +47,10 @@ export const LLM_PROVIDERS: { id: string; label: string; note: string; models: S
     ],
   },
   {
-    id: "agrillm",
-    label: "Agrillm",
+    id: "mahavistaar",
+    label: "MahaVISTAAR",
     note: "Tuned specifically on Indic call-center transcripts.",
-    models: [{ value: "agrillm-indic-1", label: "agrillm-indic-1" }],
+    models: [{ value: "mahavistaar-indic-1", label: "mahavistaar-indic-1" }],
   },
   {
     id: "custom",
