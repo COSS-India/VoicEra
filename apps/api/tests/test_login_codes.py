@@ -59,23 +59,18 @@ def _password_login(client, email: str, password: str):
     return client.post("/api/v1/users/login", json={"email": email, "password": password})
 
 
-def test_first_code_sign_in_removes_a_password_set_without_proof(client, secure_db, mail_outbox):
-    """Pre-hijack: whoever created an unverified account may not own the address,
-    so the first proof by code removes their password and ends their sessions."""
+def test_first_code_sign_in_keeps_the_password_and_sessions(client, secure_db, mail_outbox):
+    """A code proves the address; the account's password and other sessions stay as they were."""
     from app.auth import create_access_token, get_password_hash
 
-    secure_db["Users"].update_one({"email": KNOWN}, {"$set": {"password": get_password_hash("Squatt3r-pass!")}})
-    squatter = {"Authorization": f"Bearer {create_access_token({'sub': KNOWN, 'org_id': 'ex01', 'role': 'admin'})}"}
-    assert client.get("/api/v1/users/me", headers=squatter).status_code == 200
-    import time
-
-    time.sleep(1.1)  # token times are whole seconds
+    secure_db["Users"].update_one({"email": KNOWN}, {"$set": {"password": get_password_hash("Own3r-pass!")}})
+    earlier = {"Authorization": f"Bearer {create_access_token({'sub': KNOWN, 'org_id': 'ex01', 'role': 'admin'})}"}
     _request(client, KNOWN)
-    owner = _verify(client, KNOWN, _last_code(mail_outbox)).json()["access_token"]
-    assert "password" not in secure_db["Users"].find_one({"email": KNOWN})
-    assert _password_login(client, KNOWN, "Squatt3r-pass!").status_code == 401
-    assert client.get("/api/v1/users/me", headers=squatter).status_code == 401
-    assert client.get("/api/v1/users/me", headers={"Authorization": f"Bearer {owner}"}).status_code == 200
+    assert _verify(client, KNOWN, _last_code(mail_outbox)).status_code == 200
+    user = secure_db["Users"].find_one({"email": KNOWN})
+    assert user["email_verified_at"] and "password_changed_at" not in user
+    assert _password_login(client, KNOWN, "Own3r-pass!").status_code == 200
+    assert client.get("/api/v1/users/me", headers=earlier).status_code == 200
 
 
 def test_a_verified_account_keeps_its_password_on_code_sign_in(client, secure_db, mail_outbox):
