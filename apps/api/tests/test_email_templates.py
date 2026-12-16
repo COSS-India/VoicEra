@@ -24,8 +24,14 @@ def test_sign_in_code_email():
 
 def test_sign_up_code_email():
     message = templates.code_email("asha@example.org", "482913", "signup", expires_minutes=10)
-    assert message.tag == "sign-up-code"
-    assert "Confirm your email" in message.html and "nobody can sign up with this address" in message.text
+    assert message.tag == "sign-up-code" and message.subject == "482913 is your VoicEra code"
+    for version in (message.html, message.text):
+        assert "Confirm your email" in version and "482913" in version
+        assert "Enter this code on the VoicEra sign-up page to verify your email address." in version
+        assert "This code expires in 10 minutes and can only be used once." in version
+        assert "If you didn't request this code, you can ignore this email." in version.replace("&#x27;", "'")
+        assert "VoicEra · An initiative of AI4Inclusion" in version
+        assert "This email was sent because this address was entered during a VoicEra sign-up." in version
 
 
 def test_reset_email():
@@ -78,3 +84,15 @@ def test_subject_values_are_one_line_and_short():
 def test_every_email_has_both_versions_and_the_footer(message):
     assert message.html.startswith("<!DOCTYPE html>") and message.text.strip()
     assert "An initiative of AI4Inclusion" in message.html and "An initiative of AI4Inclusion" in message.text
+
+
+def test_every_email_shows_the_logo_from_the_site():
+    messages = [
+        templates.code_email("a@example.org", "123456", "signup", expires_minutes=10),
+        templates.reset_email("a@example.org", "https://try.voicera.world/r", expires_hours=1),
+        templates.invitation_email(
+            "a@example.org", inviter="R", org_name="O", role_label="Admin", url="https://try.voicera.world/i", expires_days=7
+        ),
+    ]
+    for message in messages:
+        assert '<img src="https://try.voicera.world/email/voicera-logo.png" alt=""' in message.html

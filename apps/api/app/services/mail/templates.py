@@ -26,6 +26,11 @@ _ACCENT = "#2f4fe0"
 _CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]+")
 _SUBJECT_VALUE_LIMIT = 80
 _FOOTER = "VoicEra · An initiative of AI4Inclusion"
+# Served by the frontend from public/email/; 69x96 px, drawn a little taller than
+# the name's capitals (optically balanced) and sharp on high-density screens.
+_LOGO_PATH = "/email/voicera-logo.png"
+_LOGO_WIDTH, _LOGO_HEIGHT = 14, 19
+_BRAND_LINE_HEIGHT = 24
 
 _LAYOUT = Template(
     """<!DOCTYPE html>
@@ -36,7 +41,7 @@ _LAYOUT = Template(
 <tr><td align="center" style="padding:24px 12px;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;background:#ffffff;border:1px solid #e5e7eb;border-radius:12px;">
 <tr><td style="padding:32px;font-family:$font;color:$ink;">
-<p style="margin:0 0 24px;font-size:18px;font-weight:700;">VoicEra</p>
+$brand
 $body
 </td></tr>
 </table>
@@ -60,6 +65,20 @@ def _one_line(value: str, limit: int = _SUBJECT_VALUE_LIMIT) -> str:
 
 def _host() -> str:
     return urlsplit(settings.FRONTEND_URL).netloc or settings.FRONTEND_URL
+
+
+def _brand() -> str:
+    """The logo and name. The image has no alt text because the name sits beside it,
+    so clients that block images still show "VoicEra" once."""
+    logo = f"{settings.FRONTEND_URL.rstrip('/')}{_LOGO_PATH}"
+    return (
+        '<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 24px;"><tr>'
+        '<td style="padding-right:10px;vertical-align:middle;line-height:0;font-size:0;">'
+        f'<img src="{_escaped(logo)}" alt="" width="{_LOGO_WIDTH}" height="{_LOGO_HEIGHT}" style="display:block;border:0;"></td>'
+        f'<td style="vertical-align:middle;font-size:18px;line-height:{_BRAND_LINE_HEIGHT}px;mso-line-height-rule:exactly;'
+        'font-weight:700;">VoicEra</td>'
+        "</tr></table>"
+    )
 
 
 def _heading(text: str) -> str:
@@ -89,6 +108,7 @@ def _page(title: str, body: str, reason: str) -> str:
     """Wrap a body built from the escaping helpers above in the shared layout."""
     return _LAYOUT.substitute(
         title=_escaped(title),
+        brand=_brand(),
         body=body,
         footer=_escaped(_FOOTER),
         reason=_escaped(reason),
@@ -104,27 +124,33 @@ def _text(*parts: str, reason: str) -> str:
 
 def code_email(to: str, code: str, purpose: CodePurpose, *, expires_minutes: int) -> EmailMessage:
     """E1: a 6-digit sign-in or sign-up code."""
-    signup = purpose == "signup"
-    heading = "Confirm your email" if signup else "Your sign-in code"
-    after = "nobody can sign up with this address without the code." if signup else "nobody can sign in without the code."
-    note = f"It expires in {expires_minutes} minutes and works once. If you didn't ask for it, ignore this email: {after}"
-    reason = f"You got this email because this address was entered on {_host()}."
+    if purpose == "signup":
+        heading = "Confirm your email"
+        intro = "Enter this code on the VoicEra sign-up page to verify your email address."
+        note = (
+            f"This code expires in {expires_minutes} minutes and can only be used once. "
+            "Don't share it with anyone. If you didn't request this code, you can ignore this email."
+        )
+        reason = "This email was sent because this address was entered during a VoicEra sign-up."
+    else:
+        heading = "Your sign-in code"
+        intro = "Enter this code on the VoicEra page you came from."
+        note = (
+            f"It expires in {expires_minutes} minutes and works once. Don't share it with anyone. "
+            "If you didn't ask for it, ignore this email: nobody can sign in without the code."
+        )
+        reason = f"You got this email because this address was entered on {_host()}."
     code_box = (
         f'<p style="margin:0 0 16px;padding:16px;background:#eef3ff;border-radius:8px;text-align:center;'
         f'font-family:{_MONO};font-size:32px;font-weight:700;letter-spacing:8px;">{_escaped(code)}</p>'
     )
-    body = (
-        _heading(heading)
-        + _paragraph("Enter this code on the VoicEra page you came from.")
-        + code_box
-        + _paragraph(_escaped(note), small=True)
-    )
+    body = _heading(heading) + _paragraph(_escaped(intro)) + code_box + _paragraph(_escaped(note), small=True)
     return EmailMessage(
         to=to,
         subject=f"{code} is your VoicEra code",
         html=_page(heading, body, reason),
-        text=_text(f"{heading}: {code}", "Enter this code on the VoicEra page you came from.", note, reason=reason),
-        tag="sign-up-code" if signup else "sign-in-code",
+        text=_text(f"{heading}: {code}", intro, note, reason=reason),
+        tag="sign-up-code" if purpose == "signup" else "sign-in-code",
     )
 
 
