@@ -15,6 +15,19 @@ for path in (str(API_ROOT), str(VOICERA_ROOT)):
 import pytest  # noqa: E402
 
 
+@pytest.fixture(autouse=True)
+def _no_real_email(monkeypatch: pytest.MonkeyPatch):
+    """Start every test with email off and sign-up verification off, whatever the
+    developer's .env says, so no test reaches a real provider. Tests that need
+    email use ``mail_outbox``; tests of verification switch it on themselves."""
+    from app.config import settings
+
+    for name, value in (("EMAIL_PROVIDER", "none"), ("EMAIL_VERIFICATION_REQUIRED", "false")):
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(settings, "EMAIL_PROVIDER", "none")
+    monkeypatch.setattr(settings, "EMAIL_VERIFICATION_REQUIRED", False)
+
+
 @pytest.fixture
 def vault_env(monkeypatch: pytest.MonkeyPatch):
     """Configure a fresh two-version vault keyring (v1 active) for one test."""
@@ -50,3 +63,30 @@ def secure_db(monkeypatch: pytest.MonkeyPatch):
     tenant_keys.invalidate()
     yield db
     tenant_keys.invalidate()
+
+
+@pytest.fixture
+def mail_outbox(monkeypatch: pytest.MonkeyPatch):
+    """Every email the app sends, captured by a fake provider instead of a real one."""
+    from app.config import settings
+    from app.services import mail
+
+    outbox: list = []
+
+    class FakeSender:
+        name = "fake"
+
+        def __init__(self, _settings, identity) -> None:
+            self.identity = identity
+
+        def configured(self) -> bool:
+            return True
+
+        def send(self, message):
+            outbox.append(message)
+            return f"fake-{len(outbox)}"
+
+    monkeypatch.setitem(mail.PROVIDERS, "fake", FakeSender)
+    monkeypatch.setattr(settings, "EMAIL_PROVIDER", "fake")
+    monkeypatch.setattr(settings, "EMAIL_FROM_ADDRESS", "noreply@voicera.test")
+    return outbox

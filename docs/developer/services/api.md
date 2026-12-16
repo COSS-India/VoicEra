@@ -36,15 +36,21 @@ The tables below are reproduced from `apps/api/README.md`. `/docs` on a running 
 |--------|------|------|
 | POST | `/users/signup` | public → JWT (`super_admin` of new org) |
 | POST | `/users/login` | public → JWT |
+| POST | `/users/signup-code` | public |
+| POST | `/users/signup-code/verify` | public |
+| POST | `/users/login-code` | public |
+| POST | `/users/login-code/verify` | public → JWT |
+| GET | `/users/auth-options` | public |
 | POST | `/users/bot/token` | `X-API-Key: INTERNAL_API_KEY` — body `{ "org_id" }` → org-scoped JWT (`admin`) |
 | POST | `/users/switch-organisation` | Bearer (persists default org for next login) |
 | GET | `/users/organisations` | Bearer |
 | GET | `/users/me` | Bearer |
-| GET | `/users/check/{email}` | public |
 | GET | `/users/{email}` | Bearer (self) |
 | POST | `/users/forgot-password` | public |
-| POST | `/users/reset-password` | public |
-| POST | `/members/invite` | Bearer (`admin` or `super_admin`) |
+| POST | `/users/reset-password/check` | public |
+| POST | `/users/reset-password` | public → JWT |
+| POST | `/members/invitations` | Bearer (`admin` or `super_admin`) |
+| POST | `/members/join` | public (invite token) |
 | GET | `/members/{org_id}` | Bearer (member of org) |
 | POST | `/members/assign-admin` | Bearer (`super_admin`) |
 | POST | `/members/remove` | Bearer (`super_admin`) |

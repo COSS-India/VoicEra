@@ -56,6 +56,14 @@ def _ensure_users(db: Database, existing: set[str]) -> None:
 
     users = db["Users"]
     _ensure_index(users, "email", name="email_unique", unique=True)
+    _ensure_index(users, "reset_token_hash", name="reset_token_hash_index")
+
+
+def _ensure_invitations(db: Database, existing: set[str]) -> None:
+    """Lookups and joins find an invitation by its token hash; the daily cap counts by org and time."""
+    invitations = db["Invitations"]
+    _ensure_index(invitations, "token_hash", name="token_hash_index")
+    _ensure_index(invitations, [("org_id", 1), ("created_at", -1)], name="org_created_index")
 
 
 def _ensure_memberships(db: Database, existing: set[str]) -> None:
@@ -355,6 +363,7 @@ def initialize_database() -> None:
         _ensure_organizations(db, existing)
         _ensure_users(db, existing)
         _ensure_memberships(db, existing)
+        _ensure_invitations(db, existing)
         _ensure_provider_auth(db, existing)
         _ensure_agents(db, existing)
         _ensure_phone_numbers(db, existing)

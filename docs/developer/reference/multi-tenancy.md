@@ -92,18 +92,17 @@ sequenceDiagram
   API->>DB: create Membership (super_admin)
   API-->>U: JWT scoped to the new org
 
-  U->>API: POST /members/invite
-  API->>DB: create User (if new) + Membership (member)
-  API-->>U: invited
+  U->>API: POST /members/invitations
+  API->>DB: create Invitation (email, role, hashed token)
+  API-->>U: one-time invite link (optionally emailed)
+  U->>API: POST /members/join (invite token)
+  API->>DB: create User (if new) + Membership (invited role)
+  API-->>U: JWT scoped to that org
 ```
 
 Signup always creates an organisation and makes the signer its `super_admin`. There is no seeded default account — see [Generated secrets and defaults](../../guides/quickstart/secrets-and-defaults).
 
-Check whether an address is already known before inviting:
-
-```bash
-curl "http://localhost:8000/api/v1/users/check/someone@example.com"
-```
+No endpoint says whether an address has an account. The invitation lookup (`GET /members/invitations/lookup/{token}`) tells the join page, because the invite token proves the caller was invited, and the sign-up code check tells the sign-up page after a correct code.
 
 ## Machine access
 

@@ -18,7 +18,7 @@ from app.config import settings
 from app.database import get_database
 from app.database_init import ROLE_ADMIN, ROLE_SUPER_ADMIN
 from app.rbac import ASSIGNABLE_ROLES, ROLES
-from app.services import org_service
+from app.services import org_service, sandbox_limits, user_service
 
 logger = logging.getLogger(__name__)
 
@@ -78,6 +78,7 @@ def create_invitation(org_id: str, *, email: str, role: str, caller_email: str, 
         raise InvitationError("This person is already a member of your organisation.", 409)
 
     now = _now()
+    _check_daily_cap(org_id, now)
     db[COLLECTION].update_many(
         {"org_id": org_id, "email": email, "status": "pending"},
         {"$set": {"status": "replaced", "closed_at": now.isoformat()}},
@@ -99,8 +100,21 @@ def create_invitation(org_id: str, *, email: str, role: str, caller_email: str, 
     return _public(doc), token
 
 
+def _check_daily_cap(org_id: str, now: datetime) -> None:
+    """Sandbox limit on invitations per organisation in 24 hours, so a sandbox
+    can't be used to mail arbitrary addresses from our domain."""
+    cap = settings.SANDBOX_INVITES_PER_ORG_PER_DAY
+    if not sandbox_limits.enabled() or cap <= 0:
+        return
+    since = (now - timedelta(days=1)).isoformat()
+    if get_database()[COLLECTION].count_documents({"org_id": org_id, "created_at": {"$gte": since}}) >= cap:
+        raise InvitationError("Your organisation has reached today's invitation limit. Try again tomorrow.", 429)
+
+
 def mark_email_sent(invite_id: str) -> None:
-    get_database()[COLLECTION].update_one({"invite_id": invite_id}, {"$set": {"email_sent": True}})
+    """The link went only to the inbox (never shown to the inviter), so joining with
+    it proves the address. Invitations from before this rule lack ``email_only``."""
+    get_database()[COLLECTION].update_one({"invite_id": invite_id}, {"$set": {"email_sent": True, "email_only": True}})
 
 
 def list_pending(org_id: str) -> list[dict[str, Any]]:
@@ -141,6 +155,9 @@ def lookup(token: str) -> dict[str, Any] | None:
         **_public(doc),
         "org_id": doc["org_id"],
         "org_name": org.get("name") or org.get("organisation_name") or doc["org_id"],
+        # The invite token is the proof, so the join page may say whether to
+        # ask for the existing account's password or a new one.
+        "account_exists": user_service.find_user(doc["email"]) is not None,
     }
 
 

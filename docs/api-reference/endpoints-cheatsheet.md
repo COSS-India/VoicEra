@@ -31,17 +31,24 @@ Every router below is mounted under `settings.API_V1_PREFIX`, which defaults to 
 |---|---|---|---|
 | GET | `/` | public | Welcome payload: project name, version, link to `/docs`. |
 | GET | `/health` | public | Liveness and readiness; pings FerretDB and reports `ok` or `degraded`. |
-| POST | `/api/v1/users/signup` | public | Create a user, a new organisation, and a `super_admin` membership. |
+| POST | `/api/v1/users/signup` | public | Create an organisation with the caller as `super_admin` (and the user, if new). |
+| POST | `/api/v1/users/signup-code` | public | Email a code that confirms the address before sign-up. |
+| POST | `/api/v1/users/signup-code/verify` | public | Exchange a sign-up code for a one-time verification token. |
 | POST | `/api/v1/users/login` | public | Exchange email and password for a JWT. |
+| POST | `/api/v1/users/login-code` | public | Email a 6-digit sign-in code (same reply for every address). |
+| POST | `/api/v1/users/login-code/verify` | public | Exchange an emailed sign-in code for a JWT. |
+| GET | `/api/v1/users/auth-options` | public | Whether email sign-in and password reset are available. |
 | POST | `/api/v1/users/bot/token` | `X-API-Key` | Service bootstrap: exchange the internal key for an org-scoped JWT. |
 | POST | `/api/v1/users/switch-organisation` | Bearer | Reissue the JWT against a different organisation you belong to. |
 | GET | `/api/v1/users/organisations` | Bearer | List organisations the caller is a member of. |
 | GET | `/api/v1/users/me` | Bearer | Current user profile plus memberships. |
-| GET | `/api/v1/users/check/{email}` | public | Invite helper: whether the email exists and is already in the organisation. |
 | GET | `/api/v1/users/{email}` | Bearer | User profile by email. Self only — any other email returns `403`. |
-| POST | `/api/v1/users/forgot-password` | public | Request a password-reset email. |
-| POST | `/api/v1/users/reset-password` | public | Reset a password with a reset token. |
-| POST | `/api/v1/members/invite` | Bearer (admin) | Invite a user into the caller's active organisation. |
+| POST | `/api/v1/users/forgot-password` | public | Email a one-time reset link (same reply for every address). |
+| POST | `/api/v1/users/reset-password/check` | public | Show which account a reset link is for, without using it up. |
+| POST | `/api/v1/users/reset-password` | public | Set a new password from a reset link, sign in and sign out older sessions. |
+| POST | `/api/v1/members/invitations` | Bearer (admin) | Invite an email with a role; returns a one-time link and can email it. |
+| GET | `/api/v1/members/invitations/lookup/{token}` | public | What an invite link is for, including whether the address has an account. |
+| POST | `/api/v1/members/join` | public | Accept an invitation with its token and sign in. |
 | GET | `/api/v1/members/{org_id}` | Bearer | List members. The caller must hold a membership in that organisation. |
 | POST | `/api/v1/members/assign-admin` | Bearer (super_admin) | Promote a member to `admin`. |
 | POST | `/api/v1/members/remove` | Bearer (super_admin) | Remove a member from the active organisation. |

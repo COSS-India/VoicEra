@@ -50,6 +50,7 @@ EVENT_CATEGORIES: dict[str, str] = {
     "key.rotation": "key_management",
     "config.change": "configuration",
     "auth.failed": "authentication",
+    "auth.password_reset": "authentication",
     "access.suspicious": "threat",
 }
 

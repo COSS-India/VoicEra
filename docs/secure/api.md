@@ -98,7 +98,7 @@ Viewers calling an admin route get 403 and an `auth.failed` event with action `i
 | `POST /campaign/upload` | The CSV is validated in memory; every number is hashed and encrypted under the adopter's keys and the file is not stored. Returns `source_id` (a `CSET-…` contact set), `source_type: "secure_contacts"`, `contact_rows`, `new_contacts`, `protected: true`. 503 if no master key is configured. |
 | `POST /campaign/create` | Accepts `source_type: "secure_contacts"`; `"csv"` with a `CSET-` source is treated the same. |
 | `POST /calls/outbound` | The destination is hashed and encrypted; the call log stores `contact_id` and the masked number. |
-| `POST /members/invite` | Optional `role` (admin only by the Super admin). |
+| `POST /members/invitations` | Invites by email with a `role` (Admins only by the Super admin); the person joins with `POST /members/join`. |
 | Every route | Checked against `app.rbac.ROUTE_POLICY`; 401 without a valid token, 403 with `detail` naming the missing permission, a suspended adopter, or a removed membership. |
 
 ## Roles

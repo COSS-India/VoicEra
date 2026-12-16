@@ -1,15 +1,6 @@
 import { apiFetch } from "@/lib/api/http";
 import type { LoginResponse, MemberListResponse } from "@/lib/api-types";
 
-/** Creates the account directly in the caller's active org — there is no separate
- * accept-invite step; the admin/super_admin sets the new member's password here. */
-export async function inviteMember(email: string, password: string): Promise<{ status: string }> {
-  return apiFetch("/members/invite", {
-    method: "POST",
-    body: JSON.stringify({ email, password }),
-  });
-}
-
 /** Accept an invitation (token from the invite link). Returns a JWT. */
 export async function joinOrganisation(
   email: string,
@@ -44,21 +35,24 @@ export interface Invitation {
 }
 
 export interface CreatedInvitation extends Invitation {
-  /** One-time link; shown only now, never again. */
-  invite_url: string;
-  /** Why the email wasn't sent, when it wasn't. */
+  /** One-time link, only when email isn't set up (it's emailed otherwise); shown once. */
+  invite_url: string | null;
+  /** Why the link has to be shared by hand. */
   email_note?: string | null;
 }
 
 export interface InvitationLookup extends Invitation {
   org_id: string;
   org_name: string;
+  /** The invited email already has a VoicEra account (join with its password). */
+  account_exists: boolean;
 }
 
-export async function createInvitation(email: string, role: string, sendEmail: boolean): Promise<CreatedInvitation> {
+/** Invite someone. With email set up the API emails the link and never returns it. */
+export async function createInvitation(email: string, role: string): Promise<CreatedInvitation> {
   return apiFetch<CreatedInvitation>("/members/invitations", {
     method: "POST",
-    body: JSON.stringify({ email, role, send_email: sendEmail }),
+    body: JSON.stringify({ email, role }),
   });
 }
 

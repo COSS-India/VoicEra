@@ -64,6 +64,12 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         from app.rbac import migrate_legacy_roles
 
         migrate_legacy_roles()
+        from app.services import mail
+
+        mail.check_configuration()
+        from app.services.user_service import remove_legacy_reset_tokens
+
+        remove_legacy_reset_tokens()
         logger.info("Application started successfully")
     except Exception as exc:
         logger.error("Failed to start application: %s", exc)

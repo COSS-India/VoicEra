@@ -153,31 +153,21 @@ def test_signup_with_existing_email_in_other_case_reuses_the_account(client, sec
     assert wrong.status_code == 400
 
 
-def test_invite_with_role_then_invitee_signs_in_with_that_role(client, secure_db):
-    owner = _login(client, "lead@adopter.example").json()["access_token"]
+def test_signup_adds_the_organisation_to_a_mixed_case_account(client, secure_db):
     r = client.post(
-        "/api/v1/members/invite",
-        json={"email": "Field.Officer@Adopter.Example", "password": PASSWORD, "role": "member"},
-        headers=_bearer(owner),
+        "/api/v1/users/signup",
+        json={"email": "lead@adopter.example", "password": PASSWORD, "organisation_name": "Third Adopter"},
     )
     assert r.status_code == 201, r.text
-    login = _login(client, "field.officer@adopter.example")
-    assert login.status_code == 200 and login.json()["role"] == "member"
+    org_id = r.json()["org_id"]
+    assert secure_db["Memberships"].find_one({"org_id": org_id})["email"] == "Lead@Adopter.Example"
+    assert secure_db["Users"].find_one({"email": "Lead@Adopter.Example"})["default_org_id"] == org_id
+    assert org_id in [o["org_id"] for o in r.json()["organisations"]]
 
 
-def test_invite_does_not_duplicate_a_mixed_case_account(client, secure_db):
-    secure_db["Memberships"].insert_one({"email": "admin@b.example", "org_id": "orgb02", "role": "admin"})
-    secure_db["Users"].insert_one({"email": "admin@b.example", "password": _HASH, "default_org_id": "orgb02"})
-    admin_b = create_access_token({"sub": "admin@b.example", "org_id": "orgb02", "role": "admin"})
-    secure_db["Memberships"].delete_one({"email": "Lead@Adopter.Example", "org_id": "orgb02"})
-    rbac.invalidate_cache()
-    r = client.post(
-        "/api/v1/members/invite",
-        json={"email": "lead@adopter.example", "password": PASSWORD, "role": "member"},
-        headers=_bearer(admin_b),
-    )
-    assert r.status_code == 201, r.text
-    assert secure_db["Users"].count_documents({"email": {"$regex": "^lead@adopter.example$", "$options": "i"}}) == 1
+def test_check_email_route_is_gone(client):
+    """D1: nobody can ask whether an address has an account."""
+    assert client.get("/api/v1/users/check/lead@adopter.example").status_code in (401, 404)
 
 
 def test_expired_or_tampered_tokens_are_rejected(client):
@@ -228,6 +218,7 @@ def test_join_via_invitation_creates_account_with_its_role(client, secure_db):
     assert stored["token_hash"] != token and token not in str(stored)
     lookup = client.get(f"/api/v1/members/invitations/lookup/{token}").json()
     assert lookup["org_name"] == "Adopter A" and lookup["email"] == "new.member@example.org"
+    assert lookup["account_exists"] is False
     r = client.post("/api/v1/members/join", json={"email": "New.Member@Example.org", "password": PASSWORD, "invite_token": token})
     assert r.status_code == 201, r.text
     assert r.json()["role"] == "admin" and r.json()["org_id"] == "orga01"
@@ -252,7 +243,7 @@ def test_invitation_rules_and_revoke(client, secure_db):
     assert r.status_code == 403 and "Only the Super admin can invite Admins" in r.json()["detail"]
     assert _invite(client, "lead@adopter.example").status_code == 409  # already a member
     inv = _invite(client, "later@example.org", send_email=True)
-    assert inv.json()["email_sent"] is False and "MAILTRAP_API_TOKEN" in inv.json()["email_note"]
+    assert inv.json()["email_sent"] is False and "isn't set up" in inv.json()["email_note"]
     owner = create_access_token({"sub": "Lead@Adopter.Example", "org_id": "orga01", "role": "super_admin"})
     pending = client.get("/api/v1/members/invitations", headers=_bearer(owner)).json()
     assert [p["email"] for p in pending] == ["later@example.org"] and "invite_url" not in pending[0]
@@ -267,6 +258,7 @@ def test_existing_mixed_case_account_joins_without_duplicate(client, secure_db):
     rbac.invalidate_cache()
     inv = client.post("/api/v1/members/invitations", json={"email": "lead@adopter.example"}, headers=_bearer(owner_b))
     token = _token(inv)
+    assert client.get(f"/api/v1/members/invitations/lookup/{token}").json()["account_exists"] is True
     r = client.post("/api/v1/members/join", json={"email": "lead@adopter.example", "password": PASSWORD, "invite_token": token})
     assert r.status_code == 201, r.text
     assert secure_db["Users"].count_documents({"email": {"$regex": "^lead@adopter.example$", "$options": "i"}}) == 1
@@ -278,3 +270,152 @@ def test_cannot_join_a_suspended_adopter(client, secure_db):
     secure_db["Organizations"].update_one({"org_id": "orga01"}, {"$set": {"status": "suspended"}})
     r = client.post("/api/v1/members/join", json={"email": "x@example.org", "password": PASSWORD, "invite_token": token})
     assert r.status_code == 400 and "isn't accepting new members" in r.json()["detail"]
+
+
+# --- Slice 1 security fixes ------------------------------------------------------------------
+
+
+def test_password_lockout_is_per_visitor_not_shared_by_the_proxy(client):
+    """B1: the IP lockout follows X-Forwarded-For, so one visitor can't lock everyone out."""
+    attacker = {"X-Forwarded-For": "203.0.113.7"}
+    for n in range(login_guard.MAX_PER_IP):
+        client.post("/api/v1/users/login", json={"email": f"probe{n}@x.example", "password": "nope"}, headers=attacker)
+    assert client.post(
+        "/api/v1/users/login", json={"email": "lead@adopter.example", "password": PASSWORD}, headers=attacker
+    ).status_code == 429
+    other = {"X-Forwarded-For": "198.51.100.20"}
+    r = client.post("/api/v1/users/login", json={"email": "lead@adopter.example", "password": PASSWORD}, headers=other)
+    assert r.status_code == 200
+
+
+def test_unknown_emails_still_run_a_password_check(client, monkeypatch):
+    """B9: unknown emails take as long to answer as wrong passwords."""
+    from app.services import user_service
+
+    calls = []
+    monkeypatch.setattr(user_service, "spend_password_check_time", lambda password: calls.append(password))
+    assert _login(client, "nobody@adopter.example", "guess").status_code == 401
+    assert calls == ["guess"]
+
+
+def test_sign_up_password_checks_hit_the_lockout(client):
+    """B2: sign-up can't be used to guess an existing account's password."""
+    body = {"email": "lead@adopter.example", "organisation_name": "Guessing"}
+    for n in range(login_guard.MAX_PER_EMAIL):
+        r = client.post("/api/v1/users/signup", json={**body, "password": f"Wrong-guess-{n}!"})
+        assert r.status_code == 400
+    locked = client.post("/api/v1/users/signup", json={**body, "password": PASSWORD})
+    assert locked.status_code == 429 and int(locked.headers["Retry-After"]) > 0
+
+
+def test_join_password_checks_hit_the_lockout(client, secure_db):
+    """B2: an invitation can't be used to guess an existing account's password."""
+    secure_db["Memberships"].delete_one({"email": "Lead@Adopter.Example", "org_id": "orgb02"})
+    secure_db["Memberships"].insert_one({"email": "owner@b.example", "org_id": "orgb02", "role": "super_admin"})
+    owner_b = create_access_token({"sub": "owner@b.example", "org_id": "orgb02", "role": "super_admin"})
+    rbac.invalidate_cache()
+    token = _token(client.post("/api/v1/members/invitations", json={"email": "lead@adopter.example"}, headers=_bearer(owner_b)))
+    body = {"email": "lead@adopter.example", "invite_token": token}
+    for n in range(login_guard.MAX_PER_EMAIL):
+        assert client.post("/api/v1/members/join", json={**body, "password": f"Wrong-guess-{n}!"}).status_code == 400
+    assert client.post("/api/v1/members/join", json={**body, "password": PASSWORD}).status_code == 429
+
+
+@pytest.mark.parametrize("weak", ["short1!", "no-uppercase-1", "NoNumber!!", "NoSymbol123"])
+def test_new_accounts_need_a_strong_password(client, weak):
+    """B8: the server enforces the sign-up page's password rules."""
+    r = client.post("/api/v1/users/signup", json={"email": "fresh@example.org", "password": weak, "organisation_name": "New"})
+    assert r.status_code == 422 and r.json()["detail"]["code"] == "weak_password"
+    token = _token(_invite(client, "joiner@example.org"))
+    r = client.post("/api/v1/members/join", json={"email": "joiner@example.org", "password": weak, "invite_token": token})
+    assert r.status_code == 422 and r.json()["detail"]["code"] == "weak_password"
+
+
+def test_organisation_names_are_capped(client):
+    body = {"email": "fresh@example.org", "password": PASSWORD, "organisation_name": "x" * 101}
+    assert client.post("/api/v1/users/signup", json=body).status_code == 422
+    assert client.post("/api/v1/users/signup", json={**body, "organisation_name": ""}).status_code == 422
+
+
+def test_legacy_direct_add_route_is_gone(client):
+    """B5: members are added only through invitations."""
+    owner = create_access_token({"sub": "Lead@Adopter.Example", "org_id": "orga01", "role": "super_admin"})
+    r = client.post(
+        "/api/v1/members/invite",
+        json={"email": "x@example.org", "password": PASSWORD, "role": "member"},
+        headers=_bearer(owner),
+    )
+    assert r.status_code in (404, 405)
+
+
+def test_invitations_are_capped_per_organisation_per_day(client, monkeypatch):
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "SANDBOX_INVITES_PER_ORG_PER_DAY", 2)
+    assert _invite(client, "one@example.org").status_code == 201
+    assert _invite(client, "two@example.org").status_code == 201
+    third = _invite(client, "three@example.org")
+    assert third.status_code == 429 and "invitation limit" in third.json()["detail"]
+
+
+def test_invitation_email_names_the_inviter_and_escapes_the_organisation(client, secure_db, mail_outbox):
+    secure_db["Users"].update_one({"email": "Lead@Adopter.Example"}, {"$set": {"name": "Ravi Kumar"}})
+    secure_db["Organizations"].update_one({"org_id": "orga01"}, {"$set": {"name": "<a href='https://evil.example'>A</a>"}})
+    r = _invite(client, "asha@example.org")
+    assert r.status_code == 201 and r.json()["email_sent"] is True
+    message = mail_outbox[-1]
+    assert message.to == "asha@example.org" and message.tag == "invitation"
+    assert message.subject.startswith("Ravi Kumar invited you to")
+    assert "<a href='https://evil.example'>" not in message.html and "/signup?invite=" in message.text
+
+
+def _emailed_token(mail_outbox) -> str:
+    import re
+
+    return re.search(r"invite=([\w-]+)", mail_outbox[-1].text).group(1)
+
+
+def test_with_email_set_up_the_invite_is_only_emailed(client, mail_outbox):
+    """The inviter never sees the link, so opening it proves the inbox (pre-hijack fix)."""
+    r = _invite(client, "asha@example.org", send_email=False)
+    assert r.status_code == 201 and r.json()["email_sent"] is True and r.json()["invite_url"] is None
+    assert [m.to for m in mail_outbox] == ["asha@example.org"]
+
+
+def test_a_failed_invitation_email_withdraws_the_invitation(client, monkeypatch, mail_outbox):
+    from app.services import mail
+
+    monkeypatch.setattr(mail, "send", lambda _message: False)
+    r = _invite(client, "asha@example.org")
+    assert r.status_code == 502 and "couldn't send the invitation" in r.json()["detail"]
+    owner = create_access_token({"sub": "Lead@Adopter.Example", "org_id": "orga01", "role": "super_admin"})
+    assert client.get("/api/v1/members/invitations", headers=_bearer(owner)).json() == []
+
+
+def test_joining_by_an_emailed_invitation_marks_the_email_verified(client, secure_db, mail_outbox):
+    _invite(client, "new.joiner@example.org")
+    assert client.post(
+        "/api/v1/members/join",
+        json={"email": "new.joiner@example.org", "password": PASSWORD, "invite_token": _emailed_token(mail_outbox)},
+    ).status_code == 201
+    assert secure_db["Users"].find_one({"email": "new.joiner@example.org"})["email_verified_at"]
+
+
+def test_an_invitation_from_before_email_only_invites_is_not_proof(client, secure_db, mail_outbox):
+    """Older invitations were emailed and also shown to the inviter, so they prove nothing."""
+    _invite(client, "new.joiner@example.org")
+    secure_db["Invitations"].update_one({"email": "new.joiner@example.org"}, {"$unset": {"email_only": ""}})
+    assert client.post(
+        "/api/v1/members/join",
+        json={"email": "new.joiner@example.org", "password": PASSWORD, "invite_token": _emailed_token(mail_outbox)},
+    ).status_code == 201
+    assert "email_verified_at" not in secure_db["Users"].find_one({"email": "new.joiner@example.org"})
+
+
+def test_joining_by_a_shared_link_does_not_verify_the_email(client, secure_db):
+    """Without email the inviter shares the link, so joining proves nothing about the inbox."""
+    token = _token(_invite(client, "new.joiner@example.org"))
+    assert client.post(
+        "/api/v1/members/join", json={"email": "new.joiner@example.org", "password": PASSWORD, "invite_token": token}
+    ).status_code == 201
+    assert "email_verified_at" not in secure_db["Users"].find_one({"email": "new.joiner@example.org"})

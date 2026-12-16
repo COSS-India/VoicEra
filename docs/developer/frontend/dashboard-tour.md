@@ -125,11 +125,11 @@ Fully wired, over the `useMembers` hook and `frontend/src/lib/api/members.ts`.
 | Action | Endpoint | Who can |
 | --- | --- | --- |
 | List members | `GET /members/{org_id}` | Any member |
-| Add a member | `POST /members/invite` | `admin`, `super_admin` |
+| Invite a member | `POST /members/invitations` | `admin`, `super_admin` |
 | Promote to admin | `POST /members/assign-admin` | `super_admin` |
 | Remove from the organisation | `POST /members/remove` | `super_admin` |
 
-Cards sort highest-rank-first: `super_admin`, then `admin`, then `member`. There is no accept-invite step — `POST /members/invite` creates the account directly in your active organisation with a password you set, so you hand the credentials over yourself. The "add member" link the modal generates points at `/add-member/{uid}`, a shareable page identifier; the organisation context travels in query parameters. Roles are explained in [Multi-tenancy and roles](../reference/multi-tenancy).
+Cards sort highest-rank-first: `super_admin`, then `admin`, then `member`. Inviting creates a one-time link for that email and role, valid for 7 days, and can email it; the person opens it, sets their own password (or enters their existing one) and joins through `POST /members/join`. The "add member" link the modal generates points at `/add-member/{uid}`, a shareable page identifier; the organisation context travels in query parameters. Roles are explained in [Multi-tenancy and roles](../reference/multi-tenancy).
 
 ## integrations
 

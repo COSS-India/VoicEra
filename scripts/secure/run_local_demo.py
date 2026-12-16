@@ -116,7 +116,8 @@ async def _seed(base: str) -> dict[str, str]:
     from app.models.schemas import AgentCreateRequest
 
     email = os.getenv("DEMO_ADMIN_EMAIL", "admin@voicera-secure.demo")
-    password = os.getenv("DEMO_ADMIN_PASSWORD", secrets.token_urlsafe(12))
+    # Always meets the sign-up rules: an uppercase letter, a digit and a symbol.
+    password = os.getenv("DEMO_ADMIN_PASSWORD", f"Demo-{secrets.token_urlsafe(12)}-7")
     async with httpx.AsyncClient(base_url=base, timeout=30) as client:
         r = await client.post(
             "/users/signup",
@@ -151,15 +152,12 @@ async def _seed(base: str) -> dict[str, str]:
         if r.status_code >= 400:
             raise RuntimeError(f"Attaching the demo caller ID failed: {r.text}")
 
-        # One user per role in the first adopter (same demo password).
+        # One user per role in the first adopter (same demo password), added the
+        # way a real team is: an invitation, then joining with its token.
         team = {}
         for role in ("admin", "campaign_manager", "member"):
             member_email = f"{role.replace('_', '.')}@voicera-secure.demo"
-            r = await client.post(
-                "/members/invite", headers=headers, json={"email": member_email, "password": password, "role": role}
-            )
-            if r.status_code >= 400:
-                raise RuntimeError(f"Inviting {role} failed: {r.text}")
+            await _invite_and_join(client, headers, member_email, password, role)
             team[role] = member_email
 
         # A second adopter, created the way the platform team would.
@@ -173,14 +171,24 @@ async def _seed(base: str) -> dict[str, str]:
         # The demo owner is also an Analyst in the second adopter, to show switching.
         r = await client.post("/users/login", json={"email": "owner@adopter-b.demo", "password": password})
         r.raise_for_status()
-        r = await client.post(
-            "/members/invite",
-            headers={"Authorization": f"Bearer {r.json()['access_token']}"},
-            json={"email": email, "password": password, "role": "campaign_manager"},
-        )
-        if r.status_code >= 400:
-            raise RuntimeError(f"Adding the demo owner to the second adopter failed: {r.text}")
+        owner_b = {"Authorization": f"Bearer {r.json()['access_token']}"}
+        await _invite_and_join(client, owner_b, email, password, "campaign_manager")
     return {"email": email, "password": password, "agent_id": agent_id, "team": team}
+
+
+async def _invite_and_join(client, headers: dict[str, str], email: str, password: str, role: str) -> None:
+    """Invite ``email`` with ``role`` and accept the invitation with ``password``."""
+    r = await client.post("/members/invitations", headers=headers, json={"email": email, "role": role})
+    if r.status_code >= 400:
+        raise RuntimeError(f"Inviting {email} as {role} failed: {r.text}")
+    link = r.json().get("invite_url")
+    if not link:
+        # With email set up, invitations are only emailed; the demo needs the link.
+        raise RuntimeError("Run the demo with email off (EMAIL_PROVIDER=none) so invitation links are returned.")
+    token = link.split("invite=", 1)[1]
+    r = await client.post("/members/join", json={"email": email, "password": password, "invite_token": token})
+    if r.status_code >= 400:
+        raise RuntimeError(f"{email} joining as {role} failed: {r.text}")
 
 
 async def _main() -> None:

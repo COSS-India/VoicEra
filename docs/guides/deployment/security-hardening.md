@@ -117,9 +117,7 @@ For Redis over TLS use a `rediss://` URL; the ARQ settings enable TLS when they 
 
 ## Email enumeration
 
-<Warning>
-`GET /users/check/{email}` is **public and unauthenticated**, and confirms whether an account exists. Rate limit it at the proxy, or require authentication if you do not need the invite-flow convenience.
-</Warning>
+No public endpoint confirms whether an account exists. Sign-in code, sign-up code and password reset requests give the same reply for every address, and each has its own send limits per address and per network. Wrong passwords and wrong codes count toward the sign-in lockout (5 per email and 20 per network in 15 minutes). Set `TRY_TRUSTED_PROXY_HOPS` to match your proxies, so these limits follow the real client address.
 
 ## Health probes
 
@@ -156,7 +154,7 @@ You hold call recordings, transcripts, and contact lists. That is regulated data
 - [ ] CORS restricted
 - [ ] TLS on the API and runtime
 - [ ] FerretDB, MinIO console, and the model gateway not publicly reachable
-- [ ] Rate limiting on `/answer`, `/agent`, and `/users/check`
+- [ ] Rate limiting on `/answer` and `/agent`
 - [ ] `DEBUG=False`
 - [ ] Volumes encrypted, retention policy set
 - [ ] Backups tested by restoring

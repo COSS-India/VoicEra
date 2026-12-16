@@ -22,9 +22,12 @@ class UserCreate(BaseModel):
     """Schema for creating a new user and organisation."""
 
     email: NormalizedEmail
-    password: str
-    organisation_name: str
-    name: Optional[str] = None
+    # Not needed to add an organisation to an existing account once the email
+    # is verified (EMAIL_VERIFICATION_REQUIRED); the service checks each case.
+    password: Optional[str] = Field(default=None, max_length=200)
+    organisation_name: str = Field(min_length=1, max_length=100)
+    name: Optional[str] = Field(default=None, max_length=100)
+    email_verification_token: Optional[str] = Field(default=None, max_length=200)
 
 
 class OrganisationSummary(BaseModel):
@@ -87,6 +90,28 @@ class ResetPasswordRequest(BaseModel):
     new_password: str
 
 
+class ResetTokenCheck(BaseModel):
+    """A reset link's token, checked before the new-password form is shown."""
+
+    token: str = Field(max_length=200)
+
+
+class AuthOptions(BaseModel):
+    """What the sign-in and sign-up pages may offer on this instance."""
+
+    email_enabled: bool
+    email_verification_required: bool
+
+
+class SignupVerification(BaseModel):
+    """A one-time proof that the caller received a sign-up code at this address."""
+
+    status: str
+    email_verification_token: str
+    expires_in: int
+    account_exists: bool
+
+
 class SuccessResponse(BaseModel):
     """Generic success response."""
 
@@ -99,20 +124,6 @@ class ErrorResponse(BaseModel):
 
     status: str = "fail"
     message: str
-
-
-class MemberInvite(BaseModel):
-    """Invite a user into the caller's active organisation."""
-
-    email: NormalizedEmail
-    password: str
-    role: str = Field(
-        default="member",
-        description=(
-            "Role in this organisation: admin, campaign_manager or member. "
-            "Only the Super admin can invite admins."
-        ),
-    )
 
 
 class MemberRoleUpdate(BaseModel):
@@ -129,15 +140,15 @@ class MemberJoin(BaseModel):
     password: str
     invite_token: Optional[str] = None
     org_id: Optional[str] = None  # ignored; kept so older clients get a clear error
-    name: Optional[str] = None
+    name: Optional[str] = Field(default=None, max_length=100)
 
 
 class InvitationCreate(BaseModel):
-    """Invite someone by email with a role; optionally email them the link."""
+    """Invite someone by email with a role. The API emails it whenever email is set up."""
 
     email: NormalizedEmail
     role: Role = "member"
-    send_email: bool = False
+    send_email: bool = False  # ignored; kept so older clients aren't rejected
 
 
 class MemberListItem(BaseModel):
@@ -158,14 +169,6 @@ class RemoveMemberRequest(BaseModel):
     """Remove a member from the active organisation."""
 
     email: NormalizedEmail
-
-
-class CheckEmailResponse(BaseModel):
-    """Invite UI helper: whether email exists and is already in an org."""
-
-    exists: bool
-    already_in_org: bool = False
-    can_join: bool = True
 
 
 class ProviderAuthUpsert(BaseModel):

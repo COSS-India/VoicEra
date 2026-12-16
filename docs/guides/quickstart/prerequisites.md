@@ -124,7 +124,7 @@ You can skip telephony entirely at first. A `websocket` agent runs the same pipe
 | Service | For | Variables |
 | --- | --- | --- |
 | Embeddings (OpenAI-compatible) | Knowledge base / RAG | `KB_EMBEDDING_API_KEY`, `KB_EMBEDDING_MODEL` |
-| Mailtrap | Password-reset email | `MAILTRAP_API_TOKEN`, `MAILTRAP_FROM_EMAIL` |
+| Amazon SES or Mailtrap | Sign-in codes, password resets, invitations | `EMAIL_PROVIDER`, `EMAIL_FROM_ADDRESS`, and `SES_REGION` with AWS keys or `MAILTRAP_API_TOKEN` |
 
 Without embedding credentials, everything works except knowledge-base ingestion.
 

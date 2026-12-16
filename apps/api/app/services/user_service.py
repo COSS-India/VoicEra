@@ -2,21 +2,32 @@
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import re
-import uuid
+import secrets
+import time
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from app.auth import create_access_token, get_password_hash, verify_password
+from pymongo import ReturnDocument
+from pymongo.errors import DuplicateKeyError
+
+from app.auth import (
+    create_access_token,
+    get_password_hash,
+    password_problem,
+    spend_password_check_time,
+    verify_password,
+)
 from app.config import settings
 from app.database import get_database
 from app.database_init import ROLE_MEMBER, ROLE_SUPER_ADMIN
 from app.models.schemas import UserCreate
 from app.services import login_guard, member_service, org_service
-from app.services.email_service import send_password_reset_email
+from app.services.mail import EmailMessage, templates
 
-from app.rbac import effective_role
+from app.rbac import effective_role, invalidate_cache
 
 logger = logging.getLogger(__name__)
 
@@ -146,27 +157,6 @@ def _resolve_active_membership(
     return usable[0], None
 
 
-def check_email_for_org(email: str, org_id: str | None = None) -> dict[str, Any]:
-    """Invite UI helper: whether email exists and is already in the org."""
-    try:
-        db = get_database()
-        exists = db["Users"].find_one({"email": email}) is not None
-        already_in_org = False
-        if org_id:
-            already_in_org = (
-                db["Memberships"].find_one({"email": email, "org_id": org_id})
-                is not None
-            )
-        return {
-            "exists": exists,
-            "already_in_org": already_in_org,
-            "can_join": not already_in_org,
-        }
-    except Exception as exc:
-        logger.error("Error checking email: %s", exc)
-        return {"exists": False, "already_in_org": False, "can_join": True}
-
-
 def auth_response_for_membership(
     email: str,
     org_id: str,
@@ -187,13 +177,63 @@ def auth_response_for_membership(
     )
 
 
-def sign_up_user(user_data: UserCreate) -> dict[str, Any]:
+VERIFICATION_REQUIRED_MESSAGE = "Confirm your email with a code first."
+VERIFICATION_EXPIRED_MESSAGE = "Your email confirmation has expired. Send a new code."
+ACCOUNT_EXISTS_MESSAGE = "You already have a VoicEra account with this email. Sign in instead."
+
+
+def _check_sign_up_proof(user_data: UserCreate, existing_user: dict[str, Any] | None, ip: str | None) -> dict[str, Any] | None:
+    """The failure that stops this sign-up, or None to go ahead.
+
+    With ``EMAIL_VERIFICATION_REQUIRED`` the verification token proves the
+    address, for new and existing accounts alike, so an existing account needs
+    no password. Without it, an existing account's password must match, behind
+    the sign-in lockout. A new account's password must meet the rules either way.
+    """
+    # Local import: login_codes imports this module.
+    from app.services import login_codes
+
+    if settings.EMAIL_VERIFICATION_REQUIRED:
+        token = user_data.email_verification_token or ""
+        if not token:
+            return {"status": "verification_required", "message": VERIFICATION_REQUIRED_MESSAGE}
+        if not login_codes.verification_valid(user_data.email, token):
+            return {"status": "verification_expired", "message": VERIFICATION_EXPIRED_MESSAGE}
+    elif existing_user:
+        try:
+            login_guard.check(user_data.email, ip)
+        except login_guard.LoginLocked as exc:
+            login_guard.record_lockout(user_data.email, ip)
+            return {"status": "locked", "message": str(exc), "retry_after": exc.retry_after_seconds}
+        stored = existing_user.get("password")
+        if not stored or not verify_password(user_data.password or "", stored):
+            login_guard.record_failure(user_data.email, ip, reason="Wrong password at sign-up")
+            return {"status": "fail", "message": "That password doesn't match your existing account."}
+
+    if not existing_user:
+        problem = password_problem(user_data.password or "")
+        if problem:
+            return {"status": "weak_password", "message": problem}
+
+    # Used last, so a weak password doesn't spend the token.
+    if settings.EMAIL_VERIFICATION_REQUIRED and not login_codes.use_verification(
+        user_data.email, user_data.email_verification_token or ""
+    ):
+        return {"status": "verification_expired", "message": VERIFICATION_EXPIRED_MESSAGE}
+    return None
+
+
+def sign_up_user(user_data: UserCreate, *, ip: str | None = None) -> dict[str, Any]:
     """
     Create a new organisation and attach the user as super_admin.
 
-    One Users row per email globally. If the email already exists, verify the
-    password and add a super_admin membership for the new org — the same
-    account can belong to many organisations.
+    One Users row per email globally. If the email already has an account, the
+    new organisation is added to it; the same account can belong to many
+    organisations. See ``_check_sign_up_proof`` for what each case must prove.
+
+    Statuses: success, fail (400), locked (429, with retry_after),
+    weak_password (422), verification_required and verification_expired (400)
+    and account_exists (409).
     """
     try:
         db = get_database()
@@ -201,13 +241,10 @@ def sign_up_user(user_data: UserCreate) -> dict[str, Any]:
         memberships = db["Memberships"]
 
         existing_user = find_user(user_data.email)
-        if existing_user:
-            stored = existing_user.get("password")
-            if not stored or not verify_password(user_data.password, stored):
-                return {
-                    "status": "fail",
-                    "message": "That password doesn't match your existing account.",
-                }
+        failure = _check_sign_up_proof(user_data, existing_user, ip)
+        if failure:
+            return failure
+        verified = settings.EMAIL_VERIFICATION_REQUIRED
 
         now = datetime.now(timezone.utc).isoformat()
         display_name = (user_data.name or "").strip() or None
@@ -218,52 +255,58 @@ def sign_up_user(user_data: UserCreate) -> dict[str, Any]:
         org_id = org["org_id"]
 
         if existing_user:
+            email = str(existing_user["email"])
             patch: dict[str, Any] = {"default_org_id": org_id, "last_logged_in_at": now}
             if display_name and not existing_user.get("name"):
                 patch["name"] = display_name
             users.update_one(
-                {"email": user_data.email},
+                {"email": email},
                 {"$set": patch},
             )
+            if verified:
+                claim_email(email)
             is_first_login = existing_user.get("last_logged_in_at") is None
         else:
-            users.insert_one(
-                {
-                    "email": user_data.email,
-                    "password": get_password_hash(user_data.password),
-                    "name": display_name,
-                    "created_at": now,
-                    "default_org_id": org_id,
-                    "last_logged_in_at": now,
-                }
-            )
+            email = user_data.email
+            new_user: dict[str, Any] = {
+                "email": email,
+                "password": get_password_hash(user_data.password or ""),
+                "name": display_name,
+                "created_at": now,
+                "default_org_id": org_id,
+                "last_logged_in_at": now,
+            }
+            if verified:
+                new_user["email_verified_at"] = now
+            try:
+                users.insert_one(new_user)
+            except DuplicateKeyError:
+                # Two sign-ups for one new address at once: keep the first.
+                org_service.delete_organisation(org_id)
+                return {"status": "account_exists", "message": ACCOUNT_EXISTS_MESSAGE}
             is_first_login = True
 
         memberships.insert_one(
             {
-                "email": user_data.email,
+                "email": email,
                 "org_id": org_id,
                 "role": ROLE_SUPER_ADMIN,
                 "created_at": now,
             }
         )
 
-        logger.info(
-            "User signed up as super_admin: %s org=%s (%s)",
-            user_data.email,
-            org_id,
-            user_data.organisation_name,
-        )
+        login_guard.clear(user_data.email)
+        logger.info("Sign-up created org=%s (new account: %s, verified: %s)", org_id, is_first_login, verified)
         return _auth_success_response(
-            user_data.email,
+            email,
             org_id,
             ROLE_SUPER_ADMIN,
             message="Organisation created successfully",
             is_first_login=is_first_login,
         )
     except Exception as exc:
-        logger.error("Error creating user: %s", exc)
-        return {"status": "fail", "message": f"Error creating user: {exc}"}
+        logger.error("Sign-up failed: %s", type(exc).__name__)
+        return {"status": "fail", "message": "We couldn't create your account just now. Try again."}
 
 
 def validate_user_and_get_token(email: str, password: str, *, ip: str | None = None) -> dict[str, Any]:
@@ -283,6 +326,8 @@ def validate_user_and_get_token(email: str, password: str, *, ip: str | None = N
 
         user = find_user(email)
         stored = (user or {}).get("password")
+        if not user or not stored:
+            spend_password_check_time(password)
         if not user or not stored or not verify_password(password, stored):
             login_guard.record_failure(email, ip, reason="Unknown email" if not user else "Wrong password")
             return {"status": "fail", "message": INVALID_CREDENTIALS}
@@ -454,76 +499,144 @@ def list_organisations_for_user(email: str) -> dict[str, Any]:
         return {"status": "fail", "message": f"Error listing organisations: {exc}"}
 
 
-def request_password_reset(email: str) -> dict[str, Any]:
-    """Generate a reset token and send the password-reset email."""
-    try:
-        db = get_database()
-        users = db["Users"]
-        user = find_user(email)
-        if not user:
-            return {
-                "status": "success",
-                "message": "If user exists, password reset email has been sent",
-            }
-        email = str(user["email"])
+RESET_TTL = timedelta(hours=1)
+LINK_EXPIRED_MESSAGE = "This link has expired. Reset links work once and last 1 hour."
+_LEGACY_RESET_FIELDS = {"reset_token": "", "reset_token_expires": "", "reset_token_used": ""}
 
-        reset_token = str(uuid.uuid4())
-        expires_at = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()
-        users.update_one(
-            {"email": email},
-            {
-                "$set": {
-                    "reset_token": reset_token,
-                    "reset_token_expires": expires_at,
-                    "reset_token_used": False,
-                }
-            },
-        )
 
-        reset_url = f"{settings.FRONTEND_URL}/reset-password?token={reset_token}"
-        if send_password_reset_email(email, reset_token, reset_url):
-            logger.info("Password reset email sent to: %s", email)
-            return {
-                "status": "success",
-                "message": "Password reset email has been sent",
-            }
+def _reset_hash(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
-        logger.warning("Failed to send password reset email to: %s", email)
-        return {
-            "status": "fail",
-            "message": "Failed to send password reset email. Please try again.",
-        }
-    except Exception as exc:
-        logger.error("Error generating reset token: %s", exc)
-        return {"status": "fail", "message": f"Error: {exc}"}
+
+def mark_email_verified(email: str) -> None:
+    """Record that this address was proven together with the account's current
+    password (a reset that just set it, or an emailed invitation joined with it).
+
+    Only fills an empty field, so the first proof's time is kept.
+    """
+    get_database()["Users"].update_one(
+        {"email": email, "email_verified_at": None},
+        {"$set": {"email_verified_at": datetime.now(timezone.utc).isoformat()}},
+    )
+
+
+def claim_email(email: str) -> None:
+    """Record proof of the address by a code alone (code sign-in, or sign-up with
+    a confirmed email).
+
+    On an account that never proved its address, whoever created it may not own
+    the address, so the password they chose is removed and their sessions end
+    (account pre-hijacking). The owner signs in with codes or sets a password
+    through "Forgot password?". Accounts already verified are left as they are.
+    """
+    result = get_database()["Users"].update_one(
+        {"email": email, "email_verified_at": None},
+        {
+            "$set": {"email_verified_at": datetime.now(timezone.utc).isoformat(), "password_changed_at": int(time.time())},
+            "$unset": {"password": ""},
+        },
+    )
+    if result.modified_count:
+        invalidate_cache()
+        logger.info("First proof of an unverified address: its password was removed and its sessions ended")
+
+
+def remove_legacy_reset_tokens() -> int:
+    """Drop the old plaintext reset-token fields (startup clean-up, safe to repeat)."""
+    result = get_database()["Users"].update_many({"reset_token": {"$exists": True}}, {"$unset": _LEGACY_RESET_FIELDS})
+    if result.modified_count:
+        logger.info("Removed %d old plaintext reset link(s)", result.modified_count)
+    return int(result.modified_count)
+
+
+def request_password_reset(email: str, ip: str | None) -> EmailMessage | None:
+    """Store a new reset link for the account and return the email to send.
+
+    Returns None when the address has no account; the caller replies the same
+    either way. Raises ``login_codes.CodeError`` when email is off or the
+    address or network is over its budget.
+    """
+    # Local import: login_codes imports this module.
+    from app.services import login_codes
+
+    login_codes.check_email_available("reset")
+    login_codes.throttle("reset", email, ip)
+    user = find_user(email)
+    if not user:
+        return None
+    email = str(user["email"])
+    token = secrets.token_urlsafe(32)
+    get_database()["Users"].update_one(
+        {"email": email},
+        {
+            "$set": {"reset_token_hash": _reset_hash(token), "reset_token_expires_at": datetime.now(timezone.utc) + RESET_TTL},
+            "$unset": _LEGACY_RESET_FIELDS,
+        },
+    )
+    reset_url = f"{settings.FRONTEND_URL.rstrip('/')}/reset-password?token={token}"
+    return templates.reset_email(email, reset_url, expires_hours=int(RESET_TTL.total_seconds() // 3600))
+
+
+def _unexpired_reset(token: str) -> dict[str, Any]:
+    return {"reset_token_hash": _reset_hash(token or ""), "reset_token_expires_at": {"$gt": datetime.now(timezone.utc)}}
+
+
+def check_reset_token(token: str) -> dict[str, Any] | None:
+    """The address and expiry behind a usable reset link, or None."""
+    if not token or len(token) > 200:
+        return None
+    user = get_database()["Users"].find_one(_unexpired_reset(token), {"email": 1, "reset_token_expires_at": 1})
+    if not user:
+        return None
+    expires = user["reset_token_expires_at"]
+    expires = expires if expires.tzinfo else expires.replace(tzinfo=timezone.utc)
+    return {"email": str(user["email"]), "expires_at": expires.isoformat()}
 
 
 def reset_password_with_token(token: str, new_password: str) -> dict[str, Any]:
-    """Reset password using a previously issued reset token."""
-    try:
-        users = get_database()["Users"]
-        user = users.find_one({"reset_token": token, "reset_token_used": False})
-        if not user:
-            return {"status": "fail", "message": "Invalid or expired reset token"}
+    """Set a new password with a reset link, sign out older sessions and sign in.
 
-        expires_raw = user.get("reset_token_expires")
-        expires_at = datetime.fromisoformat(expires_raw)
-        if expires_at.tzinfo is None:
-            expires_at = expires_at.replace(tzinfo=timezone.utc)
-        if datetime.now(timezone.utc) > expires_at:
-            return {"status": "fail", "message": "Reset token has expired"}
+    Statuses: success (with a session, or only a message when the account has
+    no usable organisation), link_expired (400) and weak_password (422).
+    """
+    problem = password_problem(new_password)
+    if problem:
+        return {"status": "weak_password", "message": problem}
+    if not token or len(token) > 200:
+        return {"status": "link_expired", "message": LINK_EXPIRED_MESSAGE}
+    users = get_database()["Users"]
+    user = users.find_one_and_update(
+        _unexpired_reset(token),
+        {
+            "$set": {"password": get_password_hash(new_password), "password_changed_at": int(time.time())},
+            "$unset": {"reset_token_hash": "", "reset_token_expires_at": ""},
+        },
+        return_document=ReturnDocument.AFTER,
+    )
+    if user is None:
+        return {"status": "link_expired", "message": LINK_EXPIRED_MESSAGE}
+    email = str(user["email"])
+    mark_email_verified(email)
+    login_guard.clear(email.lower())
+    invalidate_cache()  # older sessions stop working at once (rbac.authorize)
+    from app.services.secure import security_audit
 
-        users.update_one(
-            {"email": user.get("email")},
-            {
-                "$set": {
-                    "password": get_password_hash(new_password),
-                    "reset_token_used": True,
-                }
-            },
-        )
-        logger.info("Password reset successfully for: %s", user.get("email"))
-        return {"status": "success", "message": "Password reset successfully"}
-    except Exception as exc:
-        logger.error("Error resetting password: %s", exc)
-        return {"status": "fail", "message": f"Error: {exc}"}
+    security_audit.record(
+        "auth.password_reset",
+        org_id=user.get("default_org_id"),
+        actor_type="user",
+        actor_id=email,
+        outcome="success",
+        action="password_reset",
+    )
+    logger.info("Password reset completed")
+    active, reason = _resolve_active_membership(email, user)
+    if not active:
+        return {"status": "success", "message": f"Your password was changed. {reason}"}
+    return auth_response_for_membership(
+        email,
+        active["org_id"],
+        effective_role(active.get("role", ROLE_MEMBER)),
+        message="Password changed",
+        is_first_login=user.get("last_logged_in_at") is None,
+    )

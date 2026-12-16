@@ -4,7 +4,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from pydantic import Field, field_validator
+from pydantic import AliasChoices, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _ROOT_DIR = Path(__file__).resolve().parent.parent.parent.parent
@@ -42,9 +42,26 @@ class Settings(BaseSettings):
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 120
     JWT_ALGORITHM: str = "HS256"
 
+    # Email. Settings every provider shares use EMAIL_*; each adapter reads its own
+    # prefixed settings (app/services/mail). The old MAILTRAP_FROM_* names still work.
+    EMAIL_PROVIDER: str = Field(default="mailtrap", description="mailtrap, ses, or none to turn email off")
+    EMAIL_FROM_ADDRESS: str = Field(
+        default="",
+        validation_alias=AliasChoices("EMAIL_FROM_ADDRESS", "MAILTRAP_FROM_EMAIL"),
+        description="Sender address, on a domain the provider has verified",
+    )
+    EMAIL_FROM_NAME: str = Field(
+        default="VoicEra",
+        validation_alias=AliasChoices("EMAIL_FROM_NAME", "MAILTRAP_FROM_NAME"),
+    )
+    EMAIL_REPLY_TO: str = ""
     MAILTRAP_API_TOKEN: str = ""
-    MAILTRAP_FROM_EMAIL: str = "noreply@voicera.com"
-    MAILTRAP_FROM_NAME: str = "Voicera"
+    MAILTRAP_SANDBOX_ID: str = Field(default="", description="Deliver to this Mailtrap testing inbox instead")
+    SES_REGION: str = ""
+    SES_CONFIGURATION_SET: str = ""
+    EMAIL_VERIFICATION_REQUIRED: bool = Field(
+        default=False, description="Sign-up needs a code emailed to the address before the account exists"
+    )
     FRONTEND_URL: str = "http://localhost:3000"
 
     INTERNAL_API_KEY: str = ""
@@ -362,6 +379,9 @@ class Settings(BaseSettings):
     # Sandbox usage limits (sandbox.voicera.world). See app/services/sandbox_limits.py.
     SANDBOX_LIMITS_ENABLED: bool = Field(default=True, description="Hold every workspace to the sandbox limits below")
     SANDBOX_ORGS_PER_IP: int = Field(default=2, description="Organisations one IP address can create; 0 = no limit")
+    SANDBOX_INVITES_PER_ORG_PER_DAY: int = Field(
+        default=20, description="Invitations one organisation can create in 24 hours; 0 = no limit"
+    )
     SANDBOX_TEST_MINUTES_PER_DAY: int = Field(
         default=180, description="Browser (web) test call minutes per organisation per day; 0 = no limit"
     )

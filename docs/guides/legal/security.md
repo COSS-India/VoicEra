@@ -42,7 +42,6 @@ These are documented properties, not undisclosed vulnerabilities. Reporting them
 | The runtime's `/answer` and `/agent/{org_id}/{agent_id}` are **unauthenticated** | Required for telephony webhooks. Rate limit and allowlist at the proxy. |
 | `INTERNAL_API_KEY` is a shared credential with organisation-wide reach | It mints org-scoped tokens for any organisation. Treat it as root. |
 | CORS defaults to `allow_origins=["*"]` with credentials | Restrict it before exposing the API. |
-| `GET /users/check/{email}` is public and confirms account existence | An enumeration surface. Rate limit it. |
 | The reference Compose stack ships default passwords | Change all of them. |
 | An unset `SECRET_KEY` generates a temporary key rather than failing | Set it explicitly. |
 | `GET /health` returns 200 even when degraded | Probes must parse the body. |

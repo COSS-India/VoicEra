@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi.concurrency import run_in_threadpool
 
 from app.auth import get_current_user
 from app.database_init import ROLE_SUPER_ADMIN
@@ -12,17 +13,23 @@ from app.models.schemas import (
     MemberRoleUpdate,
     AssignAdminRequest,
     InvitationCreate,
-    MemberInvite,
     MemberJoin,
     RemoveMemberRequest,
     UserLoginResponse,
 )
 from app import rbac
-from app.services import audit_log, email_service, invitation_service, member_service, org_service
+from app.services import audit_log, invitation_service, mail, member_service, org_service
+from app.services.mail import templates
 from app.services.secure import security_audit
 from app.services import user_service
 
 router = APIRouter(prefix="/members", tags=["members"])
+
+
+def _client_ip(request: Request) -> str | None:
+    from app.routers.try_agent import _client_ip as client_ip
+
+    return client_ip(request)
 
 
 def _require_active_org(current_user: dict[str, Any]) -> str:
@@ -36,45 +43,11 @@ def _require_active_org(current_user: dict[str, Any]) -> str:
 
 
 @router.post(
-    "/invite",
-    response_model=dict[str, Any],
-    status_code=status.HTTP_201_CREATED,
-)
-async def invite_member(
-    invite: MemberInvite,
-    current_user: dict[str, Any] = Depends(get_current_user),
-) -> dict[str, Any]:
-    """Invite a user into the caller's active organisation (admin or super_admin)."""
-    org_id = _require_active_org(current_user)
-    result = member_service.invite_member(
-        invite,
-        current_user["email"],
-        org_id,
-        current_user.get("role") or "",
-    )
-    if result["status"] == "fail":
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=result["message"],
-        )
-    audit_log.record(
-        org_id,
-        entity_type="member",
-        action="invited",
-        actor_email=str(current_user["email"]),
-        actor_role=str(current_user.get("role") or ""),
-        entity_id=invite.email,
-        entity_name=invite.email,
-    )
-    return result
-
-
-@router.post(
     "/join",
     response_model=UserLoginResponse,
     status_code=status.HTTP_201_CREATED,
 )
-async def join_organisation(body: MemberJoin) -> dict[str, Any]:
+async def join_organisation(body: MemberJoin, request: Request) -> dict[str, Any]:
     """Accept an invitation (token from the invite link) and sign in."""
     invitation = invitation_service.find_valid(body.invite_token or "")
     if not invitation:
@@ -96,7 +69,21 @@ async def join_organisation(body: MemberJoin) -> dict[str, Any]:
         invitation["org_id"],
         invitation["role"],
         name=body.name,
+        ip=_client_ip(request),
+        # Only an emailed link proves the address; a shared one was seen by the inviter.
+        email_proven=bool(invitation.get("email_only")),
     )
+    if result["status"] == "locked":
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=result["message"],
+            headers={"Retry-After": str(result.get("retry_after") or 900)},
+        )
+    if result["status"] == "weak_password":
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "weak_password", "message": result["message"]},
+        )
     if result["status"] == "fail":
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -127,7 +114,13 @@ async def create_invitation(
     body: InvitationCreate,
     current_user: dict[str, Any] = Depends(get_current_user),
 ) -> dict[str, Any]:
-    """Invite a person with a role. Returns the one-time link; optionally emails it."""
+    """Invite a person with a role.
+
+    With email set up, the invitation is always emailed and the link is never
+    returned, so opening it proves the person owns that inbox. Without email,
+    the link is returned for the inviter to share, and joining with it doesn't
+    count as proof of the address.
+    """
     org_id = _require_active_org(current_user)
     caller_email = str(current_user["email"])
     caller_role = rbac.membership_role(caller_email, org_id) or str(current_user.get("role") or "")
@@ -138,24 +131,25 @@ async def create_invitation(
     except invitation_service.InvitationError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
     url = invitation_service.invite_url(token)
-    email_sent = False
-    email_note = None
-    if body.send_email:
-        if not email_service.email_configured():
-            email_note = "Email isn't set up on this VoicEra yet (MAILTRAP_API_TOKEN). Copy the link and send it yourself."
-        else:
-            org = org_service.get_organisation(org_id) or {}
-            email_sent = email_service.send_invitation_email(
-                str(body.email),
-                org_name=str(org.get("name") or org_id),
-                role_label=invitation["role_label"],
-                invite_url=url,
-                inviter=caller_email,
+    email_sent = mail.is_configured()
+    if email_sent:
+        org = org_service.get_organisation(org_id) or {}
+        inviter = (user_service.find_user(caller_email) or {}).get("name") or caller_email
+        message = templates.invitation_email(
+            str(body.email),
+            inviter=str(inviter),
+            org_name=str(org.get("name") or org_id),
+            role_label=invitation["role_label"],
+            url=url,
+            expires_days=invitation_service.INVITE_TTL.days,
+        )
+        if not await run_in_threadpool(mail.send, message):
+            invitation_service.revoke(org_id, invitation["invite_id"])
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="We couldn't send the invitation just now. Try again in a minute.",
             )
-            if email_sent:
-                invitation_service.mark_email_sent(invitation["invite_id"])
-            else:
-                email_note = "The email couldn't be sent. Copy the link and send it yourself."
+        invitation_service.mark_email_sent(invitation["invite_id"])
     audit_log.record(
         org_id,
         entity_type="member",
@@ -166,7 +160,14 @@ async def create_invitation(
         entity_name=str(body.email),
         detail=f"role={body.role} email_sent={email_sent}",
     )
-    return {**invitation, "email_sent": email_sent, "email_note": email_note, "invite_url": url}
+    if email_sent:
+        return {**invitation, "email_sent": True, "email_note": None, "invite_url": None}
+    return {
+        **invitation,
+        "email_sent": False,
+        "email_note": "email isn't set up on this VoicEra",
+        "invite_url": url,
+    }
 
 
 @router.get("/invitations")
