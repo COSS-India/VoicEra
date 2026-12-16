@@ -1,1 +1,1 @@
-"""Agrillm provider — Vistaar LLM (prod / dev)."""
+"""MahaVISTAAR provider — Vistaar LLM (prod / dev)."""

@@ -1,4 +1,4 @@
-"""Agrillm DLS LLM configuration."""
+"""MahaVISTAAR DLS LLM configuration."""
 
 from __future__ import annotations
 
@@ -10,8 +10,8 @@ from ...base import BaseLLMConfig, BaseLLMSettings
 from .catalog import DEFAULT_LLM_MODEL, LLM_MODELS, VISTAAR_AUTH_SECRET
 
 
-class AgrillmDlsAuth(BaseModel):
-    """Vistaar JWT signing key (same PEM as Agrillm ``/api/voice/``)."""
+class MahaVistaarDlsAuth(BaseModel):
+    """Vistaar JWT signing key (same PEM as MahaVISTAAR ``/api/voice/``)."""
 
     private_key: str = Field(
         default="",
@@ -23,7 +23,7 @@ class AgrillmDlsAuth(BaseModel):
     )
 
 
-class AgrillmDlsLLMSettings(BaseLLMSettings):
+class MahaVistaarDlsLLMSettings(BaseLLMSettings):
     jwt_sub: str = Field(
         default="+91-9036722772",
         description="JWT subject (phone) claim for Vistaar /api/voice-dls/.",
@@ -34,12 +34,12 @@ class AgrillmDlsLLMSettings(BaseLLMSettings):
     )
 
 
-class AgrillmDlsLLMConfig(AgrillmDlsAuth, AgrillmDlsLLMSettings, BaseLLMConfig):
-    """Agrillm Vistaar DLS voice LLM configuration."""
+class MahaVistaarDlsLLMConfig(MahaVistaarDlsAuth, MahaVistaarDlsLLMSettings, BaseLLMConfig):
+    """MahaVISTAAR Vistaar DLS voice LLM configuration."""
 
-    name: str = "Agrillm DLS"
+    name: str = "MahaVISTAAR DLS"
 
-    provider: Literal["agrillm-dls"] = "agrillm-dls"
+    provider: Literal["mahavistaar-dls"] = "mahavistaar-dls"
     model: str = Field(
         default=DEFAULT_LLM_MODEL,
         description="Vistaar DLS voice model (Marathi / Bhili via <lang:…> markers).",

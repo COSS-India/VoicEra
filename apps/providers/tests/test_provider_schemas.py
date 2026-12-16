@@ -484,14 +484,14 @@ def test_bhashini_provider_level_auth_merges_stt_and_tts():
     assert "tts" in auth["kinds"]
 
 
-def test_agrillm_llm_catalog_language_fields():
-    from apps.providers.adapters.agrillm.catalog import ALL_AGRILLM_LANGUAGES, LLM_MODELS
+def test_mahavistaar_llm_catalog_language_fields():
+    from apps.providers.adapters.mahavistaar.catalog import ALL_MAHAVISTAAR_LANGUAGES, LLM_MODELS
 
-    schema = provider_schemas(Kind.LLM)["agrillm"]
+    schema = provider_schemas(Kind.LLM)["mahavistaar"]
     fields = schema["fields"]
 
     assert schema["provider_type"] == ProviderType.ADAPTER
-    assert schema["name"] == "Agrillm"
+    assert schema["name"] == "MahaVISTAAR"
     assert "private_key" in schema["secrets"]
     assert "bharat_prod_private_key" in schema["secrets"]
     assert "bharat_dev_private_key" in schema["secrets"]
@@ -500,7 +500,7 @@ def test_agrillm_llm_catalog_language_fields():
     for name in ("source_lang", "target_lang"):
         field = fields[name]
         assert field["input_mode"] == "options"
-        assert field["examples"] == list(ALL_AGRILLM_LANGUAGES)
+        assert field["examples"] == list(ALL_MAHAVISTAAR_LANGUAGES)
         assert field["default"] == "mr"
 
     send_phone = fields["send_phone_number_to_llm"]
