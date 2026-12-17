@@ -13,6 +13,7 @@ from app.models.schemas import (
     MemberRoleUpdate,
     AssignAdminRequest,
     InvitationCreate,
+    InvitationLookupRequest,
     MemberJoin,
     RemoveMemberRequest,
     UserLoginResponse,
@@ -193,10 +194,10 @@ async def revoke_invitation(invite_id: str, current_user: dict[str, Any] = Depen
     return {"status": "success", "message": "Invitation withdrawn"}
 
 
-@router.get("/invitations/lookup/{token}")
-async def lookup_invitation(token: str) -> dict[str, Any]:
+@router.post("/invitations/lookup")
+async def lookup_invitation(body: InvitationLookupRequest) -> dict[str, Any]:
     """Public: what the join page shows for an invite link."""
-    found = invitation_service.lookup(token)
+    found = invitation_service.lookup(body.token)
     if not found:
         raise HTTPException(
             status_code=404,

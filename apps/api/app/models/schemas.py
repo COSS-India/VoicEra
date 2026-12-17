@@ -181,6 +181,12 @@ class InvitationCreate(BaseModel):
     send_email: bool = False  # ignored; kept so older clients aren't rejected
 
 
+class InvitationLookupRequest(BaseModel):
+    """An invite link's token, sent in the body so it stays out of access logs."""
+
+    token: str = Field(max_length=200)
+
+
 class MemberListItem(BaseModel):
     """One membership row for an organisation."""
 

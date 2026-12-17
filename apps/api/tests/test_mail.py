@@ -141,6 +141,18 @@ def test_ses_without_aws_credentials_isnt_configured(monkeypatch):
     assert SesSender(_settings(SES_REGION="ap-south-1"), IDENTITY).configured() is False
 
 
+def test_ses_with_half_set_aws_credentials_isnt_configured(monkeypatch):
+    """boto3 raises for a key without its secret; that must turn SES off, not stop the API."""
+    for name in ("AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN", "AWS_PROFILE"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "testing")
+    monkeypatch.setenv("AWS_SHARED_CREDENTIALS_FILE", "/nonexistent")
+    monkeypatch.setenv("AWS_CONFIG_FILE", "/nonexistent")
+    monkeypatch.setenv("AWS_EC2_METADATA_DISABLED", "true")
+    monkeypatch.setattr(ses_module, "_credentials_found", None)
+    assert SesSender(_settings(SES_REGION="ap-south-1"), IDENTITY).configured() is False
+
+
 def test_ses_without_a_region_isnt_configured():
     assert SesSender(_settings(), IDENTITY).configured() is False
 

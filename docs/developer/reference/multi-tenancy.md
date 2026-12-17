@@ -102,7 +102,7 @@ sequenceDiagram
 
 Signup always creates an organisation and makes the signer its `super_admin`. There is no seeded default account — see [Generated secrets and defaults](../../guides/quickstart/secrets-and-defaults.md).
 
-No endpoint says whether an address has an account. The invitation lookup (`GET /members/invitations/lookup/{token}`) tells the join page, because the invite token proves the caller was invited, and the sign-up code check tells the sign-up page after a correct code.
+No endpoint says whether an address has an account. The invitation lookup (`POST /members/invitations/lookup`) tells the join page, because the invite token proves the caller was invited, and the sign-up code check tells the sign-up page after a correct code.
 
 ## Machine access
 

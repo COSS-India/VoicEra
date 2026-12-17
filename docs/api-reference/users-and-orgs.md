@@ -130,9 +130,9 @@ Bearer, `admin` or `super_admin`. `201`. Invites an email into the caller's **ac
 
 The link is valid for 7 days, for that email only, and works once. With email set up, it is emailed and never returned: the response has `email_sent: true` and `invite_url: null`, so opening the link proves the person owns the inbox. If the email can't be sent, the invitation is withdrawn and the reply is `502`. Without email set up, the response has `email_sent: false` and the one-time `invite_url` to share by hand; joining with it doesn't count as proof of the address. `send_email` in the body is ignored. `409` if the person is already a member; `429` once the organisation reaches `SANDBOX_INVITES_PER_ORG_PER_DAY`.
 
-### `GET /members/invitations/lookup/{token}`
+### `POST /members/invitations/lookup`
 
-Public. What the join page shows for an invite link: the invitation (`email`, `role`, `role_label`, `expires_at`), `org_id`, `org_name`, and `account_exists`, which tells the page whether to ask for the existing account's password or a new one. The invite token is the proof that the caller may know this. A used, expired or withdrawn link returns `404`.
+Public. Body `{ "token": "…" }`, the token from the invite link (in the body so it stays out of access logs). What the join page shows for an invite link: the invitation (`email`, `role`, `role_label`, `expires_at`), `org_id`, `org_name`, and `account_exists`, which tells the page whether to ask for the existing account's password or a new one. The invite token is the proof that the caller may know this. A used, expired or withdrawn link returns `404`.
 
 ### `POST /members/join`
 

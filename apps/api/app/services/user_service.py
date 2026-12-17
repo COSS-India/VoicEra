@@ -584,6 +584,9 @@ def reset_password_with_token(token: str, new_password: str) -> dict[str, Any]:
     if not token or len(token) > 200:
         return {"status": "link_expired", "message": LINK_EXPIRED_MESSAGE}
     users = get_database()["Users"]
+    # Hashing is slow, so a link that can't work is refused before it.
+    if users.find_one(_unexpired_reset(token), {"_id": 1}) is None:
+        return {"status": "link_expired", "message": LINK_EXPIRED_MESSAGE}
     user = users.find_one_and_update(
         _unexpired_reset(token),
         {

@@ -115,6 +115,17 @@ def test_an_expired_link_fails(client, secure_db, mail_outbox):
     assert _reset(client, token).json()["detail"]["code"] == "link_expired"
 
 
+def test_an_unknown_link_is_refused_before_the_password_is_hashed(client, monkeypatch):
+    """bcrypt is slow; an unthrottled route must not run it for any token sent."""
+
+    def no_hashing(_password: str) -> str:
+        raise AssertionError("hashed a password for a link that can't work")
+
+    monkeypatch.setattr(user_service, "get_password_hash", no_hashing)
+    response = _reset(client, "not-a-real-token")
+    assert response.status_code == 400 and response.json()["detail"]["code"] == "link_expired"
+
+
 def _token_issued(seconds_ago: int, email: str = KNOWN) -> str:
     from jose import jwt
 

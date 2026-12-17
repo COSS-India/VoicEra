@@ -66,7 +66,11 @@ export async function revokeInvitation(inviteId: string): Promise<{ status: stri
 
 /** Public: what the join page shows for an invite link. */
 export async function lookupInvitation(token: string): Promise<InvitationLookup> {
-  return apiFetch<InvitationLookup>(`/members/invitations/lookup/${encodeURIComponent(token)}`, {}, false);
+  return apiFetch<InvitationLookup>(
+    "/members/invitations/lookup",
+    { method: "POST", body: JSON.stringify({ token }) },
+    false,
+  );
 }
 
 export async function listMembers(orgId: string): Promise<MemberListResponse> {

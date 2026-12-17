@@ -7,11 +7,14 @@ when SES is the selected provider.
 
 from __future__ import annotations
 
+import logging
 import threading
 from email.utils import formataddr
 from typing import Any
 
 from app.services.mail.base import EmailError, EmailMessage, SenderIdentity
+
+logger = logging.getLogger(__name__)
 
 _CONNECT_TIMEOUT_SECONDS = 5
 _READ_TIMEOUT_SECONDS = 10
@@ -29,8 +32,15 @@ def _has_credentials() -> bool:
     global _credentials_found
     if _credentials_found is None:
         import boto3
+        from botocore.exceptions import BotoCoreError
 
-        _credentials_found = boto3.Session().get_credentials() is not None
+        try:
+            _credentials_found = boto3.Session().get_credentials() is not None
+        except BotoCoreError as exc:
+            # Half-set or broken credentials (e.g. a key without its secret, or a
+            # missing AWS_PROFILE) leave SES off instead of failing every caller.
+            logger.error("SES is off: the AWS credentials can't be loaded (%s)", type(exc).__name__)
+            _credentials_found = False
     return _credentials_found
 
 

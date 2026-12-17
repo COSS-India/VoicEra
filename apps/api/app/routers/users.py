@@ -95,7 +95,8 @@ class LoginCodeVerify(LoginCodeRequest):
     @classmethod
     def _six_digits(cls, value: str) -> str:
         digits = value.replace(" ", "").replace("-", "")
-        if len(digits) != 6 or not digits.isdigit():
+        # ASCII only: str.isdigit() also accepts digits like "١" and "²".
+        if len(digits) != 6 or not (digits.isascii() and digits.isdigit()):
             raise ValueError("Enter the 6-digit code from the email.")
         return digits
 

@@ -236,7 +236,7 @@ function InviteJoin({ token, emailEnabled }: { token: string; emailEnabled: bool
       }
       router.push(landingAfterAuth(data.is_first_login));
     } catch (err) {
-      const message = err instanceof Error ? err.message : "Couldn't complete your join. Try again.";
+      const message = errorMessage(err, "Couldn't complete your join. Try again.");
       setError(
         isExistingAccountPasswordError(message)
           ? emailEnabled

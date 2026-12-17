@@ -56,6 +56,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           me.organisations?.find((o) => o.org_id === stored.orgId)?.name;
         const merged: AuthSession = {
           ...stored,
+          // The account's stored form (punycode domain), which may differ from what was typed.
+          email: me.email || stored.email,
           ...(orgName ? { orgName } : {}),
           // Prefer the profile `name` field from /users/me — never derive from email.
           name: me.name?.trim() || stored.name?.trim() || undefined,

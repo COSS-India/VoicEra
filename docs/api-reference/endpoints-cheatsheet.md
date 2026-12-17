@@ -47,7 +47,7 @@ Every router below is mounted under `settings.API_V1_PREFIX`, which defaults to 
 | POST | `/api/v1/users/reset-password/check` | public | Show which account a reset link is for, without using it up. |
 | POST | `/api/v1/users/reset-password` | public | Set a new password from a reset link, sign in and sign out older sessions. |
 | POST | `/api/v1/members/invitations` | Bearer (admin) | Invite an email with a role; returns a one-time link and can email it. |
-| GET | `/api/v1/members/invitations/lookup/{token}` | public | What an invite link is for, including whether the address has an account. |
+| POST | `/api/v1/members/invitations/lookup` | public | What an invite link is for, including whether the address has an account. |
 | POST | `/api/v1/members/join` | public | Accept an invitation with its token and sign in. |
 | GET | `/api/v1/members/{org_id}` | Bearer | List members. The caller must hold a membership in that organisation. |
 | POST | `/api/v1/members/assign-admin` | Bearer (super_admin) | Promote a member to `admin`. |

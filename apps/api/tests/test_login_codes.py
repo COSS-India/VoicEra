@@ -151,6 +151,9 @@ def test_codes_with_spaces_are_accepted_and_bad_input_is_422(client, mail_outbox
     code = _last_code(mail_outbox)
     assert _verify(client, KNOWN, f"{code[:3]} {code[3:]}").status_code == 200
     assert _verify(client, KNOWN, "12ab56").status_code == 422
+    # Non-ASCII digits are refused before they can use up a try.
+    assert _verify(client, KNOWN, "١٢٣٤٥٦").status_code == 422
+    assert _verify(client, KNOWN, "12345²").status_code == 422
     assert _request(client, "not-an-email").status_code == 422
 
 
