@@ -12,6 +12,7 @@ Places simulated calls against a VoicEra agent, checks them against rules and ju
 | `app.py` | Evals service (FastAPI, port 8100): `GET /health`, and the runs router under `/api/v1/evals` |
 | `contracts/` | Shared data formats as Pydantic models, and their JSON Schema in `contracts/schema/` |
 | `common/` | Service pieces: auth, secrets, storage, named targets, target client, and the config loader (`common/config.py`) |
+| `common/target_client.py` | Client for a target VoicEra API (agent, web call, call record, transcript, metrics, recording). See Target API |
 | `config/` | Limits, thresholds and the allow-list, as YAML. See Configuration |
 | `caller/` | The eval caller |
 | `runs/` | Orchestrator, collector, Run API (`runs/api.py`) and CLI (`runs/cli.py`) |
@@ -44,8 +45,13 @@ From the repo root:
 
 - `make evals-test` runs the evals and API tests and the schema check.
 - `make evals-smoke` runs smoke checks for contracts, config and the target client (no network).
+- `make evals-stub` starts a stand-in target API on 127.0.0.1:8765 (Ctrl+C stops).
+- `make evals-target-local [CALL_ID=...]` runs `TargetClient` against the local stack.
+- `make evals-target-staging CALL_ID=... [AGENT_ID=...]` runs `TargetClient` against staging.
 
 Use Python 3.11, as CI does: `make evals-test PYTHON=~/.venvs/evals/bin/python API_PYTHON=~/.venvs/api/bin/python`.
+
+`evals-target-*` need `make application-up`. `target_local.py` and `target_staging.py` ask for logins with hidden passwords. The staging target leaves one `in_progress` call on staging.
 
 ## Contracts
 
