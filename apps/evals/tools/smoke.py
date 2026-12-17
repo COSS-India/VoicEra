@@ -295,6 +295,7 @@ async def fn3() -> None:
             check(
                 "FN-3 redirect not followed (token not sent elsewhere)", EVIL_HITS == []
             )
+        err = None
         try:
             await c.get_metrics("expired")
             check("FN-3 401 -> clear auth error", False)
@@ -310,7 +311,9 @@ async def fn3() -> None:
             "FN-3 every request carried the bearer token",
             all(a == f"Bearer {TOKEN}" for _, _, a in HITS),
         )
-        leaked = [x for x in [*logs, repr(c), str(err)] if TOKEN in x]
+        leaked = [
+            x for x in [*logs, repr(c), *([str(err)] if err else [])] if TOKEN in x
+        ]
         check(
             "FN-3 token absent from logs, repr, errors",
             not leaked,

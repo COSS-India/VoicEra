@@ -160,7 +160,10 @@ several subsystems are new.
   new `voicera_target` provider-auth entry, which `/auth/catalog` does not list,
   and never appears in errors or logs.
 - Make targets for evals hands-on testing (`evals-test`, `evals-smoke`,
-  `evals-stub`, `evals-target-local`, `evals-target-staging`).
+  `evals-target-local`, `evals-target-staging`).
+- `make evals-setup` creates the Python 3.11 venvs; evals targets default to
+  them and say so when missing; the target tools stop with one line instead of
+  a traceback.
 
 ### Changed
 
