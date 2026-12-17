@@ -1,0 +1,162 @@
+"""Safety guards: target allow-list and production flag, pre-run summary, confirmation, and call limits."""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
+
+from apps.evals.common.config import AllowEntry, AllowList, EvalConfig, Limits
+from apps.evals.common.storage import EvalStore, StatusConflict
+from apps.evals.contracts import Run, Scenario, Target
+
+
+class TargetRefusedError(Exception):
+    """The target is not on the allow-list, is production without opt-in, or is the wrong agent."""
+
+
+class LimitReached(Exception):
+    """The run hit its ``max_calls_per_run`` limit."""
+
+
+def check_target(target: Target, allowlist: AllowList) -> AllowEntry:
+    """Return the allow-list entry for ``target``, or raise ``TargetRefusedError``."""
+    entry = allowlist.find(target)
+    if entry is None:
+        raise TargetRefusedError(
+            f"Target {target.target_id} is not on the allow-list; add it to config/allowlist.yaml"
+        )
+    if entry.production and not target.allow_production:
+        raise TargetRefusedError(
+            f"Target {target.target_id} is a production target; "
+            "set allow_production on the target to call it"
+        )
+    return entry
+
+
+@dataclass(frozen=True)
+class RunSummary:
+    """Pre-run summary shown to the user before confirmation."""
+
+    run_id: str
+    targets: list[tuple[str, bool]]
+    planned_calls: int
+    max_parallel_calls: int
+    max_calls_per_run: int
+    max_call_s: float
+
+    @property
+    def over_limit(self) -> bool:
+        return self.planned_calls > self.max_calls_per_run
+
+    def to_text(self) -> str:
+        targets = ", ".join(
+            f"{tid} (production)" if prod else tid for tid, prod in self.targets
+        )
+        lines = [
+            f"Run: {self.run_id}",
+            f"Targets: {targets}",
+            f"Planned calls: {self.planned_calls}",
+            (
+                f"Limits: max_parallel_calls={self.max_parallel_calls}, "
+                f"max_calls_per_run={self.max_calls_per_run}, "
+                f"max_call_s={self.max_call_s:g}"
+            ),
+        ]
+        if self.over_limit:
+            lines.append(
+                f"Warning: planned calls ({self.planned_calls}) exceed "
+                f"max_calls_per_run ({self.max_calls_per_run}); "
+                f"the run will stop at {self.max_calls_per_run}."
+            )
+        return "\n".join(lines)
+
+
+def run_summary(run: Run, planned_calls: int, config: EvalConfig) -> RunSummary:
+    """Validate every target and return the pre-run summary."""
+    targets = [
+        (t.target_id, check_target(t, config.allowlist).production) for t in run.targets
+    ]
+    limits = config.limits
+    return RunSummary(
+        run_id=run.run_id,
+        targets=targets,
+        planned_calls=planned_calls,
+        max_parallel_calls=limits.max_parallel_calls,
+        max_calls_per_run=limits.max_calls_per_run,
+        max_call_s=limits.max_call_s,
+    )
+
+
+def confirm_run(run_id: str, store: EvalStore, config: EvalConfig) -> Run:
+    """Re-check targets and move a run from ``awaiting_confirmation`` to ``running``.
+
+    This is the only code path that sets ``running``; WS3's route must require
+    the VoicEra login before calling it.
+    """
+    run = store.get_run(run_id)
+    if run is None:
+        raise StatusConflict(f"run {run_id!r} not found")
+    for target in run.targets:
+        check_target(target, config.allowlist)
+    store.set_run_status(run_id, "awaiting_confirmation", "running")
+    confirmed = store.get_run(run_id)
+    if confirmed is None:
+        raise StatusConflict(f"run {run_id!r} not found")
+    return confirmed
+
+
+class InstanceSlots:
+    """Per-instance parallel call cap shared across all runs."""
+
+    # ponytail: in-process cap; a second worker process needs a shared counter (e.g. Mongo) before it shares the 50
+
+    def __init__(self, cap: int | Limits) -> None:
+        n = cap.max_parallel_calls if isinstance(cap, Limits) else cap
+        self._sem = asyncio.Semaphore(n)
+
+    async def __aenter__(self) -> None:
+        await self._sem.acquire()
+
+    async def __aexit__(self, *exc: object) -> None:
+        self._sem.release()
+
+
+class CallLimiter:
+    """Enforces per-run call count and per-instance concurrency for one run."""
+
+    # ponytail: count is in memory and resets if the process restarts mid-run.
+
+    def __init__(
+        self, run_id: str, store: EvalStore, limits: Limits, slots: InstanceSlots
+    ) -> None:
+        self._run_id = run_id
+        self._store = store
+        self._limits = limits
+        self._slots = slots
+        self._calls = 0
+
+    @asynccontextmanager
+    async def call(self) -> AsyncIterator[None]:
+        """Count a call attempt and hold one shared instance slot for its duration."""
+        limit = self._limits.max_calls_per_run
+        if self._calls >= limit:
+            reason = f"max_calls_per_run ({limit}) reached"
+            try:
+                self._store.set_run_status(
+                    self._run_id, "running", "stopped", stop_reason=reason
+                )
+            except StatusConflict:
+                pass
+            raise LimitReached(reason)
+        self._calls += 1
+        async with self._slots:
+            yield
+
+    def max_call_s(self, scenario: Scenario) -> float:
+        """Effective per-call timeout in seconds.
+
+        WS2 must enforce this; the runtime ignores its own ``call_timeout_seconds``.
+        """
+        return min(self._limits.max_call_s, scenario.max_duration_s)

@@ -15,6 +15,7 @@ import httpx
 from loguru import logger
 
 from apps.evals.common.config import EvalConfig
+from apps.evals.common.safety import TargetRefusedError, check_target
 from apps.evals.contracts import Target
 from apps.runtime.services.backend import BackendError, backend_client
 
@@ -53,10 +54,6 @@ class TargetApiError(Exception):
     """Any other failure talking to the target API."""
 
 
-class TargetRefusedError(Exception):
-    """The target is not on the allow-list, or is the wrong agent."""
-
-
 class TargetClient:
     """Async client for one target agent. Build it with :meth:`open`."""
 
@@ -77,11 +74,7 @@ class TargetClient:
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> TargetClient:
         """Check the allow-list, read the token, and build the client."""
-        if config.allowlist.find(target) is None:
-            raise TargetRefusedError(
-                f"Target {target.target_id} is not on the allow-list; "
-                "add it to config/allowlist.yaml"
-            )
+        check_target(target, config.allowlist)
         token = await _read_token(target, backend or backend_client)
         http = httpx.AsyncClient(
             base_url=target.api_base_url.rstrip("/") + "/api/v1",
