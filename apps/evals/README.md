@@ -20,7 +20,7 @@ Places simulated calls against a VoicEra agent, checks them against rules and ju
 | `assets/` | Manifest of audio clips and models, and their fetch script. No audio in git |
 | `tests/` | Tests, one folder per area |
 
-Dependency rule: `apps/evals` may import `apps.providers`, `apps.telephony`, and from `apps.runtime` only `services/ai_service_factory.py`, `services/backend.py` and `constants.py`. Nothing outside `apps/evals` imports `apps.evals`.
+Dependency rule: `apps/evals` may import `apps.providers`, `apps.storage`, `apps.telephony`, and from `apps.runtime` only `services/ai_service_factory.py`, `services/backend.py` and `constants.py`. Nothing outside `apps/evals` imports `apps.evals`.
 
 ## Running
 
@@ -65,6 +65,12 @@ To allow an agent, add an entry to `entries` in `allowlist.yaml`. The shape is i
 Any change to a config file, a comment included, gives a new config version. It is recorded in `Run.versions` next to the code version.
 
 The code version is `GIT_SHA` if set, else the commit id of the checkout. Set `GIT_SHA` wherever there is no git checkout, for example in a container.
+
+## Storage and retention
+
+`common/storage.py` keeps runs, calls and findings in the Mongo-compatible DB (`MONGODB_*`, as in `apps/api`). Run IDs and call refs must match `[A-Za-z0-9][A-Za-z0-9._-]*`.
+
+WS1 adds no route that returns results. Any WS3 route that does must use the VoicEra login (X-R20).
 
 ## Adding a sub-command or route
 

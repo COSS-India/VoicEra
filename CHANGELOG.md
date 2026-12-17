@@ -143,7 +143,7 @@ several subsystems are new.
   on Python 3.11, and the `standards` workflow validates the evals app's
   OpenAPI 3.1 document. `apps/evals/tests/test_import_boundary.py` enforces the
   evals dependency rule: `apps/evals` imports only itself, `apps.providers`,
-  `apps.telephony` and three runtime modules, and nothing else under `apps/`
+  `apps.storage`, `apps.telephony` and three runtime modules, and nothing else under `apps/`
   imports `apps.evals`.
 - **Evals contracts** (FN-1) — the `apps/evals` data models are replaced with the
   Release 1 Technical Spec's Contracts tab (target, run, scenario, test call,
@@ -153,6 +153,7 @@ several subsystems are new.
   target allow-list from YAML files in `config/`, with a config version that
   changes with any edit and a code version from `GIT_SHA` or git. The allow-list
   starts empty, so nothing can be called until an entry is added.
+- **Evals storage** (FN-4) — run, call and finding records.
 
 ### Changed
 

@@ -1,6 +1,6 @@
 """The dependency rule in apps/evals/README.md, enforced.
 
-apps/evals may import only itself, apps.providers, apps.telephony, and three runtime
+apps/evals may import only itself, apps.providers, apps.storage, apps.telephony, and three runtime
 modules. Nothing else under apps/ may import apps.evals, so an install without evals
 behaves exactly as before.
 """
@@ -17,6 +17,7 @@ EVALS_DIR = APPS_DIR / "evals"
 ALLOWED = (
     "apps.evals",
     "apps.providers",
+    "apps.storage",
     "apps.telephony",
     "apps.runtime.services.ai_service_factory",
     "apps.runtime.services.backend",
