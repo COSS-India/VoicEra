@@ -1,0 +1,4 @@
+# Hard limits on what one run may do. Times are seconds.
+max_parallel_calls: 50 # X-R12, X-R24: calls in flight at once
+max_calls_per_run: 500 # X-R12: calls one run may place
+max_call_s: 180 # X-R12: longest one call may last
