@@ -33,11 +33,17 @@ class FakeColl:
     @staticmethod
     def _get(rec, path):
         for part in path.split("."):
-            rec = rec[part]
+            rec = rec.get(part)
+            if rec is None:
+                return None
         return rec
 
     def _match(self, rec, flt):
         for path, want in flt.items():
+            if path == "$or":
+                if not any(self._match(rec, sub) for sub in want):
+                    return False
+                continue
             have = self._get(rec, path)
             if isinstance(want, dict):
                 if "$lt" in want and not have < want["$lt"]:
@@ -68,7 +74,7 @@ class FakeColl:
             target[last] = value
 
     def find_one(self, flt):
-        return self.docs.get(flt["_id"])
+        return self.docs.get(flt["_id"]) if isinstance(flt["_id"], str) else None
 
     def find(self, flt):
         return _Cursor(r for r in self.docs.values() if self._match(r, flt))
@@ -126,6 +132,17 @@ def store():
     return EvalStore(FakeDb(), FakeS3(), BUCKET)
 
 
+def now_minus(days):
+    return datetime.now(timezone.utc) - timedelta(days=days)
+
+
+CUTOFF_DAYS, STUCK_DAYS = 30, 60
+
+
+def purge(store, **kw):
+    return store.purge(now_minus(CUTOFF_DAYS), now_minus(STUCK_DAYS), **kw)
+
+
 def add_run(store, run_id, age_days, status="done"):
     store.save_run(sample(Run, "run.json", run_id=run_id, status=status))
     store.db[st.RUNS].docs[run_id]["created_at"] = datetime.now(timezone.utc) - timedelta(
@@ -145,7 +162,7 @@ def test_save_and_read_back_each_model(store):
     store.save_call(call)
     store.save_finding(finding)
     assert store.get_run(run.run_id) == run
-    assert store.get_call(call.call_ref) == call
+    assert store.get_call(call.run_id, call.call_ref) == call
     assert store.list_calls(run.run_id) == [call]
     assert store.list_findings(run.run_id) == [finding]
     assert store.get_run("nope") is None
@@ -222,9 +239,8 @@ def test_file_round_trip_and_uri_checks(store):
 def test_purge_deletes_old_keeps_new_and_running(store):
     add_run(store, "old", 100)
     add_run(store, "new", 1)
-    add_run(store, "busy", 100, status="running")
-    cutoff = datetime.now(timezone.utc) - timedelta(days=30)
-    assert store.purge(cutoff) == PurgeResult(1, 0, 3)
+    add_run(store, "busy", 40, status="running")
+    assert purge(store) == PurgeResult(1, 0, 3)
     assert store.get_run("old") is None
     assert store.list_calls("old") == [] and store.list_findings("old") == []
     assert not [k for k in store.s3.objects if k.startswith("evals/old/")]
@@ -237,12 +253,11 @@ def test_purge_keeps_records_when_file_deletion_fails(store):
     add_run(store, "bad", 100)
     add_run(store, "good", 100)
     store.s3.fail_prefix = "evals/bad/"
-    cutoff = datetime.now(timezone.utc) - timedelta(days=30)
-    assert store.purge(cutoff) == PurgeResult(1, 1, 3)
+    assert purge(store) == PurgeResult(1, 1, 3)
     assert store.get_run("bad") and store.list_calls("bad") and store.list_findings("bad")
     assert store.get_run("good") is None
     store.s3.fail_prefix = None
-    assert store.purge(cutoff) == PurgeResult(1, 0, 3)
+    assert purge(store) == PurgeResult(1, 0, 3)
     assert store.get_run("bad") is None
 
 
@@ -257,7 +272,7 @@ def test_purge_continues_when_record_delete_fails(store, monkeypatch):
         return real(self, flt)
 
     monkeypatch.setattr(FakeColl, "delete_many", flaky)
-    result = store.purge(datetime.now(timezone.utc) - timedelta(days=30))
+    result = purge(store)
     assert (result.runs_purged, result.runs_failed) == (1, 1)
     assert store.get_run("bad") and store.get_run("good") is None
 
@@ -265,15 +280,113 @@ def test_purge_continues_when_record_delete_fails(store, monkeypatch):
 def test_purge_does_not_touch_a_run_whose_id_is_a_prefix(store):
     add_run(store, "r1", 100)
     add_run(store, "r10", 1)
-    store.purge(datetime.now(timezone.utc) - timedelta(days=30))
+    purge(store)
     assert len([k for k in store.s3.objects if k.startswith("evals/r10/")]) == 3
 
 
 def test_dry_run_deletes_nothing(store):
     add_run(store, "old", 100)
-    result = store.purge(datetime.now(timezone.utc) - timedelta(days=30), dry_run=True)
+    result = purge(store, dry_run=True)
     assert result == PurgeResult(1, 0, 3)
     assert store.get_run("old") and store.list_calls("old") and len(store.s3.objects) == 3
+
+
+def test_stuck_running_run_is_purged_but_recent_running_kept(store):
+    add_run(store, "stuck", 100, status="running")
+    add_run(store, "busy", 40, status="running")
+    assert purge(store) == PurgeResult(1, 0, 3)
+    assert store.get_run("stuck") is None and store.get_run("busy")
+
+
+def test_lost_claim_skips_the_run(store, monkeypatch):
+    add_run(store, "old", 100)
+    monkeypatch.setattr(FakeColl, "update_one", lambda self, flt, upd, upsert=False: SimpleNamespace(matched_count=0))
+    assert purge(store) == PurgeResult(0, 0, 0)
+    assert store.get_run("old") and store.list_calls("old") and len(store.s3.objects) == 3
+
+
+def test_claimed_run_cannot_change_status(store):
+    add_run(store, "r", 100, status="running")
+    store.db[st.RUNS].docs["r"]["purging"] = True
+    with pytest.raises(StatusConflict):
+        store.set_run_status("r", "running", "done")
+
+
+def test_purge_claims_and_retries_a_failed_run(store):
+    add_run(store, "bad", 100)
+    store.s3.fail_prefix = "evals/bad/"
+    assert purge(store).runs_failed == 1
+    assert store.db[st.RUNS].docs["bad"]["purging"] is True
+    store.s3.fail_prefix = None
+    store.db[st.RUNS].docs["bad"]["doc"]["status"] = "running"  # even if it looks running again
+    assert purge(store) == PurgeResult(1, 0, 3)
+    assert store.get_run("bad") is None
+
+
+def test_dry_run_writes_nothing(store):
+    add_run(store, "old", 100)
+    purge(store, dry_run=True)
+    assert "purging" not in store.db[st.RUNS].docs["old"]
+
+
+def test_same_ids_in_two_runs_stay_separate(store):
+    for run_id in ("a", "b"):
+        store.save_call(sample(TestCall, "test_call.json", run_id=run_id))
+        store.save_finding(sample(Finding, "finding.json", run_id=run_id))
+    call = sample(TestCall, "test_call.json")
+    assert len(store.db[st.CALLS].docs) == 2 and len(store.db[st.FINDINGS].docs) == 2
+    for run_id in ("a", "b"):
+        assert [c.run_id for c in store.list_calls(run_id)] == [run_id]
+        assert [f.run_id for f in store.list_findings(run_id)] == [run_id]
+        assert store.get_call(run_id, call.call_ref).run_id == run_id
+
+
+def test_non_string_ids_are_rejected(store):
+    bad = {"$ne": "x"}
+    for fn, args in (
+        (store.get_run, (bad,)),
+        (store.get_call, ("r", bad)),
+        (store.get_call, (bad, "c")),
+        (store.list_calls, (bad,)),
+        (store.list_findings, (bad,)),
+        (store.set_run_status, (bad, "running", "done")),
+    ):
+        with pytest.raises(ValueError):
+            fn(*args)
+
+
+def test_invalid_status_moves_are_rejected(store):
+    store.save_run(sample(Run, "run.json", status="done"))
+    with pytest.raises(ValueError):
+        store.set_run_status("run_001", "done", "running")
+    with pytest.raises(ValueError):
+        store.set_run_status("run_001", "awaiting_confirmation", "done")
+    assert store.get_run("run_001").status == "done"
+
+
+def test_status_move_without_reason_keeps_existing_reason(store):
+    store.save_run(sample(Run, "run.json", status="running"))
+    store.db[st.RUNS].docs["run_001"]["doc"]["stop_reason"] = "earlier"
+    store.set_run_status("run_001", "running", "failed")
+    assert store.get_run("run_001").stop_reason == "earlier"
+
+
+@pytest.mark.parametrize(
+    "uri",
+    [
+        "s3://b/evals/../uploads/x",
+        "s3://b/evals/a//b",
+        "s3://b/evals/a/b",
+        "s3://b/evals/a/b/c/d",
+        "s3://other/evals/a/b/c",
+        "s3://b/evals/a/b/c?x=1",
+        "s3://b/evals/a/b/c#f",
+        "s3://b/evals/a/b/c;p",
+    ],
+)
+def test_get_file_rejects_non_canonical_uris(store, uri):
+    with pytest.raises(ValueError):
+        store.get_file(uri)
 
 
 def test_mongodb_uri_encodes_credentials(monkeypatch):
@@ -292,8 +405,9 @@ def test_purge_command_exit_codes(monkeypatch, capsys, failed, code):
     calls = []
 
     class Fake:
-        def purge(self, cutoff, dry_run=False):
+        def purge(self, cutoff, stuck_cutoff, dry_run=False):
             calls.append((cutoff, dry_run))
+            assert stuck_cutoff < cutoff
             return PurgeResult(3, failed, 9)
 
     monkeypatch.setattr(st, "open_store", Fake)

@@ -70,7 +70,7 @@ The code version is `GIT_SHA` if set, else the commit id of the checkout. Set `G
 
 `common/storage.py` keeps runs, calls and findings in the Mongo-compatible DB (`MONGODB_*`, as in `apps/api`) and call files in the S3 bucket under `evals/{run_id}/{call_ref}/`. Run IDs, call refs and file names must match `[A-Za-z0-9][A-Za-z0-9._-]*`.
 
-`python -m apps.evals purge [--dry-run]` deletes runs older than `retention_days` (in `thresholds.yaml`) that are not running, with their calls, findings and files. If a run's files cannot be deleted its records stay and the next purge retries; the command then exits 1.
+`python -m apps.evals purge [--dry-run]` deletes runs older than `retention_days` (in `thresholds.yaml`), with their calls, findings and files. A run still `running` is purged once older than retention plus the worst-case run length (`max_calls_per_run` x `max_call_s`, in `limits.yaml`), as presumed crashed. Each run is claimed (`purging`) before deletion and cannot change status after. If a purge fails the records stay and the next purge retries; the command then exits 1.
 
 WS1 adds no route that returns results. Any WS3 route that does must use the VoicEra login (X-R20).
 

@@ -34,6 +34,10 @@ FINDINGS = "eval_findings"
 PREFIX = "evals/"
 RUN_STATUSES = get_args(Run.model_fields["status"].annotation)
 _STATUS_FIELDS = ("status", "stop_reason")  # only set_run_status changes these after insert
+_MOVES = {
+    "awaiting_confirmation": ("running", "stopped", "failed"),
+    "running": ("done", "stopped", "failed"),
+}
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 
 
@@ -67,10 +71,16 @@ class EvalStore:
 
     # --- records ---
 
+    @staticmethod
+    def _key(run_id: str, id_: str) -> str:
+        """Calls and findings are keyed per run, so equal ids in two runs never collide."""
+        _check(run_id, id_)
+        return f"{run_id}/{id_}"
+
     def _save(
         self, coll: str, id_: str, run_id: str, model: BaseModel, insert_only: tuple[str, ...] = ()
     ) -> None:
-        _check(id_, run_id)
+        _check(run_id)
         doc = model.model_dump(mode="json")
         update: dict[str, Any] = {"$setOnInsert": {"created_at": datetime.now(timezone.utc)}}
         if insert_only:
@@ -87,6 +97,7 @@ class EvalStore:
         return model.model_validate(record["doc"]) if record else None
 
     def _list(self, coll: str, run_id: str, model: type[BaseModel]) -> list[Any]:
+        _check(run_id)
         records = self.db[coll].find({"run_id": run_id}).sort("created_at", 1)
         return [model.model_validate(r["doc"]) for r in records]
 
@@ -98,19 +109,22 @@ class EvalStore:
         self._save(RUNS, run.run_id, run.run_id, run, insert_only=_STATUS_FIELDS)
 
     def get_run(self, run_id: str) -> Run | None:
+        _check(run_id)
         return self._get(RUNS, run_id, Run)
 
     def save_call(self, call: TestCall) -> None:
-        self._save(CALLS, call.call_ref, call.run_id, call)
+        self._save(CALLS, self._key(call.run_id, call.call_ref), call.run_id, call)
 
-    def get_call(self, call_ref: str) -> TestCall | None:
-        return self._get(CALLS, call_ref, TestCall)
+    def get_call(self, run_id: str, call_ref: str) -> TestCall | None:
+        return self._get(CALLS, self._key(run_id, call_ref), TestCall)
 
     def list_calls(self, run_id: str) -> list[TestCall]:
         return self._list(CALLS, run_id, TestCall)
 
     def save_finding(self, finding: Finding) -> None:
-        self._save(FINDINGS, finding.finding_id, finding.run_id, finding)
+        self._save(
+            FINDINGS, self._key(finding.run_id, finding.finding_id), finding.run_id, finding
+        )
 
     def list_findings(self, run_id: str) -> list[Finding]:
         return self._list(FINDINGS, run_id, Finding)
@@ -122,14 +136,21 @@ class EvalStore:
 
         Raises ``StatusConflict`` if the run is not currently ``expected``, so a
         caller that loses a race learns it. Nothing is changed in that case.
-        Raises ``ValueError`` for a status the Run model does not allow.
+        Raises ``ValueError`` for a status the Run model does not allow or a move
+        that is not allowed (done, stopped and failed are final). A run being purged
+        cannot be moved. ``stop_reason`` is only written when given.
         """
+        _check(run_id)
         for status in (expected, new):
             if status not in RUN_STATUSES:
                 raise ValueError(f"invalid status {status!r}: must be one of {RUN_STATUSES}")
+        if new not in _MOVES.get(expected, ()):
+            raise ValueError(f"invalid status move {expected!r} -> {new!r}")
+        values: dict[str, Any] = {"doc.status": new}
+        if stop_reason is not None:
+            values["doc.stop_reason"] = stop_reason
         result = self.db[RUNS].update_one(
-            {"_id": run_id, "doc.status": expected},
-            {"$set": {"doc.status": new, "doc.stop_reason": stop_reason}},
+            {"_id": run_id, "doc.status": expected, "purging": {"$ne": True}}, {"$set": values}
         )
         if result.matched_count != 1:
             raise StatusConflict(f"run {run_id!r} is not {expected!r}")
@@ -149,8 +170,18 @@ class EvalStore:
     def get_file(self, uri: str) -> bytes:
         parsed = urlparse(uri)
         key = parsed.path[1:]
-        if parsed.scheme != "s3" or parsed.netloc != self.bucket or not key.startswith(PREFIX):
+        parts = key.split("/")
+        if (
+            parsed.scheme != "s3"
+            or parsed.netloc != self.bucket
+            or parsed.params
+            or parsed.query
+            or parsed.fragment
+            or len(parts) != 4
+            or parts[0] != PREFIX.rstrip("/")
+        ):
             raise ValueError(f"not an evals file in this bucket: {uri!r}")
+        _check(*parts[1:])
         return self.s3.get_object(Bucket=self.bucket, Key=key)["Body"].read()
 
     # --- retention ---
@@ -173,21 +204,33 @@ class EvalStore:
             count += len(objects)
         return count
 
-    def purge(self, cutoff: datetime, dry_run: bool = False) -> PurgeResult:
-        """Delete runs created before ``cutoff`` that are not running, with their files.
+    def purge(self, cutoff: datetime, stuck_cutoff: datetime, dry_run: bool = False) -> PurgeResult:
+        """Delete runs created before ``cutoff``, with their records and files.
 
-        Files go first. If that fails the run's records stay, so the next purge
-        retries it. A dry run deletes nothing and counts what would go.
+        A run still ``running`` is purged only once created before ``stuck_cutoff``
+        (presumed crashed). Each run is claimed first (``purging: True``, outside
+        ``doc``), so it can no longer change status; a run whose claim is lost is
+        skipped. Files go next. If anything fails the record stays claimed and the
+        next purge retries it. A dry run claims and deletes nothing and counts.
         """
-        old = self.db[RUNS].find(
-            {"created_at": {"$lt": cutoff}, "doc.status": {"$ne": "running"}}
-        )
+        eligible = {
+            "created_at": {"$lt": cutoff},
+            "$or": [
+                {"doc.status": {"$ne": "running"}},
+                {"created_at": {"$lt": stuck_cutoff}},
+                {"purging": True},
+            ],
+        }
         purged = failed = files = 0
-        for run_id in [r["_id"] for r in old]:
+        for run_id in [r["_id"] for r in self.db[RUNS].find(eligible)]:
             try:
                 _check(run_id)
+                if not dry_run:
+                    claim = self.db[RUNS].update_one({"_id": run_id, **eligible}, {"$set": {"purging": True}})
+                    if claim.matched_count != 1:
+                        continue
                 files += self._purge_files(run_id, dry_run)
-            except (*STORAGE_ERRORS, ValueError, RuntimeError) as exc:
+            except (*STORAGE_ERRORS, PyMongoError, ValueError, RuntimeError) as exc:
                 logger.error("Purge of run %r failed: %s", run_id, describe_storage_error(exc))
                 failed += 1
                 continue

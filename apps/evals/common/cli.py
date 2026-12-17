@@ -21,9 +21,11 @@ def register(subparsers: argparse._SubParsersAction) -> None:
 
 def purge(args: argparse.Namespace) -> int:
     """Exit 1 if any run could not be purged, else 0."""
-    days = load_config().thresholds.report.retention_days
-    cutoff = datetime.now(timezone.utc) - timedelta(days=days)
-    result = storage.open_store().purge(cutoff, dry_run=args.dry_run)
+    config = load_config()
+    cutoff = datetime.now(timezone.utc) - timedelta(days=config.thresholds.report.retention_days)
+    limits = config.limits
+    stuck_cutoff = cutoff - timedelta(seconds=limits.max_calls_per_run * limits.max_call_s)
+    result = storage.open_store().purge(cutoff, stuck_cutoff, dry_run=args.dry_run)
     verb = "Would purge" if args.dry_run else "Purged"
     print(
         f"{verb} {result.runs_purged} runs and {result.files_deleted} files "
