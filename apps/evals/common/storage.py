@@ -10,10 +10,11 @@ from __future__ import annotations
 import logging
 import re
 from datetime import datetime, timezone
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, get_args
 from urllib.parse import quote, urlparse
 
 from pydantic import BaseModel
+from pymongo.errors import PyMongoError
 
 from apps.evals.contracts import Finding, Run, TestCall
 from apps.storage.client import (
@@ -31,6 +32,8 @@ RUNS = "eval_runs"
 CALLS = "eval_calls"
 FINDINGS = "eval_findings"
 PREFIX = "evals/"
+RUN_STATUSES = get_args(Run.model_fields["status"].annotation)
+_STATUS_FIELDS = ("status", "stop_reason")  # only set_run_status changes these after insert
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 
 
@@ -64,16 +67,20 @@ class EvalStore:
 
     # --- records ---
 
-    def _save(self, coll: str, id_: str, run_id: str, model: BaseModel) -> None:
+    def _save(
+        self, coll: str, id_: str, run_id: str, model: BaseModel, insert_only: tuple[str, ...] = ()
+    ) -> None:
         _check(id_, run_id)
-        self.db[coll].update_one(
-            {"_id": id_},
-            {
-                "$set": {"run_id": run_id, "doc": model.model_dump(mode="json")},
-                "$setOnInsert": {"created_at": datetime.now(timezone.utc)},
-            },
-            upsert=True,
-        )
+        doc = model.model_dump(mode="json")
+        update: dict[str, Any] = {"$setOnInsert": {"created_at": datetime.now(timezone.utc)}}
+        if insert_only:
+            update["$set"] = {"run_id": run_id} | {
+                f"doc.{k}": v for k, v in doc.items() if k not in insert_only
+            }
+            update["$setOnInsert"] |= {f"doc.{k}": doc[k] for k in insert_only}
+        else:
+            update["$set"] = {"run_id": run_id, "doc": doc}
+        self.db[coll].update_one({"_id": id_}, update, upsert=True)
 
     def _get(self, coll: str, id_: str, model: type[BaseModel]) -> Any:
         record = self.db[coll].find_one({"_id": id_})
@@ -84,7 +91,11 @@ class EvalStore:
         return [model.model_validate(r["doc"]) for r in records]
 
     def save_run(self, run: Run) -> None:
-        self._save(RUNS, run.run_id, run.run_id, run)
+        """Insert or update a run. ``status`` and ``stop_reason`` are written on the
+        first save only; afterwards just ``set_run_status`` changes them, so a stale
+        copy can never undo a stop.
+        """
+        self._save(RUNS, run.run_id, run.run_id, run, insert_only=_STATUS_FIELDS)
 
     def get_run(self, run_id: str) -> Run | None:
         return self._get(RUNS, run_id, Run)
@@ -111,7 +122,11 @@ class EvalStore:
 
         Raises ``StatusConflict`` if the run is not currently ``expected``, so a
         caller that loses a race learns it. Nothing is changed in that case.
+        Raises ``ValueError`` for a status the Run model does not allow.
         """
+        for status in (expected, new):
+            if status not in RUN_STATUSES:
+                raise ValueError(f"invalid status {status!r}: must be one of {RUN_STATUSES}")
         result = self.db[RUNS].update_one(
             {"_id": run_id, "doc.status": expected},
             {"$set": {"doc.status": new, "doc.stop_reason": stop_reason}},
@@ -177,9 +192,14 @@ class EvalStore:
                 failed += 1
                 continue
             if not dry_run:
-                self.db[CALLS].delete_many({"run_id": run_id})
-                self.db[FINDINGS].delete_many({"run_id": run_id})
-                self.db[RUNS].delete_one({"_id": run_id})
+                try:
+                    self.db[CALLS].delete_many({"run_id": run_id})
+                    self.db[FINDINGS].delete_many({"run_id": run_id})
+                    self.db[RUNS].delete_one({"_id": run_id})
+                except PyMongoError as exc:
+                    logger.error("Purge of run %r records failed: %s", run_id, exc)
+                    failed += 1
+                    continue
             purged += 1
         return PurgeResult(purged, failed, files)
 
@@ -203,7 +223,7 @@ def mongodb_uri() -> str:
 def open_store() -> EvalStore:
     from pymongo import MongoClient
 
-    client = MongoClient(mongodb_uri(), tz_aware=True)
+    client = MongoClient(mongodb_uri(), tz_aware=True, serverSelectionTimeoutMS=5000)
     store = EvalStore(client.get_default_database(), build_client(), storage_bucket())
     store.ensure_indexes()
     return store

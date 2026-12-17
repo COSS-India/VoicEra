@@ -10,6 +10,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from pymongo.errors import PyMongoError
 
 from apps.evals.common import cli
 from apps.evals.common import storage as st
@@ -52,14 +53,19 @@ class FakeColl:
         if rec is None:
             if not upsert:
                 return SimpleNamespace(matched_count=0)
-            rec = self.docs[flt["_id"]] = {"_id": flt["_id"], **update.get("$setOnInsert", {})}
-        for path, value in update["$set"].items():
+            rec = self.docs[flt["_id"]] = {"_id": flt["_id"]}
+            self._assign(rec, update.get("$setOnInsert", {}))
+        self._assign(rec, update["$set"])
+        return SimpleNamespace(matched_count=1)
+
+    @staticmethod
+    def _assign(rec, values):
+        for path, value in values.items():
             *head, last = path.split(".")
             target = rec
             for part in head:
-                target = target[part]
+                target = target.setdefault(part, {})
             target[last] = value
-        return SimpleNamespace(matched_count=1)
 
     def find_one(self, flt):
         return self.docs.get(flt["_id"])
@@ -146,10 +152,10 @@ def test_save_and_read_back_each_model(store):
 
 
 def test_save_twice_updates_and_keeps_first_created_at(store):
-    store.save_run(sample(Run, "run.json", status="running"))
+    store.save_run(sample(Run, "run.json", status="running", started_by="a@x.com"))
     first = store.db[st.RUNS].docs["run_001"]["created_at"]
-    store.save_run(sample(Run, "run.json", status="done"))
-    assert store.get_run("run_001").status == "done"
+    store.save_run(sample(Run, "run.json", status="done", started_by="b@x.com"))
+    assert store.get_run("run_001").started_by == "b@x.com"
     assert store.db[st.RUNS].docs["run_001"]["created_at"] == first
 
 
@@ -169,6 +175,25 @@ def test_status_change_from_the_wrong_state_fails(store):
     assert (run.status, run.stop_reason) == ("stopped", "too slow")
     with pytest.raises(StatusConflict):
         store.set_run_status("missing", "running", "done")
+
+
+def test_save_run_never_undoes_a_status_change(store):
+    store.save_run(sample(Run, "run.json", status="awaiting_confirmation"))
+    store.set_run_status("run_001", "awaiting_confirmation", "running")
+    store.set_run_status("run_001", "running", "stopped", "too slow")
+    stale = sample(Run, "run.json", status="running", stop_reason=None, started_by="other@example.com")
+    store.save_run(stale)
+    run = store.get_run("run_001")
+    assert (run.status, run.stop_reason) == ("stopped", "too slow")
+    assert run.started_by == "other@example.com"
+
+
+def test_set_run_status_rejects_unknown_status(store):
+    store.save_run(sample(Run, "run.json", status="running"))
+    for expected, new in (("running", "bogus"), ("bogus", "done")):
+        with pytest.raises(ValueError):
+            store.set_run_status("run_001", expected, new)
+    assert store.get_run("run_001").status == "running"
 
 
 @pytest.mark.parametrize("bad", ["", ".x", "../x", "a/b", "a b", "a\n", "-x"])
@@ -219,6 +244,22 @@ def test_purge_keeps_records_when_file_deletion_fails(store):
     store.s3.fail_prefix = None
     assert store.purge(cutoff) == PurgeResult(1, 0, 3)
     assert store.get_run("bad") is None
+
+
+def test_purge_continues_when_record_delete_fails(store, monkeypatch):
+    add_run(store, "bad", 100)
+    add_run(store, "good", 100)
+    real = FakeColl.delete_many
+
+    def flaky(self, flt):
+        if flt.get("run_id") == "bad":
+            raise PyMongoError("down")
+        return real(self, flt)
+
+    monkeypatch.setattr(FakeColl, "delete_many", flaky)
+    result = store.purge(datetime.now(timezone.utc) - timedelta(days=30))
+    assert (result.runs_purged, result.runs_failed) == (1, 1)
+    assert store.get_run("bad") and store.get_run("good") is None
 
 
 def test_purge_does_not_touch_a_run_whose_id_is_a_prefix(store):
