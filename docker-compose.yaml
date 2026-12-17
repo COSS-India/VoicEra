@@ -275,6 +275,12 @@ services:
       ceph:
         condition: service_healthy
         required: false
+    volumes:
+      # Provider adapters are baked into the image at build time; mount so new
+      # vendors (e.g. amul on feature branches) work without rebuilding runtime.
+      - ./apps/providers:/app/apps/providers:ro
+      - ./apps/runtime:/app/apps/runtime:ro
+      - ./apps/telephony:/app/apps/telephony:ro
     networks:
       - app-network
 

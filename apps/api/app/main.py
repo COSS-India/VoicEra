@@ -44,7 +44,13 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     try:
         connect_to_mongo()
         initialize_database()
-        logger.info("Application started successfully")
+        from app.services.agent_telephony_service import refresh_all_application_webhooks
+
+        refreshed = await refresh_all_application_webhooks()
+        logger.info(
+            "Application started successfully (telephony webhooks refreshed=%s)",
+            refreshed,
+        )
     except Exception as exc:
         logger.error("Failed to start application: %s", exc)
         raise

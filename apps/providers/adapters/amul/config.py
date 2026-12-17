@@ -29,8 +29,8 @@ class AmulLLMConfig(AmulAuth, BaseLLMConfig):
     model: str = Field(
         default=DEFAULT_LLM_MODEL,
         description=(
-            "Amul voice model for Hindi, Marathi, Gujarati, English, and Kannada. "
-            "Each reply starts with <lang:CODE> (hi, mr, gu, en, kn); "
+            "Amul voice model for Hindi, Marathi, Gujarati, English, Kannada, and Telugu. "
+            "Each reply starts with <lang:CODE> (hi, mr, gu, en, kn, te); "
             "the pipeline switches STT and TTS from it."
         ),
         json_schema_extra={"examples": list(LLM_MODELS)},

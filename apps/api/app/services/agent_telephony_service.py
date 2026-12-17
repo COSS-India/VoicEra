@@ -303,3 +303,168 @@ async def unlink_number(org_id: str, provider: str, phone_number: str) -> None:
     client = load_telephony_client(org_id, provider)
     result = await client.unlink_number(phone_number)
     _raise_on_fail(result, "unlink number")
+
+
+def _attachment_urls_for_provider(
+    provider: str,
+    answer_url: str,
+    hangup_url: str,
+) -> tuple[str, str]:
+    """Map HTTPS webhooks to what we store on the agent telephony attachment."""
+    normalized = provider.strip().lower()
+    if normalized == "vi":
+        from apps.telephony.providers.vi.auth_helpers import answer_url_to_vi_stream
+
+        return answer_url_to_vi_stream(answer_url), ""
+    if normalized == "go2market":
+        from apps.telephony.providers.go2market.helpers import answer_url_to_agent_wss
+
+        return answer_url_to_agent_wss(answer_url), ""
+    return answer_url, hangup_url
+
+
+def desired_telephony_attachment_urls(
+    org_id: str,
+    agent_id: str,
+    provider: str,
+) -> tuple[str, str]:
+    """Answer/hangup URLs that should be stored for this agent today."""
+    answer_url, hangup_url = build_answer_urls(org_id, agent_id)
+    return _attachment_urls_for_provider(provider, answer_url, hangup_url)
+
+
+async def refresh_application_webhooks(
+    org_id: str,
+    agent_id: str,
+    attachment: dict[str, Any],
+) -> dict[str, Any]:
+    """Push current ``VOICE_SERVER_BASE_URL`` webhooks to the provider when stale.
+
+    Returns an updated attachment dict (same object fields if already current).
+    """
+    provider = str(attachment.get("provider") or "").strip().lower()
+    application_id = str(attachment.get("application_id") or "").strip()
+    if not provider or not application_id:
+        return attachment
+
+    https_answer, https_hangup = build_answer_urls(org_id, agent_id)
+    desired_answer, desired_hangup = _attachment_urls_for_provider(
+        provider,
+        https_answer,
+        https_hangup,
+    )
+    current_answer = str(attachment.get("answer_url") or "").strip()
+    current_hangup = str(attachment.get("hangup_url") or "").strip()
+    if current_answer == desired_answer and current_hangup == (
+        desired_hangup or current_hangup
+    ):
+        return attachment
+
+    client = load_telephony_client(org_id, provider)
+    updater = getattr(client, "update_application_webhooks", None)
+    if callable(updater) and provider in ("plivo", "vobiz"):
+        if provider == "plivo":
+            result = await updater(application_id, https_answer, https_hangup)
+        else:
+            result = await updater(application_id, https_answer, "")
+        _raise_on_fail(result, "application webhook update")
+
+    updated = dict(attachment)
+    updated["answer_url"] = desired_answer
+    if provider == "plivo":
+        updated["hangup_url"] = https_hangup
+    elif desired_hangup:
+        updated["hangup_url"] = desired_hangup
+    logger.info(
+        "Refreshed telephony webhooks org_id=%s agent_id=%s provider=%s",
+        org_id,
+        agent_id,
+        provider,
+    )
+    return updated
+
+
+async def refresh_all_application_webhooks() -> int:
+    """Sync every telephony agent's provider application to ``VOICE_SERVER_BASE_URL``."""
+    try:
+        _require_voice_server_base_url()
+    except AgentTelephonyError:
+        logger.info(
+            "Skipping telephony webhook refresh: VOICE_SERVER_BASE_URL is not set"
+        )
+        return 0
+
+    from datetime import datetime, timezone
+
+    from app.database import get_database
+
+    collection = get_database()["Agents"]
+    query = {
+        "agent_category": "telephony",
+        "telephony.application_id": {"$exists": True, "$nin": [None, ""]},
+    }
+    refreshed = 0
+    for doc in collection.find(query):
+        org_id = str(doc.get("org_id") or "").strip()
+        agent_id = str(doc.get("agent_id") or "").strip()
+        attachment = doc.get("telephony")
+        if not org_id or not agent_id or not isinstance(attachment, dict):
+            continue
+        try:
+            new_attachment = await refresh_application_webhooks(
+                org_id,
+                agent_id,
+                attachment,
+            )
+        except AgentTelephonyError as exc:
+            logger.warning(
+                "Telephony webhook refresh failed org_id=%s agent_id=%s: %s",
+                org_id,
+                agent_id,
+                exc.message,
+            )
+            continue
+        except Exception:
+            logger.exception(
+                "Telephony webhook refresh error org_id=%s agent_id=%s",
+                org_id,
+                agent_id,
+            )
+            continue
+
+        if new_attachment == attachment:
+            continue
+
+        collection.update_one(
+            {"org_id": org_id, "agent_id": agent_id},
+            {
+                "$set": {
+                    "telephony": new_attachment,
+                    "updated_at": datetime.now(timezone.utc).isoformat(),
+                }
+            },
+        )
+        refreshed += 1
+
+        linked = str(doc.get("linked_phone_number") or "").strip()
+        provider = str(new_attachment.get("provider") or "").strip()
+        if linked and provider == "go2market":
+            try:
+                await link_number(
+                    org_id,
+                    provider,
+                    linked,
+                    str(new_attachment.get("application_id") or ""),
+                    stream_url=str(new_attachment.get("answer_url") or ""),
+                )
+            except AgentTelephonyError as exc:
+                logger.warning(
+                    "Go2Market DID re-link after webhook refresh failed "
+                    "org_id=%s agent_id=%s phone=%s: %s",
+                    org_id,
+                    agent_id,
+                    linked,
+                    exc.message,
+                )
+
+    return refreshed

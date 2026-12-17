@@ -57,6 +57,38 @@ async def delete_application(
     return success("Plivo application deleted successfully")
 
 
+async def update_application_webhooks(
+    client: "PlivoClient",
+    application_id: str,
+    answer_url: str,
+    hangup_url: str,
+) -> Dict[str, Any]:
+    """Update stored answer/hangup URLs on an existing Plivo Application."""
+    url = client.account_url(f"Application/{application_id}/")
+    payload = {
+        "answer_url": answer_url,
+        "answer_method": "POST",
+        "hangup_url": hangup_url,
+        "hangup_method": "POST",
+    }
+    _, err = await request_json(
+        "POST",
+        url,
+        headers=client.auth_headers(include_content_type=True),
+        auth=client.auth_tuple(),
+        json=payload,
+        provider_label=client.PROVIDER_LABEL,
+    )
+    if err:
+        return fail(err)
+    logger.info(
+        "Plivo application webhooks updated application_id=%s answer_url=%s",
+        application_id,
+        answer_url,
+    )
+    return success("Plivo application webhooks updated successfully")
+
+
 async def update_application_name(
     client: "PlivoClient", application_id: str, app_name: str
 ) -> Dict[str, Any]:

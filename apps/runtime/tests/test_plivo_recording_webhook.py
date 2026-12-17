@@ -34,7 +34,34 @@ def client() -> TestClient:
 
 def test_plivo_webhook_missing_call_uuid(client: TestClient) -> None:
     response = client.post("/plivo/recording-webhook", data={"foo": "bar"})
-    assert response.status_code == 400
+    assert response.status_code == 200
+    assert response.text == "ignored"
+
+
+def test_plivo_webhook_unwraps_response_json(client: TestClient) -> None:
+    with (
+        patch(
+            "apps.runtime.routes.plivo_telephony._load_plivo_client",
+            new=AsyncMock(return_value=object()),
+        ),
+        patch(
+            "apps.runtime.routes.plivo_telephony.download_ready_recording",
+            new=AsyncMock(return_value=(b"ID3", "https://media.plivo.com/rec.mp3")),
+        ),
+        patch(
+            "apps.runtime.routes.plivo_telephony.ingest_provider_recording",
+            new=AsyncMock(return_value=JSONResponse({"status": "ok"})),
+        ),
+    ):
+        response = client.post(
+            "/plivo/recording-webhook",
+            data={
+                "response": (
+                    '{"call_uuid":"uuid-2","record_url":"https://media.plivo.com/rec.mp3"}'
+                ),
+            },
+        )
+    assert response.status_code == 200
 
 
 def test_plivo_webhook_downloads_then_ingests(client: TestClient) -> None:
