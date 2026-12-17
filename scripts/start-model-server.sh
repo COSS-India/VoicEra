@@ -18,6 +18,9 @@
 #   TTS_HF_TOKEN=xxx       Set these when access was granted to different
 #   LLM_HF_TOKEN=xxx       accounts, or for fine-grained per-repo tokens.
 #   GPU_DEVICE_IDS=0       which GPU to attach (default: from .env or 0)
+#   VLLM_GPU_MEMORY_UTILIZATION, VLLM_MAX_NUM_SEQS, VLLM_MAX_MODEL_LEN
+#                          LLM slot limits. Default: the chosen model's
+#                          llm/<id>/slot.env (see apply_slot_defaults)
 #   USE_SHARED_HF_CACHE=1  reuse an existing HF cache via compose.shared-hf-cache.yml
 #   SKIP_BUILD=1           configure only; do not build images
 #   SKIP_START=1           build but do not start containers
@@ -362,6 +365,10 @@ fi
 # ── Compose config ───────────────────────────────────────────────────────────
 [ -f "$MS_DIR/.env" ] || cp "$MS_DIR/.env.example" "$MS_DIR/.env"
 
+# The LLM chosen on the previous run, read before set_env overwrites it, so
+# apply_slot_defaults can tell a model switch from a re-run.
+PREV_LLM_MODEL=$(env_now LLM_MODEL)
+
 # The compose file list is built by compose-files.sh, further down -- after
 # .env holds the selections it reads. Anything that starts or stops this stack
 # has to produce the same list, and building it here as well is how they drift.
@@ -406,6 +413,46 @@ set_env() {
   ' "$_file" > "$_file.tmp" && mv "$_file.tmp" "$_file"
 }
 
+# Per-model defaults. A model folder may ship a slot.env holding the vLLM limits
+# it needs to start at all: Gemma 4 26B A4B's weights alone are ~26 GB, so it
+# cannot load inside Compose's default VLLM_GPU_MEMORY_UTILIZATION of 0.10
+# (~14 GB of an H200). Precedence, highest first:
+#
+#   1. the variable exported when running this script
+#   2. the value already in .env, when the same model was chosen last run --
+#      so an operator's tuning survives a re-run
+#   3. the model's slot.env
+#
+# A model switch skips (2): the previous model's limits say nothing about the
+# new one, and .env.example ships VLLM_* values, so on a fresh .env (2) would
+# otherwise always win and the slot.env would never apply.
+#
+# Only VLLM_* keys are honoured. Anything else in a slot.env is warned about and
+# ignored, so a model folder cannot reach into tokens, GPUs or profiles.
+apply_slot_defaults() {
+  local file="$1" prev="$2" model="$3" line key value
+  { [ -n "$model" ] && [ -f "$file" ]; } || return 0
+  while IFS= read -r line || [ -n "$line" ]; do
+    line="${line%%#*}"
+    line="${line//$'\r'/}"
+    [[ "$line" == *=* ]] || continue
+    key="${line%%=*}"; key="${key//[[:space:]]/}"
+    value="${line#*=}"
+    value="${value#"${value%%[![:space:]]*}"}"; value="${value%"${value##*[![:space:]]}"}"
+    if ! [[ "$key" =~ ^VLLM_[A-Z0-9_]+$ ]]; then
+      warn "ignoring $key in ${file#$MS_DIR/}: slot.env may only set VLLM_* limits"
+      continue
+    fi
+    if [ -n "${!key+x}" ]; then
+      set_env "$key" "${!key}"
+    elif [ "$prev" = "$model" ] && [ -n "$(env_now "$key")" ]; then
+      :
+    else
+      set_env "$key" "$value"
+    fi
+  done < "$file"
+}
+
 GPU_IDS="${GPU_DEVICE_IDS:-}"
 if [ -z "$GPU_IDS" ] && [ -f "$MS_DIR/.env" ]; then
   GPU_IDS=$(grep -E '^GPU_DEVICE_IDS=' "$MS_DIR/.env" | cut -d= -f2- || true)
@@ -425,6 +472,11 @@ set_env TTS_HF_TOKEN "$TTS_HF_TOKEN"
 set_env LLM_HF_TOKEN "$LLM_HF_TOKEN"
 set_env GPU_DEVICE_IDS "$GPU_IDS"
 set_env USE_STT_GRPC "${USE_STT_GRPC:-}"
+
+if [ -n "$LLM_SEL" ] && [ -f "$MS_DIR/llm/$LLM_SEL/slot.env" ]; then
+  apply_slot_defaults "$MS_DIR/llm/$LLM_SEL/slot.env" "$PREV_LLM_MODEL" "$LLM_SEL"
+  ok "LLM limits: $(grep -E '^VLLM_(GPU_MEMORY_UTILIZATION|MAX_NUM_SEQS|MAX_MODEL_LEN)=' "$MS_DIR/.env" | tr '\n' ' ')"
+fi
 
 # Leftover from an old native-mode experiment — localhost upstreams break the
 # gateway container, which must reach STT/TTS/LLM by Compose service name.
