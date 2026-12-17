@@ -240,7 +240,7 @@ ROUTE_POLICY: dict[tuple[str, str], str] = {
     ("POST", f"{_P}/members/invitations"): "members:write",
     ("GET", f"{_P}/members/invitations"): "members:write",
     ("DELETE", f"{_P}/members/invitations/{{invite_id}}"): "members:write",
-    ("GET", f"{_P}/members/invitations/lookup/{{token}}"): PUBLIC,
+    ("POST", f"{_P}/members/invitations/lookup"): PUBLIC,
     # public agent preview (rate-limited in app/services/try_agent.py)
     ("GET", f"{_P}/try/catalogue"): PUBLIC,
     ("GET", f"{_P}/try/sources"): PUBLIC,

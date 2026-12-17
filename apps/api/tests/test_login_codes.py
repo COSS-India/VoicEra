@@ -120,7 +120,9 @@ def test_wrong_codes_count_down_then_the_code_stops_working(client, mail_outbox)
     fifth = _verify(client, KNOWN, _wrong(code)).json()["detail"]
     assert fifth == {"code": "code_expired", "message": "That code has stopped working. Send a new one."}
     # Five failures also lock the address, so even the right code is refused.
-    assert _verify(client, KNOWN, code).status_code in (400, 429)
+    locked = _verify(client, KNOWN, code)
+    assert locked.status_code == 429
+    assert locked.headers["Retry-After"]
 
 
 def test_one_try_left_is_singular(client, mail_outbox):
@@ -151,6 +153,9 @@ def test_codes_with_spaces_are_accepted_and_bad_input_is_422(client, mail_outbox
     code = _last_code(mail_outbox)
     assert _verify(client, KNOWN, f"{code[:3]} {code[3:]}").status_code == 200
     assert _verify(client, KNOWN, "12ab56").status_code == 422
+    # Non-ASCII digits are refused before they can use up a try.
+    assert _verify(client, KNOWN, "١٢٣٤٥٦").status_code == 422
+    assert _verify(client, KNOWN, "12345²").status_code == 422
     assert _request(client, "not-an-email").status_code == 422
 
 

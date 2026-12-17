@@ -7,30 +7,45 @@ when SES is the selected provider.
 
 from __future__ import annotations
 
+import logging
 import threading
+import time
 from email.utils import formataddr
 from typing import Any
 
 from app.services.mail.base import EmailError, EmailMessage, SenderIdentity
 
+logger = logging.getLogger(__name__)
+
 _CONNECT_TIMEOUT_SECONDS = 5
 _READ_TIMEOUT_SECONDS = 10
 _clients: dict[str, Any] = {}
 _clients_lock = threading.Lock()
-_credentials_found: bool | None = None
+_CREDENTIALS_RECHECK_SECONDS = 60
+_credentials_found = False
+_credentials_checked_at = float("-inf")
 
 
 def _has_credentials() -> bool:
     """Whether boto3 finds AWS credentials (environment, shared files or a role).
 
-    Looked up once per process, because the role lookup can take a second and
-    this runs on every ``is_configured()`` call. New credentials need a restart.
+    Only a success is remembered, because the role lookup can take a second and
+    this runs on every ``is_configured()`` call. A failure, such as the instance
+    metadata service being briefly unreachable at boot, is looked up again after
+    a minute.
     """
-    global _credentials_found
-    if _credentials_found is None:
+    global _credentials_found, _credentials_checked_at
+    if not _credentials_found and time.monotonic() - _credentials_checked_at >= _CREDENTIALS_RECHECK_SECONDS:
+        _credentials_checked_at = time.monotonic()
         import boto3
+        from botocore.exceptions import BotoCoreError
 
-        _credentials_found = boto3.Session().get_credentials() is not None
+        try:
+            _credentials_found = boto3.Session().get_credentials() is not None
+        except BotoCoreError as exc:
+            # Half-set or broken credentials (e.g. a key without its secret, or a
+            # missing AWS_PROFILE) leave SES off instead of failing every caller.
+            logger.error("SES is off: the AWS credentials can't be loaded (%s)", type(exc).__name__)
     return _credentials_found
 
 

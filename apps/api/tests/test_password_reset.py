@@ -92,6 +92,23 @@ def test_a_weak_password_doesnt_use_up_the_link(client, mail_outbox):
     assert _reset(client, token).status_code == 200
 
 
+def test_the_current_password_is_refused_without_using_up_the_link(client, secure_db, mail_outbox):
+    _forgot(client)
+    token = _token(mail_outbox)
+    same = _reset(client, token, OLD_PASSWORD)
+    assert same.status_code == 422
+    assert same.json()["detail"] == {"code": "same_password", "message": user_service.SAME_PASSWORD_MESSAGE}
+    assert "reset_token_hash" in secure_db["Users"].find_one({"email": KNOWN})
+    assert _reset(client, token).status_code == 200
+
+
+def test_an_account_without_a_password_can_set_one(client, secure_db, mail_outbox):
+    secure_db["Users"].update_one({"email": KNOWN}, {"$unset": {"password": ""}})
+    _forgot(client)
+    assert _reset(client, _token(mail_outbox)).status_code == 200
+    assert client.post("/api/v1/users/login", json={"email": KNOWN, "password": NEW_PASSWORD}).status_code == 200
+
+
 def test_saving_signs_in_clears_the_lockout_and_retires_the_link(client, secure_db, mail_outbox):
     for _ in range(login_guard.MAX_PER_EMAIL):
         login_guard.record_failure(KNOWN, None, reason="test")
@@ -113,6 +130,17 @@ def test_an_expired_link_fails(client, secure_db, mail_outbox):
         {"email": KNOWN}, {"$set": {"reset_token_expires_at": datetime.now(timezone.utc) - timedelta(minutes=1)}}
     )
     assert _reset(client, token).json()["detail"]["code"] == "link_expired"
+
+
+def test_an_unknown_link_is_refused_before_the_password_is_hashed(client, monkeypatch):
+    """bcrypt is slow; an unthrottled route must not run it for any token sent."""
+
+    def no_hashing(_password: str) -> str:
+        raise AssertionError("hashed a password for a link that can't work")
+
+    monkeypatch.setattr(user_service, "get_password_hash", no_hashing)
+    response = _reset(client, "not-a-real-token")
+    assert response.status_code == 400 and response.json()["detail"]["code"] == "link_expired"
 
 
 def _token_issued(seconds_ago: int, email: str = KNOWN) -> str:

@@ -110,6 +110,8 @@ export default function SignInPage() {
         setCodeEmail(target.toLowerCase());
         setCode("");
         setCodeInvalid(false);
+      } else if (err instanceof ApiError && err.code === "too_many_requests" && Number.isFinite(retryAfter)) {
+        setResendAt(Date.now() + retryAfter * 1000); // no resend link until the limit resets
       }
       setError(errorMessage(err, "We couldn't send the email just now. Try again, or sign in with your password."));
     } finally {

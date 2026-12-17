@@ -223,7 +223,7 @@ def test_join_via_invitation_creates_account_with_its_role(client, secure_db):
     token = _token(inv)
     stored = secure_db["Invitations"].find_one({"email": "new.member@example.org"})
     assert stored["token_hash"] != token and token not in str(stored)
-    lookup = client.get(f"/api/v1/members/invitations/lookup/{token}").json()
+    lookup = client.post("/api/v1/members/invitations/lookup", json={"token": token}).json()
     assert lookup["org_name"] == "Adopter A" and lookup["email"] == "new.member@example.org"
     assert lookup["account_exists"] is False
     r = client.post("/api/v1/members/join", json={"email": "New.Member@Example.org", "password": PASSWORD, "invite_token": token})
@@ -255,7 +255,7 @@ def test_invitation_rules_and_revoke(client, secure_db):
     pending = client.get("/api/v1/members/invitations", headers=_bearer(owner)).json()
     assert [p["email"] for p in pending] == ["later@example.org"] and "invite_url" not in pending[0]
     assert client.delete(f"/api/v1/members/invitations/{inv.json()['invite_id']}", headers=_bearer(owner)).status_code == 200
-    assert client.get(f"/api/v1/members/invitations/lookup/{_token(inv)}").status_code == 404
+    assert client.post("/api/v1/members/invitations/lookup", json={"token": _token(inv)}).status_code == 404
 
 
 def test_existing_mixed_case_account_joins_without_duplicate(client, secure_db):
@@ -265,7 +265,7 @@ def test_existing_mixed_case_account_joins_without_duplicate(client, secure_db):
     rbac.invalidate_cache()
     inv = client.post("/api/v1/members/invitations", json={"email": "lead@adopter.example"}, headers=_bearer(owner_b))
     token = _token(inv)
-    assert client.get(f"/api/v1/members/invitations/lookup/{token}").json()["account_exists"] is True
+    assert client.post("/api/v1/members/invitations/lookup", json={"token": token}).json()["account_exists"] is True
     r = client.post("/api/v1/members/join", json={"email": "lead@adopter.example", "password": PASSWORD, "invite_token": token})
     assert r.status_code == 201, r.text
     assert secure_db["Users"].count_documents({"email": {"$regex": "^lead@adopter.example$", "$options": "i"}}) == 1

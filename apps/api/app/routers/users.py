@@ -62,6 +62,7 @@ async def sign_up(user_data: UserCreate, request: Request) -> dict[str, Any]:
 # Failures the frontend tells apart by ``detail.code``.
 _CODED_FAILURES = {
     "weak_password": 422,
+    "same_password": 422,
     "link_expired": status.HTTP_400_BAD_REQUEST,
     "verification_required": status.HTTP_400_BAD_REQUEST,
     "verification_expired": status.HTTP_400_BAD_REQUEST,
@@ -95,7 +96,8 @@ class LoginCodeVerify(LoginCodeRequest):
     @classmethod
     def _six_digits(cls, value: str) -> str:
         digits = value.replace(" ", "").replace("-", "")
-        if len(digits) != 6 or not digits.isdigit():
+        # ASCII only: str.isdigit() also accepts digits like "١" and "²".
+        if len(digits) != 6 or not (digits.isascii() and digits.isdigit()):
             raise ValueError("Enter the 6-digit code from the email.")
         return digits
 
