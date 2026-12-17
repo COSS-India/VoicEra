@@ -20,7 +20,7 @@ Places simulated calls against a VoicEra agent, checks them against rules and ju
 | `assets/` | Manifest of audio clips and models, and their fetch script. No audio in git |
 | `tests/` | Tests, one folder per area |
 
-Dependency rule: `apps/evals` may import `apps.providers`, `apps.telephony`, and from `apps.runtime` only `services/ai_service_factory.py`, `services/backend.py` and `constants.py`. Nothing outside `apps/evals` imports `apps.evals`.
+Dependency rule: `apps/evals` may import `apps.providers`, `apps.storage`, `apps.telephony`, and from `apps.runtime` only `services/ai_service_factory.py`, `services/backend.py` and `constants.py`. Nothing outside `apps/evals` imports `apps.evals`.
 
 ## Running
 
@@ -65,6 +65,14 @@ To allow an agent, add an entry to `entries` in `allowlist.yaml`. The shape is i
 Any change to a config file, a comment included, gives a new config version. It is recorded in `Run.versions` next to the code version.
 
 The code version is `GIT_SHA` if set, else the commit id of the checkout. Set `GIT_SHA` wherever there is no git checkout, for example in a container.
+
+## Storage and retention
+
+`common/storage.py` keeps runs, calls and findings in the Mongo-compatible DB (`MONGODB_*`, as in `apps/api`) and call files in the S3 bucket under `evals/{run_id}/{call_ref}/`. Run IDs, call refs and file names must match `[A-Za-z0-9][A-Za-z0-9._-]*`.
+
+`python -m apps.evals purge [--dry-run]` deletes runs older than `retention_days` (in `thresholds.yaml`) that are not running, with their calls, findings and files. If a run's files cannot be deleted its records stay and the next purge retries; the command then exits 1.
+
+WS1 adds no route that returns results. Any WS3 route that does must use the VoicEra login (X-R20).
 
 ## Adding a sub-command or route
 
