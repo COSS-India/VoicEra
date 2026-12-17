@@ -54,6 +54,8 @@ export function LanguageProvidersStep({ form, setForm, catalogs }: LanguageProvi
         onPrimaryLangChange={handlePrimaryLangChange}
         onActiveLangChange={(lang) => setForm((f) => ({ ...f, activeLang: lang }))}
         onStackChange={handleStackChange}
+        switchMode={form.switchMode}
+        onSwitchModeChange={(mode) => setForm((f) => ({ ...f, switchMode: mode }))}
         catalogs={catalogs}
         sections={["languages", "llm", "stt", "tts"]}
         welcome={form.welcome}

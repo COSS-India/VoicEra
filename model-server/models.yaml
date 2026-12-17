@@ -279,3 +279,21 @@ llm:
     name: Llama
     status: planned
     runtime: vllm
+
+lid:
+  - id: bhashalid
+    name: Framewise BhashaLID
+    status: ready
+    runtime: transformers
+    sample_rate: 16000
+    languages: [as, bn, brx, doi, en, gu, hi, kn, ks, kok, mai, ml, mni, mr, ne, or, pa, sa, sat, sd, ta, te, ur]
+    notes: >-
+      ~115.6M Conformer spoken LID for 22 scheduled Indian languages + English.
+      Weights from Hugging Face Framewise/BhashaLID (Apache-2.0).
+      CPU utterance gate via POST /v1/audio/lid.
+
+  - id: nemotron-lid
+    name: Nemotron LID (WIP)
+    status: planned
+    runtime: nemo
+    notes: Incomplete local WIP under lid/nemotron-lid/; not wired.

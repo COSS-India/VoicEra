@@ -143,3 +143,39 @@ def test_deployed_llm_model_ids_and_is_authenticated_share_one_cached_fetch(monk
         assert availability.is_authenticated("indic_nemotron", set()) is True
         assert availability.deployed_llm_model_ids() == frozenset({"gemma-3-4b"})
         assert urlopen.call_count == 1
+
+
+def test_lid_slot_deployed_when_live_list_has_lid(monkeypatch):
+    monkeypatch.setenv("MODEL_SERVER_URL", "http://gateway:8000/v1")
+    body = json.dumps(
+        {
+            "object": "list",
+            "data": [
+                {"id": "bhashalid", "object": "model", "kind": "lid"},
+            ],
+        }
+    ).encode()
+    mock_resp = MagicMock()
+    mock_resp.read.return_value = body
+    mock_resp.__enter__.return_value = mock_resp
+    mock_resp.__exit__.return_value = None
+    with patch("urllib.request.urlopen", return_value=mock_resp) as urlopen:
+        assert availability.lid_slot_deployed() is True
+        urlopen.assert_called_once()
+        assert urlopen.call_args.args[0] == "http://gateway:8000/v1/models"
+
+
+def test_lid_slot_not_deployed_when_live_list_has_no_lid(monkeypatch):
+    monkeypatch.setenv("MODEL_SERVER_URL", "http://gateway:8000/v1")
+    body = json.dumps(
+        {
+            "object": "list",
+            "data": [{"id": "indic-nemotron", "object": "model", "kind": "stt"}],
+        }
+    ).encode()
+    mock_resp = MagicMock()
+    mock_resp.read.return_value = body
+    mock_resp.__enter__.return_value = mock_resp
+    mock_resp.__exit__.return_value = None
+    with patch("urllib.request.urlopen", return_value=mock_resp):
+        assert availability.lid_slot_deployed() is False

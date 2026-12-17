@@ -1,11 +1,12 @@
 # VoicEra model-server
 #
-# Three slots -- stt, tts, llm -- each of which can host many models. A slot is
-# one Compose service whose build context is the folder you named:
+# Four slots -- stt, tts, llm, lid -- each of which can host many models. A slot
+# is one Compose service whose build context is the folder you named:
 #
 #     stt/indic-conformer/     STT_MODEL=indic-conformer
 #     stt/canary/              STT_MODEL=canary
 #     llm/qwen3.5-4b/          LLM_MODEL=qwen3.5-4b
+#     lid/bhashalid/           LID_MODEL=bhashalid
 #
 # Switching model is one line in .env plus `up -d --build <slot>`. The service
 # name and port never change, so the gateway needs no knowledge of which model
@@ -98,9 +99,11 @@ services:
       STT_UPSTREAM: ${STT_UPSTREAM:-}
       TTS_UPSTREAM: ${TTS_UPSTREAM:-}
       LLM_UPSTREAM: ${LLM_UPSTREAM:-}
+      LID_UPSTREAM: ${LID_UPSTREAM:-}
       STT_MODEL: ${STT_MODEL:-}
       TTS_MODEL: ${TTS_MODEL:-}
       LLM_MODEL: ${LLM_MODEL:-}
+      LID_MODEL: ${LID_MODEL:-}
       # Paths GET/WS /{slot}/... forwards: comma-separated, exact. Unset keeps
       # the defaults in gateway/app/config.py; "none" forwards nothing.
       STT_PASSTHROUGH_GET: ${STT_PASSTHROUGH_GET:-}
@@ -109,6 +112,8 @@ services:
       TTS_PASSTHROUGH_WS: ${TTS_PASSTHROUGH_WS:-}
       LLM_PASSTHROUGH_GET: ${LLM_PASSTHROUGH_GET:-}
       LLM_PASSTHROUGH_WS: ${LLM_PASSTHROUGH_WS:-}
+      LID_PASSTHROUGH_GET: ${LID_PASSTHROUGH_GET:-}
+      LID_PASSTHROUGH_WS: ${LID_PASSTHROUGH_WS:-}
     volumes:
       # Editing the catalogue takes effect on restart, no rebuild.
       - ./models.yaml:/app/app/models.yaml:ro
@@ -253,6 +258,34 @@ services:
       start_period: 900s
     networks: [model_net]
     <<: *gpu-llm
+
+  # ---- LID slot ---------------------------------------------------------
+  # Utterance language ID. CPU by default (BhashaLID ~0.1B); no GPU reservation.
+  lid:
+    profiles: ["lid"]
+    build:
+      context: ./lid/${LID_MODEL:-bhashalid}
+    image: voicera/model-lid:${LID_MODEL:-bhashalid}
+    container_name: voicera_model_lid
+    restart: unless-stopped
+    environment:
+      PORT: 8004
+      HEALTHCHECK_PORT: ${LID_HEALTHCHECK_PORT:-8004}
+      BHASHALID_MODEL_DIR: ${BHASHALID_MODEL_DIR:-/app/models}
+      BHASHALID_MODEL_ID: ${BHASHALID_MODEL_ID:-Framewise/BhashaLID}
+      BHASHALID_DEVICE: ${BHASHALID_DEVICE:-cpu}
+      HUGGING_FACE_HUB_TOKEN: ${LID_HF_TOKEN:-${HF_TOKEN:-}}
+      HF_TOKEN: ${LID_HF_TOKEN:-${HF_TOKEN:-}}
+    volumes:
+      - ./lid/${LID_MODEL:-bhashalid}:/app
+      - hf_cache:/root/.cache/huggingface
+    healthcheck:
+      test: ["CMD-SHELL", "PY=$$(command -v python3 || command -v python); exec $$PY -c \"import os,sys,urllib.request; p=os.environ.get('HEALTHCHECK_PORT','8004'); sys.exit(0 if urllib.request.urlopen('http://localhost:'+p+'/health',timeout=5).status==200 else 1)\""]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 300s
+    networks: [model_net]
 
 volumes:
   # Compose creates this and the containers download into it, which needs

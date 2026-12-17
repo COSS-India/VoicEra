@@ -19,7 +19,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 SETUP = find_setup()
-SLOTS = ("stt", "tts", "llm")
+SLOTS = ("stt", "tts", "llm", "lid")
 
 needs_setup = pytest.mark.skipif(SETUP is None, reason="setup.sh not in this checkout")
 
@@ -73,7 +73,7 @@ def test_no_model_id_is_assigned_without_asking(slot):
 def test_selected_model_reaches_both_env_and_profiles():
     """The choice has to drive what Compose starts and what the gateway believes."""
     src = setup_source()
-    for var in ("STT_MODEL", "TTS_MODEL", "LLM_MODEL", "COMPOSE_PROFILES"):
+    for var in ("STT_MODEL", "TTS_MODEL", "LLM_MODEL", "LID_MODEL", "COMPOSE_PROFILES"):
         # Either writer counts. This looked for the literal sed expression
         # `^VAR=.*`, which tied the test to the mechanism rather than to the
         # requirement -- and the mechanism was the thing that turned out to be

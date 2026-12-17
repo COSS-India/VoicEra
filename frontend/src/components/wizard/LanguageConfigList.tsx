@@ -11,6 +11,8 @@ import { EMPTY_LANGUAGE_STACK, type LanguageStack } from "@/lib/language-stacks"
 import type { WizardCatalogs } from "@/lib/use-wizard-catalogs";
 import type { LanguagesMap } from "@/lib/catalog-types";
 
+export type LanguageSwitchMode = "lid" | "llm_tool";
+
 export interface LanguageConfigListProps {
   langs: string[];
   primaryLang: string;
@@ -20,6 +22,8 @@ export interface LanguageConfigListProps {
   onPrimaryLangChange: (lang: string) => void;
   onActiveLangChange: (lang: string) => void;
   onStackChange: (lang: string, patch: Partial<LanguageStack>) => void;
+  switchMode?: LanguageSwitchMode;
+  onSwitchModeChange?: (mode: LanguageSwitchMode) => void;
   catalogs: WizardCatalogs;
   selectableLanguages: LanguagesMap;
   stackSections?: StackEditorSection[];
@@ -42,6 +46,8 @@ export function LanguageConfigList({
   onPrimaryLangChange,
   onActiveLangChange,
   onStackChange,
+  switchMode = "llm_tool",
+  onSwitchModeChange,
   catalogs,
   selectableLanguages,
   stackSections = ["stt", "llm", "tts"],
@@ -188,6 +194,48 @@ export function LanguageConfigList({
         <span className="text-[14.5px] font-semibold">Languages</span>
         <InfoTip text="The primary language opens the call. Each language keeps its own STT, TTS, and LLM when switching mid-call." />
       </header>
+
+      {langs.length > 1 && onSwitchModeChange ? (
+        <div className="flex flex-col gap-2" data-testid="language-switch-mode">
+          <div className="flex items-center gap-2">
+            <span className="text-[13px] font-medium text-v-ink">Language switching</span>
+            <InfoTip text="Audio LID detects the spoken language before STT. LLM tool lets the model call switch_language when the user asks to change language." />
+          </div>
+          <div
+            role="radiogroup"
+            aria-label="Language switching"
+            className="inline-flex w-fit rounded-v-sm border border-v-line bg-v-soft/40 p-0.5"
+          >
+            {(
+              [
+                { id: "lid", label: "Audio LID" },
+                { id: "llm_tool", label: "LLM tool" },
+              ] as const
+            ).map((opt) => {
+              const selected = switchMode === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  disabled={disabled}
+                  onClick={() => onSwitchModeChange(opt.id)}
+                  className={[
+                    "rounded-[5px] px-3 py-1.5 text-[12.5px] font-medium transition-colors",
+                    selected
+                      ? "bg-white text-v-ink shadow-sm"
+                      : "text-v-muted hover:text-v-ink",
+                    disabled ? "cursor-not-allowed opacity-60" : "",
+                  ].join(" ")}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ) : null}
 
       <LanguageAddSearch
         languages={selectableLanguages}

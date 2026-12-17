@@ -87,6 +87,8 @@ export interface AgentApiResponse {
     language: {
       primary: string;
       secondary: string[];
+      /** Mid-call switch: audio LID (model-server) or LLM switch_language tool. */
+      switch_mode?: "lid" | "llm_tool";
     };
     /** Per-language STT/TTS/LLM stacks (keyed by canonical language id). */
     models: AgentLanguageModels;
