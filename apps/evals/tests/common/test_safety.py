@@ -12,6 +12,7 @@ from apps.evals.common.safety import (
     CallLimiter,
     InstanceSlots,
     LimitReached,
+    RunNotRunning,
     TargetRefusedError,
     check_target,
     confirm_run,
@@ -123,7 +124,9 @@ def test_confirm_run_transitions_and_rechecks(store: EvalStore) -> None:
 async def test_call_limiter_enforces_parallel_and_run_cap(store: EvalStore) -> None:
     make_run(store, status="running")
     limits = cfg(max_parallel_calls=2, max_calls_per_run=3).limits
-    limiter = CallLimiter("run_001", store, limits, InstanceSlots(limits))
+    limiter = CallLimiter(
+        "run_001", store, limits, InstanceSlots(limits.max_parallel_calls)
+    )
     in_flight = peak = ran = refused = 0
     gate = asyncio.Event()
 
@@ -139,7 +142,7 @@ async def test_call_limiter_enforces_parallel_and_run_cap(store: EvalStore) -> N
                 await gate.wait()
                 await asyncio.sleep(0)
                 in_flight -= 1
-        except LimitReached:
+        except (LimitReached, RunNotRunning):
             refused += 1
 
     await asyncio.gather(*(worker() for _ in range(5)))
@@ -196,3 +199,61 @@ def test_max_call_s_picks_smaller(store: EvalStore) -> None:
     s1 = Scenario.model_validate(base | {"max_duration_s": 60})
     s2 = Scenario.model_validate(base | {"max_duration_s": 300})
     assert (limiter.max_call_s(s1), limiter.max_call_s(s2)) == (60, 120)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", ["awaiting_confirmation", "stopped", "failed", None])
+async def test_call_limiter_refuses_non_running_without_counting(
+    store: EvalStore, status: str | None
+) -> None:
+    if status is not None:
+        make_run(store, status=status)
+    limits = cfg(max_parallel_calls=1, max_calls_per_run=2).limits
+    limiter = CallLimiter(
+        "run_001", store, limits, InstanceSlots(limits.max_parallel_calls)
+    )
+    expected = "missing" if status is None else status
+    with pytest.raises(
+        RunNotRunning, match=rf"run 'run_001' is {expected}, not running"
+    ):
+        async with limiter.call():
+            pass
+    if status is None:
+        make_run(store, status="running")
+    else:
+        store.db["eval_runs"].update_one(
+            {"_id": "run_001"}, {"$set": {"doc.status": "running"}}
+        )
+    for _ in range(2):
+        async with limiter.call():
+            pass
+    with pytest.raises(LimitReached):
+        async with limiter.call():
+            pass
+
+
+@pytest.mark.asyncio
+async def test_call_limiter_blocks_after_mid_run_stop(store: EvalStore) -> None:
+    make_run(store, status="running")
+    limits = cfg(max_parallel_calls=1, max_calls_per_run=5).limits
+    limiter = CallLimiter(
+        "run_001", store, limits, InstanceSlots(limits.max_parallel_calls)
+    )
+    async with limiter.call():
+        pass
+    store.set_run_status("run_001", "running", "stopped", stop_reason="user stop")
+    with pytest.raises(RunNotRunning, match="stopped"):
+        async with limiter.call():
+            pass
+
+
+def test_instance_slots_rejects_second_event_loop() -> None:
+    slots = InstanceSlots(2)
+
+    async def enter() -> None:
+        async with slots:
+            pass
+
+    asyncio.run(enter())
+    with pytest.raises(RuntimeError, match="another event loop"):
+        asyncio.run(enter())

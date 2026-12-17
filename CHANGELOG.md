@@ -202,6 +202,14 @@ several subsystems are new.
 - The Integrations credential model, replaced by `ProviderAuth`.
 - Hugging Face and MiniMax provider implementations.
 
+### Fixed
+
+- **Evals safety, target client, and tools** — `CallLimiter` now refuses calls
+  unless the run is `running`, `InstanceSlots` rejects use across event loops,
+  `TargetClient` wraps non-JSON 2xx responses as `TargetApiError` without
+  echoing the body, and the target tools stop rather than overwriting or
+  deleting an existing `voicera_target` credential.
+
 ### Known gaps
 
 - No tagged release, and no CI.
