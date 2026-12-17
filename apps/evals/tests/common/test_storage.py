@@ -2,15 +2,19 @@
 
 from __future__ import annotations
 
+import argparse
+import io
 import json
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from pymongo.errors import DuplicateKeyError
+from pymongo.errors import DuplicateKeyError, PyMongoError
 
+from apps.evals.common import cli
 from apps.evals.common import storage as st
-from apps.evals.common.storage import EvalStore, StatusConflict
+from apps.evals.common.storage import EvalStore, PurgeResult, StatusConflict
 from apps.evals.contracts import Finding, Run, TestCall
 
 FIXTURES = Path(__file__).resolve().parents[2] / "fixtures" / "contracts"
@@ -98,9 +102,58 @@ class FakeDb(dict):
         return self[name]
 
 
+class FakeS3:
+    def __init__(self, fail_prefix=None):
+        self.objects: dict[str, bytes] = {}
+        self.fail_prefix = fail_prefix
+
+    def put_object(self, Bucket, Key, Body, ContentType, **kw):
+        self.objects[Key] = Body
+
+    def get_object(self, Bucket, Key):
+        return {"Body": io.BytesIO(self.objects[Key])}
+
+    def get_paginator(self, _name):
+        return self
+
+    def paginate(self, Bucket, Prefix):
+        keys = sorted(k for k in self.objects if k.startswith(Prefix))
+        return [{"Contents": [{"Key": k} for k in keys[i : i + 2]]} for i in range(0, len(keys), 2)]
+
+    def delete_objects(self, Bucket, Delete):
+        keys = [o["Key"] for o in Delete["Objects"]]
+        if self.fail_prefix and keys[0].startswith(self.fail_prefix):
+            return {"Errors": [{"Key": k} for k in keys]}
+        for k in keys:
+            del self.objects[k]
+        return {}
+
+
 @pytest.fixture
 def store():
-    return EvalStore(FakeDb(), None, BUCKET)
+    return EvalStore(FakeDb(), FakeS3(), BUCKET)
+
+
+def now_minus(days):
+    return datetime.now(timezone.utc) - timedelta(days=days)
+
+
+CUTOFF_DAYS, STUCK_DAYS = 30, 60
+
+
+def purge(store, **kw):
+    return store.purge(now_minus(CUTOFF_DAYS), now_minus(STUCK_DAYS), **kw)
+
+
+def add_run(store, run_id, age_days, status="done"):
+    store.save_run(sample(Run, "run.json", run_id=run_id, status=status))
+    store.db[st.RUNS].docs[run_id]["created_at"] = datetime.now(timezone.utc) - timedelta(
+        days=age_days
+    )
+    store.save_call(sample(TestCall, "test_call.json", call_ref=f"{run_id}-c1", run_id=run_id))
+    store.save_finding(sample(Finding, "finding.json", finding_id=f"{run_id}-f1", run_id=run_id))
+    for i in range(3):  # more than one page
+        store.put_file(run_id, f"{run_id}-c1", f"f{i}.bin", b"x", "application/octet-stream")
 
 
 def test_save_and_read_back_each_model(store):
@@ -162,6 +215,122 @@ def test_set_run_status_rejects_unknown_status(store):
     assert store.get_run("run_001").status == "running"
 
 
+@pytest.mark.parametrize("bad", ["", ".x", "../x", "a/b", "a b", "a\n", "-x"])
+def test_bad_ids_are_rejected(store, bad):
+    with pytest.raises(ValueError):
+        store.put_file(bad, "c", "n", b"", "t")
+    with pytest.raises(ValueError):
+        store.put_file("r", bad, "n", b"", "t")
+    with pytest.raises(ValueError):
+        store.put_file("r", "c", bad, b"", "t")
+    with pytest.raises(ValueError):
+        store.save_run(sample(Run, "run.json", run_id=bad))
+    assert store.s3.objects == {}
+
+
+def test_file_round_trip_and_uri_checks(store):
+    uri = store.put_file("r1", "c1", "a.wav", b"data", "audio/wav")
+    assert uri == "s3://b/evals/r1/c1/a.wav"
+    assert store.get_file(uri) == b"data"
+    store.s3.objects["other/x"] = b"secret"
+    for bad in ("s3://b/other/x", "s3://other-bucket/evals/r1/c1/a.wav", "https://b/evals/x"):
+        with pytest.raises(ValueError):
+            store.get_file(bad)
+
+
+def test_purge_deletes_old_keeps_new_and_running(store):
+    add_run(store, "old", 100)
+    add_run(store, "new", 1)
+    add_run(store, "busy", 40, status="running")
+    assert purge(store) == PurgeResult(1, 0, 3)
+    assert store.get_run("old") is None
+    assert store.list_calls("old") == [] and store.list_findings("old") == []
+    assert not [k for k in store.s3.objects if k.startswith("evals/old/")]
+    for kept in ("new", "busy"):
+        assert store.get_run(kept) and store.list_calls(kept) and store.list_findings(kept)
+        assert len([k for k in store.s3.objects if k.startswith(f"evals/{kept}/")]) == 3
+
+
+def test_purge_keeps_records_when_file_deletion_fails(store):
+    add_run(store, "bad", 100)
+    add_run(store, "good", 100)
+    store.s3.fail_prefix = "evals/bad/"
+    assert purge(store) == PurgeResult(1, 1, 3)
+    assert store.get_run("bad") and store.list_calls("bad") and store.list_findings("bad")
+    assert store.get_run("good") is None
+    store.s3.fail_prefix = None
+    assert purge(store) == PurgeResult(1, 0, 3)
+    assert store.get_run("bad") is None
+
+
+def test_purge_continues_when_record_delete_fails(store, monkeypatch):
+    add_run(store, "bad", 100)
+    add_run(store, "good", 100)
+    real = FakeColl.delete_many
+
+    def flaky(self, flt):
+        if flt.get("run_id") == "bad":
+            raise PyMongoError("down")
+        return real(self, flt)
+
+    monkeypatch.setattr(FakeColl, "delete_many", flaky)
+    result = purge(store)
+    assert (result.runs_purged, result.runs_failed) == (1, 1)
+    assert store.get_run("bad") and store.get_run("good") is None
+
+
+def test_purge_does_not_touch_a_run_whose_id_is_a_prefix(store):
+    add_run(store, "r1", 100)
+    add_run(store, "r10", 1)
+    purge(store)
+    assert len([k for k in store.s3.objects if k.startswith("evals/r10/")]) == 3
+
+
+def test_dry_run_deletes_nothing(store):
+    add_run(store, "old", 100)
+    result = purge(store, dry_run=True)
+    assert result == PurgeResult(1, 0, 3)
+    assert store.get_run("old") and store.list_calls("old") and len(store.s3.objects) == 3
+
+
+def test_stuck_running_run_is_purged_but_recent_running_kept(store):
+    add_run(store, "stuck", 100, status="running")
+    add_run(store, "busy", 40, status="running")
+    assert purge(store) == PurgeResult(1, 0, 3)
+    assert store.get_run("stuck") is None and store.get_run("busy")
+
+
+def test_lost_claim_skips_the_run(store, monkeypatch):
+    add_run(store, "old", 100)
+    monkeypatch.setattr(FakeColl, "update_one", lambda self, flt, upd, upsert=False: SimpleNamespace(matched_count=0))
+    assert purge(store) == PurgeResult(0, 0, 0)
+    assert store.get_run("old") and store.list_calls("old") and len(store.s3.objects) == 3
+
+
+def test_claimed_run_cannot_change_status(store):
+    add_run(store, "r", 100, status="running")
+    store.db[st.RUNS].docs["r"]["purging"] = True
+    with pytest.raises(StatusConflict):
+        store.set_run_status("r", "running", "done")
+
+
+def test_purge_claims_and_retries_a_failed_run(store):
+    add_run(store, "bad", 100)
+    store.s3.fail_prefix = "evals/bad/"
+    assert purge(store).runs_failed == 1
+    assert store.db[st.RUNS].docs["bad"]["purging"] is True
+    store.s3.fail_prefix = None
+    store.db[st.RUNS].docs["bad"]["doc"]["status"] = "running"  # even if it looks running again
+    assert purge(store) == PurgeResult(1, 0, 3)
+    assert store.get_run("bad") is None
+
+
+def test_dry_run_writes_nothing(store):
+    add_run(store, "old", 100)
+    purge(store, dry_run=True)
+    assert "purging" not in store.db[st.RUNS].docs["old"]
+
+
 def test_other_run_cannot_save_an_existing_id(store):
     call = sample(TestCall, "test_call.json", run_id="r1")
     finding = sample(Finding, "finding.json", run_id="r1")
@@ -206,6 +375,24 @@ def test_status_move_without_reason_keeps_existing_reason(store):
     assert store.get_run("run_001").stop_reason == "earlier"
 
 
+@pytest.mark.parametrize(
+    "uri",
+    [
+        "s3://b/evals/../uploads/x",
+        "s3://b/evals/a//b",
+        "s3://b/evals/a/b",
+        "s3://b/evals/a/b/c/d",
+        "s3://other/evals/a/b/c",
+        "s3://b/evals/a/b/c?x=1",
+        "s3://b/evals/a/b/c#f",
+        "s3://b/evals/a/b/c;p",
+    ],
+)
+def test_get_file_rejects_non_canonical_uris(store, uri):
+    with pytest.raises(ValueError):
+        store.get_file(uri)
+
+
 def test_mongodb_uri_encodes_credentials(monkeypatch):
     for key in ("MONGODB_AUTH_SOURCE", "MONGODB_AUTH_MECHANISM", "MONGODB_HOST", "MONGODB_PORT"):
         monkeypatch.delenv(key, raising=False)
@@ -215,3 +402,20 @@ def test_mongodb_uri_encodes_credentials(monkeypatch):
     assert st.mongodb_uri() == "mongodb://us%40r:p%3A%2F%3F%23w@localhost:27017/d"
     monkeypatch.setenv("MONGODB_AUTH_MECHANISM", "SCRAM-SHA-256")
     assert st.mongodb_uri().endswith("/d?authMechanism=SCRAM-SHA-256")
+
+
+@pytest.mark.parametrize(("failed", "code"), [(0, 0), (2, 1)])
+def test_purge_command_exit_codes(monkeypatch, capsys, failed, code):
+    calls = []
+
+    class Fake:
+        def purge(self, cutoff, stuck_cutoff, dry_run=False):
+            calls.append((cutoff, dry_run))
+            assert stuck_cutoff < cutoff
+            return PurgeResult(3, failed, 9)
+
+    monkeypatch.setattr(st, "open_store", Fake)
+    args = argparse.Namespace(dry_run=True)
+    assert cli.purge(args) == code
+    assert calls[0][1] is True
+    assert "Would purge 3 runs" in capsys.readouterr().out
