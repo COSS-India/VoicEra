@@ -110,7 +110,7 @@ services:
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 
   minio:
-    image: minio/minio:latest
+    image: pgsty/silo:RELEASE.2026-09-16T00-00-00Z
     container_name: voicera_oss_minio
     restart: unless-stopped
     command: server /data --console-address ":9001"
@@ -137,7 +137,7 @@ services:
       start_period: 10s
 
   minio-init:
-    image: minio/mc:latest
+    image: pgsty/mc:RELEASE.2026-09-16T00-00-00Z
     container_name: voicera_oss_minio_init
     depends_on:
       minio:
@@ -271,8 +271,6 @@ services:
       MINIO_ENDPOINT: minio:9000
       INTERNAL_API_KEY: "${INTERNAL_API_KEY:-}"
       MODEL_SERVER_WS_URL: ws://host.docker.internal:8100/v1/asr/ws
-      # OpenAI Realtime transcription (indic_conformer, indic_transcribe).
-      MODEL_SERVER_REALTIME_URL: ws://host.docker.internal:8100/v1/realtime
       MODEL_SERVER_URL: http://host.docker.internal:8100/v1
     logging:
       driver: "json-file"
@@ -284,6 +282,12 @@ services:
         condition: service_started
       minio:
         condition: service_healthy
+    volumes:
+      # Provider adapters are baked into the image at build time; mount so new
+      # vendors (e.g. amul on feature branches) work without rebuilding runtime.
+      - ./apps/providers:/app/apps/providers:ro
+      - ./apps/runtime:/app/apps/runtime:ro
+      - ./apps/telephony:/app/apps/telephony:ro
     networks:
       - app-network
 
@@ -340,3 +344,4 @@ volumes:
 networks:
   app-network:
     driver: bridge
+

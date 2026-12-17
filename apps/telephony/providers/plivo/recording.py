@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import os
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Mapping, Optional
+from urllib.parse import parse_qs
 
 from apps.telephony.base import (
     DEFAULT_POLL_ATTEMPTS,
@@ -100,6 +102,34 @@ def _http_url(value: str | None) -> str | None:
     return None
 
 
+def _unwrap_response_field(payload: Mapping[str, Any]) -> dict[str, Any]:
+    """Some Plivo callbacks nest parameters in a single ``response`` form field."""
+    merged: dict[str, Any] = dict(payload)
+    for wrapper_key in ("response", "Response"):
+        raw = merged.pop(wrapper_key, None)
+        if raw is None:
+            continue
+        if isinstance(raw, (list, tuple)):
+            raw = raw[0] if raw else None
+        if not isinstance(raw, str):
+            continue
+        text = raw.strip()
+        if not text:
+            continue
+        if text[0] in "{[":
+            try:
+                inner = json.loads(text)
+            except json.JSONDecodeError:
+                inner = None
+            if isinstance(inner, dict):
+                merged = {**merged, **inner}
+                continue
+        if "=" in text:
+            for key, values in parse_qs(text, keep_blank_values=False).items():
+                merged.setdefault(key, values[0] if values else "")
+    return merged
+
+
 def parse_recording_callback(
     payload: Mapping[str, Any] | None,
 ) -> PlivoRecordingCallback | None:
@@ -110,7 +140,7 @@ def parse_recording_callback(
     """
     if not payload:
         return None
-    flat = _flatten(payload)
+    flat = _flatten(_unwrap_response_field(payload))
     call_uuid = _first_text(flat, _CALL_UUID_KEYS)
     if not call_uuid:
         return None

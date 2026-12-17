@@ -67,12 +67,18 @@ async def plivo_recording_webhook(request: Request) -> Response:
     payload = await _webhook_payload(request)
     parsed = parse_recording_callback(payload)
     if parsed is None:
+        preview = ""
+        raw_response = payload.get("response") or payload.get("Response")
+        if isinstance(raw_response, str) and raw_response.strip():
+            preview = raw_response.strip()[:240]
         logger.warning(
-            "Plivo recording webhook missing call_uuid content_type={} keys={}",
+            "Plivo recording webhook missing call_uuid content_type={} keys={} response_preview={}",
             request.headers.get("content-type", ""),
             sorted(str(key) for key in payload),
+            preview or "n/a",
         )
-        return PlainTextResponse("call_uuid is required", status_code=400)
+        # Acknowledge so Plivo does not retry a payload we cannot parse.
+        return PlainTextResponse("ignored", status_code=200)
 
     client = await _load_plivo_client(parsed.call_uuid)
     if client is None:

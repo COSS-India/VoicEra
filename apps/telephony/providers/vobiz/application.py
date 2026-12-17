@@ -52,6 +52,33 @@ async def delete_application(
     return success("Vobiz application deleted successfully")
 
 
+async def update_application_webhooks(
+    client: "VobizClient",
+    application_id: str,
+    answer_url: str,
+) -> Dict[str, Any]:
+    """Update the answer URL on an existing Vobiz application."""
+    url = client.account_url(f"Application/{application_id}/")
+    _, err = await request_json(
+        "POST",
+        url,
+        headers=client.auth_headers(),
+        json={
+            "answer_url": answer_url,
+            "answer_method": "POST",
+        },
+        provider_label=client.PROVIDER_LABEL,
+    )
+    if err:
+        return fail(err)
+    logger.info(
+        "Vobiz application webhooks updated application_id=%s answer_url=%s",
+        application_id,
+        answer_url,
+    )
+    return success("Vobiz application webhooks updated successfully")
+
+
 async def update_application_name(
     client: "VobizClient", application_id: str, app_name: str
 ) -> Dict[str, Any]:

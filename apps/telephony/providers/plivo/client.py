@@ -73,6 +73,19 @@ class PlivoClient:
             self, application_id, app_name
         )
 
+    async def update_application_webhooks(
+        self,
+        application_id: str,
+        answer_url: str,
+        hangup_url: str,
+    ) -> Dict[str, Any]:
+        return await application.update_application_webhooks(
+            self,
+            application_id,
+            answer_url,
+            hangup_url,
+        )
+
     async def link_number(
         self,
         phone_number: str,

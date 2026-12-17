@@ -252,6 +252,17 @@ def test_plivo_parse_recording_callback() -> None:
     assert pending.call_uuid == "uuid-1"
     assert pending.recording_url is None
     assert parse_recording_callback({"record_url": "https://media.plivo.com/x.mp3"}) is None
+    wrapped = parse_recording_callback(
+        {
+            "response": (
+                '{"call_uuid":"uuid-2","recording_id":"rec-2",'
+                '"record_url":"https://media.plivo.com/rec2.mp3"}'
+            ),
+        }
+    )
+    assert wrapped is not None
+    assert wrapped.call_uuid == "uuid-2"
+    assert wrapped.recording_id == "rec-2"
 
 
 @pytest.mark.anyio

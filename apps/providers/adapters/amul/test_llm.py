@@ -7,8 +7,10 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from apps.providers.adapters.amul.catalog import (
+    DEFAULT_LLM_MODEL,
     DEFAULT_URL,
     DEFAULT_USER_ID,
+    VOICE_LANG_CODES,
     VOICE_PATH,
     resolve_base_url,
 )
@@ -23,6 +25,10 @@ from pipecat.processors.frame_processor import FrameDirection
 def test_resolve_base_url_default_and_override():
     assert resolve_base_url(None) == DEFAULT_URL
     assert resolve_base_url("https://dev.amulai.in/") == "https://dev.amulai.in"
+
+
+def test_voice_lang_codes_include_telugu():
+    assert "te" in VOICE_LANG_CODES
 
 
 def test_extract_last_user_message_joins_trailing_users():
@@ -246,6 +252,30 @@ async def test_split_marker_is_held_until_complete():
     spoken = "".join(call.args[0] for call in service._push_llm_text.await_args_list)
     assert "<" not in spoken
     assert "nimage" in spoken
+
+
+@pytest.mark.asyncio
+async def test_te_lang_marker_switches_tts():
+    service = AmulLLMService(
+        bearer_token="eval-token",
+        base_url=DEFAULT_URL,
+        model=DEFAULT_LLM_MODEL,
+    )
+    service.set_allowed_languages(["te", "hi", "en"])
+
+    _mock_stream(
+        service,
+        "<lang:te> మీ వద్ద నాలుగు పశువులు ఉన్నాయి.".encode(),
+    )
+    queue_frame = _bind_pipeline(service)
+    context = LLMContext(messages=[{"role": "user", "content": "telugu turn"}])
+    await service.process_frame(LLMContextFrame(context=context), FrameDirection.DOWNSTREAM)
+
+    frame, _ = queue_frame.await_args.args
+    assert frame.language == "te"
+    spoken = _spoken(service)
+    assert "పశువులు" in spoken
+    assert "<lang:" not in spoken
 
 
 @pytest.mark.asyncio

@@ -44,3 +44,5 @@ Claude outputs/
 # never committed: generated code checked in beside a .proto drifts from it and
 # nothing notices.
 model-server/tests/bench/__pycache__/
+.env.bak*
+.env.*.bak
