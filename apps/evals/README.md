@@ -50,6 +50,10 @@ The models reject unknown fields and NaN (JSON cannot carry it).
 
 Each change is its own pull request, reviewed by the other workstreams.
 
+## Target API
+
+`common/target_client.py` (`TargetClient`) talks to a target VoicEra API under `{api_base_url}/api/v1`. `TargetClient.open(target, config)` refuses a target that is not on the allow-list before it reads any token. It then reads the bearer token from the `voicera_target` provider-auth entry (field `token`) of the org named by the `EVAL_ORG_ID` environment variable. Store the token with `POST /api/v1/auth` (`{"provider": "voicera_target", "auth": {"token": "..."}}`) in the eval instance's org. Timeout and retry delays come from `config/limits.yaml` (`target_api`). The token never appears in errors or logs.
+
 ## Configuration
 
 Three files in `config/`, loaded by `common/config.py`:
