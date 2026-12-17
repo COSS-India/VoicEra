@@ -158,6 +158,8 @@ several subsystems are new.
   timeouts and retries from `config/limits.yaml`. The bearer token is read from a
   new `voicera_target` provider-auth entry, which `/auth/catalog` does not list,
   and never appears in errors or logs.
+- Make targets for evals hands-on testing (`evals-test`, `evals-smoke`,
+  `evals-stub`, `evals-target-local`, `evals-target-staging`).
 
 ### Changed
 

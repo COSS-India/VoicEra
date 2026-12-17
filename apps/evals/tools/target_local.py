@@ -1,0 +1,122 @@
+"""Hands-on: TargetClient against the local VoicEra stack (`make application-up`).
+
+Run from the voicERA repo root:
+    make evals-target-local [CALL_ID=...]
+
+It asks for your dashboard login and never prints a token. Pass the ID of a call
+you made in the dashboard to see a real transcript, metrics and recording.
+"""
+
+import asyncio
+import dataclasses
+import getpass
+import os
+import sys
+from pathlib import Path
+from urllib.parse import urlsplit
+
+import httpx
+
+API = os.environ.get("LOCAL_API_URL", "http://localhost:8000")
+
+
+def env_value(key: str) -> str:
+    for line in Path(".env").read_text().splitlines():
+        if line.startswith(key + "="):
+            return line.split("=", 1)[1].strip().strip("\"'")
+    return ""
+
+
+async def login_and_store_token() -> tuple[str, list[dict]]:
+    """Step 1: log in, save the token as provider auth `voicera_target`."""
+    email = input("Dashboard email: ")
+    password = getpass.getpass("Password: ")
+    async with httpx.AsyncClient(base_url=API + "/api/v1") as api:
+        r = await api.post("/users/login", json={"email": email, "password": password})
+        r.raise_for_status()
+        token, org = r.json()["access_token"], r.json()["org_id"]
+        h = {"Authorization": f"Bearer {token}"}
+        r = await api.post(
+            "/auth",
+            json={"provider": "voicera_target", "auth": {"token": token}},
+            headers=h,
+        )
+        print("1. store voicera_target ->", r.status_code)
+        agents = (await api.get("/agents", headers=h)).json()
+    return org, agents
+
+
+async def main(call_id: str | None) -> None:
+    from apps.evals.common.config import AllowEntry, AllowList, load_config
+    from apps.evals.common.target_client import TargetClient
+    from apps.evals.contracts import Target
+
+    org, agents = await login_and_store_token()
+    ws = [a for a in agents if a.get("agent_category") == "websocket"]
+    if not ws:
+        sys.exit("No websocket agent in this org; create one in the dashboard first.")
+
+    # The real provider-auth lookup: bot token via INTERNAL_API_KEY, then GET /auth/voicera_target.
+    os.environ["API_BASE_URL"] = API + "/api/v1"
+    os.environ["INTERNAL_API_KEY"] = env_value("INTERNAL_API_KEY")
+    os.environ["EVAL_ORG_ID"] = org
+
+    target = Target(
+        target_id="local-stack",
+        label="Local stack",
+        runtime_ws_base="ws://localhost:7860",
+        api_base_url=API,
+        org_id=org,
+        agent_id=ws[0]["agent_id"],
+        token_ref="voicera_target",
+    )
+    cfg = load_config()
+    try:
+        await TargetClient.open(target, cfg)
+    except Exception as exc:  # noqa: BLE001 - expected: the committed allow-list is empty
+        print("2. not on allow-list ->", type(exc).__name__, exc)
+
+    cfg = dataclasses.replace(
+        cfg,
+        allowlist=AllowList(
+            entries=[
+                AllowEntry(
+                    runtime_host="localhost:7860",
+                    api_host=urlsplit(API).netloc,
+                    agent_id=target.agent_id,
+                    production=False,
+                )
+            ]
+        ),
+    )
+    async with await TargetClient.open(target, cfg) as client:
+        print("3. opened ->", client)
+        agent = await client.get_agent()
+        client.check_agent(agent)
+        print("4. agent ->", agent["agent_id"], agent["agent_category"])
+        new_id = await client.register_web_call()
+        print(
+            "5. web call registered ->",
+            new_id,
+            (await client.get_call(new_id))["status"],
+        )
+        cid = call_id or new_id
+        transcript = await client.get_transcript(cid)
+        metrics = await client.get_metrics(cid)
+        recording = await client.get_recording(cid)
+        print(
+            f"6. call {cid}: transcript",
+            None if transcript is None else f"{len(transcript)} chars",
+            "| metrics",
+            None if metrics is None else sorted(metrics)[:6],
+            "| recording",
+            None if recording is None else f"{len(recording)} bytes",
+        )
+        print(
+            "7. missing call ->",
+            await client.get_transcript("000000000000000000000000"),
+        )
+
+
+if __name__ == "__main__":
+    asyncio.run(main(sys.argv[1] if len(sys.argv) > 1 else None))
