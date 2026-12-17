@@ -149,6 +149,10 @@ several subsystems are new.
   Release 1 Technical Spec's Contracts tab (target, run, scenario, test call,
   frame log, turn trace, rule result, word time, rubric, judge verdict, finding), with JSON Schema
   files and samples. The scorer, analysis and suite skeletons are removed.
+- **Evals config** (FN-2) — a loader for `apps/evals` limits, thresholds and the
+  target allow-list from YAML files in `config/`, with a config version that
+  changes with any edit and a code version from `GIT_SHA` or git. The allow-list
+  starts empty, so nothing can be called until an entry is added.
 
 ### Changed
 

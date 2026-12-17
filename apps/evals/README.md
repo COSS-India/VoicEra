@@ -52,10 +52,19 @@ Each change is its own pull request, reviewed by the other workstreams.
 
 ## Configuration
 
+Three files in `config/`, loaded by `common/config.py`:
+
 - `limits.yaml`: hard limits on a run.
 - `thresholds.yaml`: pass/fail thresholds and calibration targets. Each value names its PRD rule.
+- `allowlist.yaml`: the agents evals may call. Nothing can be called until an entry is added.
 
 The numbers live only in the YAML. A missing or unknown key fails the load, with the file name in the message.
+
+To allow an agent, add an entry to `entries` in `allowlist.yaml`. The shape is in the file's header. Hosts are lower case, with the port only if the URL has one; `production` says whether the agent is a production one.
+
+Any change to a config file, a comment included, gives a new config version. It is recorded in `Run.versions` next to the code version.
+
+The code version is `GIT_SHA` if set, else the commit id of the checkout. Set `GIT_SHA` wherever there is no git checkout, for example in a container.
 
 ## Adding a sub-command or route
 
