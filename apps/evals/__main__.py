@@ -8,17 +8,15 @@ from __future__ import annotations
 import argparse
 import sys
 
-from apps.evals.analysis import cli as analysis_cli
 from apps.evals.runs import cli as runs_cli
-from apps.evals.suites import cli as suites_cli
 
-_REGISTRARS = (analysis_cli.register, runs_cli.register, suites_cli.register)
+_REGISTRARS = (runs_cli.register,)
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python -m apps.evals",
-        description="VoicEra Evals: run suites against an agent and analyse failures.",
+        description="VoicEra Evals: run scenarios against an agent and find failures.",
     )
     subparsers = parser.add_subparsers(title="commands", metavar="<command>")
     for register in _REGISTRARS:

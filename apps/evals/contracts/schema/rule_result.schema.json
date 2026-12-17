@@ -1,0 +1,69 @@
+{
+  "additionalProperties": false,
+  "description": "One rule checked on one call, or on one turn of it.",
+  "properties": {
+    "schema_version": {
+      "default": "1",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "rule_id": {
+      "title": "Rule Id",
+      "type": "string"
+    },
+    "call_ref": {
+      "title": "Call Ref",
+      "type": "string"
+    },
+    "turn": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Turn"
+    },
+    "measure": {
+      "title": "Measure",
+      "type": "string"
+    },
+    "value": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Value"
+    },
+    "limit": {
+      "title": "Limit",
+      "type": "number"
+    },
+    "verdict": {
+      "enum": [
+        "pass",
+        "fail",
+        "not_run"
+      ],
+      "title": "Verdict",
+      "type": "string"
+    }
+  },
+  "required": [
+    "rule_id",
+    "call_ref",
+    "turn",
+    "measure",
+    "value",
+    "limit",
+    "verdict"
+  ],
+  "title": "RuleResult",
+  "type": "object"
+}

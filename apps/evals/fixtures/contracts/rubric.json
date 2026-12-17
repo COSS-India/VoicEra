@@ -1,0 +1,17 @@
+{
+  "schema_version": "1",
+  "id": "answer-correct",
+  "version": "1",
+  "check": "answer_correct",
+  "system": "You check a voice agent's answer against the expected answer.",
+  "instructions": "Say pass if the answer contains every must_contain point and none of the must_not_contain points.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "verdict": {"enum": ["pass", "fail", "unclear"]},
+      "reason_en": {"type": "string"},
+      "quotes": {"type": "array", "items": {"type": "string"}}
+    },
+    "required": ["verdict", "reason_en", "quotes"]
+  }
+}

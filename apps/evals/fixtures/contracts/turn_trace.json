@@ -1,0 +1,21 @@
+{
+  "schema_version": "1",
+  "call_ref": "run_001-cotton-pink-bollworm-01-1",
+  "turn": 1,
+  "known_text": "कापूस पकावर गुलाबी बोंडअळी कशी रोखायची?",
+  "caller_audio_unclear": false,
+  "caller_speech_end_t": 3.1,
+  "production_asr_text": "कापूस पकावर गुलाबी बोंडअळी कशी रोखायची",
+  "production_asr_source": "frame",
+  "bot_text": "फेरोमोन सापळे लावा.",
+  "tts_input_text": "फेरोमोन सापळे लावा.",
+  "tts_input_source": "api",
+  "reference_uncertain": false,
+  "roundtrip_text": "फेरोमोन सापळे लावा",
+  "bot_speech_start_t": 5.4,
+  "bot_speech_end_t": 8.9,
+  "reply_latency_client_s": 2.3,
+  "reply_latency_server_s": 1.9,
+  "stage_s": {"asr": 0.4, "llm": 1.1, "tts": 0.4},
+  "condition": "clean"
+}

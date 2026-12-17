@@ -1,38 +1,36 @@
-"""Finding: one observed problem on one call. The input to failure analysis."""
+"""Finding: one observed problem on one call."""
 
 from __future__ import annotations
 
-from datetime import datetime
-from typing import Self
+from typing import Literal
 
-from pydantic import model_validator
-
-from apps.evals.contracts.common import SCHEMA_VERSION, ContractModel, Source
+from apps.evals.contracts.common import (
+    SCHEMA_VERSION,
+    CallerMode,
+    ConditionTag,
+    ContractModel,
+    Layer,
+    Severity,
+)
 
 
 class Finding(ContractModel):
-    """One problem on one call, reported by a tester, a grader or a monitor."""
+    """One problem on one call, from a rule or a judge."""
 
     schema_version: str = SCHEMA_VERSION
     finding_id: str
-    source: Source
-    instance: str
-    call_id: str
-    check: str | None = None
-    """Metric or scenario-check id, e.g. ``unexpected_dead_air``."""
-    description: str | None = None
-    """Free text. At least one of ``check`` and ``description`` is required."""
-    t: float | None = None
-    """Seconds from call start."""
-    turn: int | None = None
-    value: float | None = None
-    threshold: float | None = None
-    reported_by: str | None = None
-    reported_at: datetime
-    run_id: str | None = None
-
-    @model_validator(mode="after")
-    def _check_or_description(self) -> Self:
-        if not (self.check or "").strip() and not (self.description or "").strip():
-            raise ValueError("a finding needs a check or a description")
-        return self
+    run_id: str
+    call_ref: str
+    turn: int | None
+    layer: Layer
+    issue_type: str
+    severity: Severity
+    confidence: Literal["high", "medium", "low"]
+    method: Literal["rule", "judge"]
+    rule_id: str | None
+    root_finding_id: str | None
+    """The finding this one follows from (S13-R5)."""
+    downstream_effect: str | None
+    condition: ConditionTag
+    caller_mode: CallerMode
+    evidence: dict

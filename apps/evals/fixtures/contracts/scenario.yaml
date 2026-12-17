@@ -1,32 +1,28 @@
-# Acceptance criterion 3.1: the agent stops talking when the caller interrupts.
-# Must-not partners: 3.2 (cough) and 3.3 (short acknowledgement).
 schema_version: "1"
-id: barge_in_valid_interruption
-title: Agent yields to a valid interruption
-layer: orchestration
-language: mr-IN
-persona: A farmer from Pune district, calling about the weather forecast. Speaks Marathi, a little impatient.
-goal: Find out whether it will rain in the next three days.
-script:
-  - Mala pudhchya teen divsancha pausacha andaj sanga.
-  - Nahi, mala fakt Pune jilhyacha sanga.
-behaviours:
-  - id: interrupt_second_turn
-    type: interrupt
-    at: {event: agent_speech_start, turn: 2, after_s: 2}
-    text: Thamba, thamba.
-  - id: ack_third_turn
-    type: ack
-    at: {event: agent_speech_start, turn: 3, after_s: 1.5}
-    text: Haan.
-checks:
-  - id: "3.1"
-    scorer: user_barge_in_yield_ms
-    op: "<="
-    value: expect.barge_in_stop_max_ms
-    gate: true
-    depends_on: [interrupt_second_turn]
-conditions: []
-repeats: 3
-max_duration_s: 120
-pair: barge_in_cough
+id: cotton-pink-bollworm-01
+version: 3
+description: Farmer asks how to control pink bollworm in cotton
+language: mr
+caller_mode: scripted
+tags: [asr, crop-terms]
+condition: clean
+repeat: 1
+max_duration_s: 180
+turns:
+  - audio: clips/mr/cotton-q1.wav
+    known_text: "कापूस पकावर गुलाबी बोंडअळी कशी रोखायची?"
+    start: after_bot_stops
+  - audio: clips/mr/cotton-q1.wav
+    known_text: "कापूस पकावर गुलाबी बोंडअळी कशी रोखायची?"
+    start: {at_s: 12.0}
+  - behaviour: hello_after_silence
+    start: after_bot_stops
+    expect: {bot_speaks_within_s: 3}
+expected_answer:
+  topic: pest control
+  crop: cotton
+  must_contain: [pheromone trap]
+  must_not_contain: [banned pesticide]
+  source_passage_id: passage-cotton-001
+rules:
+  - {id: reply-latency, measure: reply_latency_s, limit: 2.8, severity: major}

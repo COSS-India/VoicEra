@@ -1,215 +1,61 @@
 {
   "$defs": {
-    "RunSummary": {
-      "additionalProperties": false,
-      "properties": {
-        "calls": {
-          "additionalProperties": {
-            "type": "integer"
-          },
-          "description": "Counts by key: ``completed``, ``failed``, ``invalid``, ``reruns``.",
-          "title": "Calls",
-          "type": "object"
-        },
-        "pass_rate": {
-          "anyOf": [
-            {
-              "maximum": 1,
-              "minimum": 0,
-              "type": "number"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Passed checks ÷ decided checks (inconclusive left out). ``None`` when no check\nwas decided.",
-          "title": "Pass Rate"
-        },
-        "pass_k": {
-          "anyOf": [
-            {
-              "maximum": 1,
-              "minimum": 0,
-              "type": "number"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Share of scenarios that passed on every repeat. ``None`` when no scenario was\ndecided.",
-          "title": "Pass K"
-        },
-        "inconclusive_rate": {
-          "maximum": 1,
-          "minimum": 0,
-          "title": "Inconclusive Rate",
-          "type": "number"
-        },
-        "intermittent": {
-          "description": "Ids of scenarios that passed on some repeats only.",
-          "items": {
-            "type": "string"
-          },
-          "title": "Intermittent",
-          "type": "array"
-        },
-        "gates_passed": {
-          "title": "Gates Passed",
-          "type": "boolean"
-        },
-        "regressions": {
-          "anyOf": [
-            {
-              "type": "integer"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Set when the run is compared to another (``compare_to``).",
-          "title": "Regressions"
-        },
-        "outcome": {
-          "description": "``fail`` on a failed gate or a regression; drives the CLI exit code.",
-          "enum": [
-            "pass",
-            "fail"
-          ],
-          "title": "Outcome",
-          "type": "string"
-        }
-      },
-      "required": [
-        "calls",
-        "pass_rate",
-        "pass_k",
-        "inconclusive_rate",
-        "intermittent",
-        "gates_passed",
-        "outcome"
-      ],
-      "title": "RunSummary",
-      "type": "object"
-    },
     "Target": {
       "additionalProperties": false,
-      "description": "The VoicEra instance and agent a run calls. Stored inside ``Run``, which carries\nthe schema version.",
+      "description": "The VoicEra agent a run calls. Stored inside ``Run``, which carries the schema\nversion.",
       "properties": {
-        "instance": {
-          "description": "Instance name, e.g. ``staging``.",
-          "title": "Instance",
+        "target_id": {
+          "title": "Target Id",
           "type": "string"
         },
-        "ws_url": {
-          "description": "``wss://<host>/agent/{org_id}/{agent_id}``; VI: ``wss://<host>/vi/stream``.",
-          "title": "Ws Url",
+        "label": {
+          "title": "Label",
+          "type": "string"
+        },
+        "runtime_ws_base": {
+          "description": "``wss://{runtime}``.",
+          "title": "Runtime Ws Base",
+          "type": "string"
+        },
+        "api_base_url": {
+          "description": "API host without ``/api/v1``, e.g. ``https://api.example.com``.",
+          "title": "Api Base Url",
+          "type": "string"
+        },
+        "org_id": {
+          "title": "Org Id",
           "type": "string"
         },
         "agent_id": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Needed when ``ws_url`` does not carry it (VI).",
-          "title": "Agent Id"
+          "title": "Agent Id",
+          "type": "string"
         },
-        "api_base_url": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Api Base Url"
+        "token_ref": {
+          "description": "Name of a VoicEra provider-auth entry, never the token itself (X-R19).",
+          "title": "Token Ref",
+          "type": "string"
         },
-        "credential_ref": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Name of a stored secret (service-user login or CP-11 token), never the value.",
-          "title": "Credential Ref"
-        },
-        "agent_category": {
-          "anyOf": [
-            {
-              "enum": [
-                "telephony",
-                "websocket"
-              ],
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Agent Category"
-        },
-        "provider": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "``vobiz`` | ``plivo`` | ``vi`` | ``go2market``; telephony only.",
-          "title": "Provider"
-        },
-        "from_number": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Telephony: caller number sent in the start message and the registration.",
-          "title": "From Number"
-        },
-        "to_number": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Telephony: the agent's number (VI uses it to pick the agent).",
-          "title": "To Number"
+        "allow_production": {
+          "default": false,
+          "title": "Allow Production",
+          "type": "boolean"
         }
       },
       "required": [
-        "instance",
-        "ws_url"
+        "target_id",
+        "label",
+        "runtime_ws_base",
+        "api_base_url",
+        "org_id",
+        "agent_id",
+        "token_ref"
       ],
       "title": "Target",
       "type": "object"
     }
   },
   "additionalProperties": false,
-  "description": "One suite executed against one target.",
+  "description": "One execution of scenarios against one or more targets.",
   "properties": {
     "schema_version": {
       "default": "1",
@@ -220,31 +66,33 @@
       "title": "Run Id",
       "type": "string"
     },
-    "target": {
-      "$ref": "#/$defs/Target"
+    "targets": {
+      "items": {
+        "$ref": "#/$defs/Target"
+      },
+      "title": "Targets",
+      "type": "array"
     },
-    "target_agent_snapshot": {
-      "anyOf": [
-        {
-          "additionalProperties": true,
-          "type": "object"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "title": "Target Agent Snapshot"
+    "scenario_versions": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "description": "Scenario id to the version run (S5-R2).",
+      "title": "Scenario Versions",
+      "type": "object"
     },
-    "suite": {
-      "title": "Suite",
+    "language": {
+      "const": "mr",
+      "title": "Language",
       "type": "string"
     },
-    "mode": {
+    "kind": {
       "enum": [
-        "full",
-        "black_box"
+        "suite",
+        "load",
+        "calibration"
       ],
-      "title": "Mode",
+      "title": "Kind",
       "type": "string"
     },
     "started_by": {
@@ -253,41 +101,16 @@
     },
     "status": {
       "enum": [
-        "queued",
+        "awaiting_confirmation",
         "running",
-        "scoring",
         "done",
-        "cancelled",
+        "stopped",
         "failed"
       ],
       "title": "Status",
       "type": "string"
     },
-    "started_at": {
-      "format": "date-time",
-      "title": "Started At",
-      "type": "string"
-    },
-    "finished_at": {
-      "anyOf": [
-        {
-          "format": "date-time",
-          "type": "string"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "title": "Finished At"
-    },
-    "call_ids": {
-      "items": {
-        "type": "string"
-      },
-      "title": "Call Ids",
-      "type": "array"
-    },
-    "compare_to": {
+    "stop_reason": {
       "anyOf": [
         {
           "type": "string"
@@ -297,31 +120,72 @@
         }
       ],
       "default": null,
-      "title": "Compare To"
+      "description": "Why the run was stopped early (X-R13).",
+      "title": "Stop Reason"
     },
-    "summary": {
+    "versions": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "description": "Code, config, judge and ASR model ids, and prompt versions (X-R22).",
+      "title": "Versions",
+      "type": "object"
+    },
+    "seeds": {
+      "additionalProperties": {
+        "type": "integer"
+      },
+      "title": "Seeds",
+      "type": "object"
+    },
+    "target_snapshots": {
+      "additionalProperties": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "description": "Target id to its agent record (S15-R1).",
+      "title": "Target Snapshots",
+      "type": "object"
+    },
+    "calibration_passed_at": {
       "anyOf": [
         {
-          "$ref": "#/$defs/RunSummary"
+          "format": "date-time",
+          "type": "string"
         },
         {
           "type": "null"
         }
       ],
-      "default": null
+      "description": "When calibration last passed for the run's language (C-R10).",
+      "title": "Calibration Passed At"
+    },
+    "baseline_of": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Set when this run is accepted as a baseline (S5-R6).",
+      "title": "Baseline Of"
     }
   },
   "required": [
     "run_id",
-    "target",
-    "target_agent_snapshot",
-    "suite",
-    "mode",
+    "targets",
+    "scenario_versions",
+    "language",
+    "kind",
     "started_by",
     "status",
-    "started_at",
-    "finished_at",
-    "call_ids"
+    "versions",
+    "seeds",
+    "target_snapshots",
+    "calibration_passed_at"
   ],
   "title": "Run",
   "type": "object"

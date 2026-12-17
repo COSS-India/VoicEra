@@ -1,6 +1,6 @@
 {
   "additionalProperties": false,
-  "description": "One problem on one call, reported by a tester, a grader or a monitor.",
+  "description": "One problem on one call, from a rule or a judge.",
   "properties": {
     "schema_version": {
       "default": "1",
@@ -11,62 +11,13 @@
       "title": "Finding Id",
       "type": "string"
     },
-    "source": {
-      "enum": [
-        "tester",
-        "scorer",
-        "voicedoctor",
-        "monitor"
-      ],
-      "title": "Source",
+    "run_id": {
+      "title": "Run Id",
       "type": "string"
     },
-    "instance": {
-      "title": "Instance",
+    "call_ref": {
+      "title": "Call Ref",
       "type": "string"
-    },
-    "call_id": {
-      "title": "Call Id",
-      "type": "string"
-    },
-    "check": {
-      "anyOf": [
-        {
-          "type": "string"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null,
-      "description": "Metric or scenario-check id, e.g. ``unexpected_dead_air``.",
-      "title": "Check"
-    },
-    "description": {
-      "anyOf": [
-        {
-          "type": "string"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null,
-      "description": "Free text. At least one of ``check`` and ``description`` is required.",
-      "title": "Description"
-    },
-    "t": {
-      "anyOf": [
-        {
-          "type": "number"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null,
-      "description": "Seconds from call start.",
-      "title": "T"
     },
     "turn": {
       "anyOf": [
@@ -77,51 +28,52 @@
           "type": "null"
         }
       ],
-      "default": null,
       "title": "Turn"
     },
-    "value": {
-      "anyOf": [
-        {
-          "type": "number"
-        },
-        {
-          "type": "null"
-        }
+    "layer": {
+      "enum": [
+        "asr",
+        "llm",
+        "tts",
+        "orchestrator",
+        "unknown",
+        "unknown_audio",
+        "unknown_no_stage"
       ],
-      "default": null,
-      "title": "Value"
-    },
-    "threshold": {
-      "anyOf": [
-        {
-          "type": "number"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null,
-      "title": "Threshold"
-    },
-    "reported_by": {
-      "anyOf": [
-        {
-          "type": "string"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null,
-      "title": "Reported By"
-    },
-    "reported_at": {
-      "format": "date-time",
-      "title": "Reported At",
+      "title": "Layer",
       "type": "string"
     },
-    "run_id": {
+    "issue_type": {
+      "title": "Issue Type",
+      "type": "string"
+    },
+    "severity": {
+      "enum": [
+        "fatal",
+        "major",
+        "minor"
+      ],
+      "title": "Severity",
+      "type": "string"
+    },
+    "confidence": {
+      "enum": [
+        "high",
+        "medium",
+        "low"
+      ],
+      "title": "Confidence",
+      "type": "string"
+    },
+    "method": {
+      "enum": [
+        "rule",
+        "judge"
+      ],
+      "title": "Method",
+      "type": "string"
+    },
+    "rule_id": {
       "anyOf": [
         {
           "type": "string"
@@ -130,16 +82,73 @@
           "type": "null"
         }
       ],
-      "default": null,
-      "title": "Run Id"
+      "title": "Rule Id"
+    },
+    "root_finding_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The finding this one follows from (S13-R5).",
+      "title": "Root Finding Id"
+    },
+    "downstream_effect": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Downstream Effect"
+    },
+    "condition": {
+      "enum": [
+        "clean",
+        "background_noise",
+        "low_voice",
+        "whisper",
+        "talk_over",
+        "other"
+      ],
+      "title": "Condition",
+      "type": "string"
+    },
+    "caller_mode": {
+      "enum": [
+        "scripted",
+        "simulated_farmer"
+      ],
+      "title": "Caller Mode",
+      "type": "string"
+    },
+    "evidence": {
+      "additionalProperties": true,
+      "title": "Evidence",
+      "type": "object"
     }
   },
   "required": [
     "finding_id",
-    "source",
-    "instance",
-    "call_id",
-    "reported_at"
+    "run_id",
+    "call_ref",
+    "turn",
+    "layer",
+    "issue_type",
+    "severity",
+    "confidence",
+    "method",
+    "rule_id",
+    "root_finding_id",
+    "downstream_effect",
+    "condition",
+    "caller_mode",
+    "evidence"
   ],
   "title": "Finding",
   "type": "object"

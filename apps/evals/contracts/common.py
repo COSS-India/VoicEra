@@ -9,12 +9,14 @@ from pydantic import BaseModel, ConfigDict
 SCHEMA_VERSION = "1"
 """Current version of every contract. Bump it on any change after sign-off."""
 
-Layer = Literal["orchestration", "stt", "tts", "llm", "eval", "needs_triage"]
-Source = Literal["tester", "scorer", "voicedoctor", "monitor"]
-CallKind = Literal["eval", "real"]
-"""``eval``: a simulated call placed by the caller. ``real``: a staging or production call."""
-Mode = Literal["full", "black_box"]
-Verdict = Literal["pass", "fail", "inconclusive"]
+Layer = Literal[
+    "asr", "llm", "tts", "orchestrator", "unknown", "unknown_audio", "unknown_no_stage"
+]
+CallerMode = Literal["scripted", "simulated_farmer"]
+ConditionTag = Literal[
+    "clean", "background_noise", "low_voice", "whisper", "talk_over", "other"
+]
+Severity = Literal["fatal", "major", "minor"]
 
 
 class ContractModel(BaseModel):
@@ -31,31 +33,17 @@ class ContractModel(BaseModel):
 
 
 class Target(ContractModel):
-    """The VoicEra instance and agent a run calls. Stored inside ``Run``, which carries
-    the schema version."""
+    """The VoicEra agent a run calls. Stored inside ``Run``, which carries the schema
+    version."""
 
-    instance: str
-    """Instance name, e.g. ``staging``."""
-    ws_url: str
-    """``wss://<host>/agent/{org_id}/{agent_id}``; VI: ``wss://<host>/vi/stream``."""
-    agent_id: str | None = None
-    """Needed when ``ws_url`` does not carry it (VI)."""
-    api_base_url: str | None = None
-    credential_ref: str | None = None
-    """Name of a stored secret (service-user login or CP-11 token), never the value."""
-    agent_category: Literal["telephony", "websocket"] | None = None
-    provider: str | None = None
-    """``vobiz`` | ``plivo`` | ``vi`` | ``go2market``; telephony only."""
-    from_number: str | None = None
-    """Telephony: caller number sent in the start message and the registration."""
-    to_number: str | None = None
-    """Telephony: the agent's number (VI uses it to pick the agent)."""
-
-
-class Evidence(ContractModel):
-    """Where in a call a result or finding comes from."""
-
-    t: float | None = None
-    """Seconds from call start."""
-    turn: int | None = None
-    note: str | None = None
+    target_id: str
+    label: str
+    runtime_ws_base: str
+    """``wss://{runtime}``."""
+    api_base_url: str
+    """API host without ``/api/v1``, e.g. ``https://api.example.com``."""
+    org_id: str
+    agent_id: str
+    token_ref: str
+    """Name of a VoicEra provider-auth entry, never the token itself (X-R19)."""
+    allow_production: bool = False

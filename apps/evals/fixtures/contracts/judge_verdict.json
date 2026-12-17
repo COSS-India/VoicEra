@@ -1,0 +1,16 @@
+{
+  "schema_version": "1",
+  "check": "answer_correct",
+  "rubric_id": "answer-correct",
+  "call_ref": "run_001-cotton-pink-bollworm-01-1",
+  "turn": 1,
+  "verdict": "pass",
+  "reason_en": "The answer recommends pheromone traps and names no banned pesticide.",
+  "quotes": ["फेरोमोन सापळे लावा."],
+  "backend": "example-judge",
+  "model_id": "judge-model-1",
+  "prompt_version": "p2",
+  "runs": 3,
+  "agreement": 1.0,
+  "cross_check_verdict": null
+}

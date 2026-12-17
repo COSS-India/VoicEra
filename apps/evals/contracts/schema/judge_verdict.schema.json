@@ -1,0 +1,106 @@
+{
+  "additionalProperties": false,
+  "description": "A judge's verdict on one turn.",
+  "properties": {
+    "schema_version": {
+      "default": "1",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "check": {
+      "title": "Check",
+      "type": "string"
+    },
+    "rubric_id": {
+      "title": "Rubric Id",
+      "type": "string"
+    },
+    "call_ref": {
+      "title": "Call Ref",
+      "type": "string"
+    },
+    "turn": {
+      "title": "Turn",
+      "type": "integer"
+    },
+    "verdict": {
+      "enum": [
+        "pass",
+        "fail",
+        "unclear",
+        "not_run"
+      ],
+      "title": "Verdict",
+      "type": "string"
+    },
+    "reason_en": {
+      "description": "The reason, in English.",
+      "title": "Reason En",
+      "type": "string"
+    },
+    "quotes": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Quotes",
+      "type": "array"
+    },
+    "backend": {
+      "title": "Backend",
+      "type": "string"
+    },
+    "model_id": {
+      "title": "Model Id",
+      "type": "string"
+    },
+    "prompt_version": {
+      "title": "Prompt Version",
+      "type": "string"
+    },
+    "runs": {
+      "description": "Number of judge runs behind the verdict.",
+      "title": "Runs",
+      "type": "integer"
+    },
+    "agreement": {
+      "description": "Share of the runs that agree with the verdict.",
+      "title": "Agreement",
+      "type": "number"
+    },
+    "cross_check_verdict": {
+      "anyOf": [
+        {
+          "enum": [
+            "pass",
+            "fail",
+            "unclear",
+            "not_run"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "A second judge's verdict, on sampled turns (X-R5).",
+      "title": "Cross Check Verdict"
+    }
+  },
+  "required": [
+    "check",
+    "rubric_id",
+    "call_ref",
+    "turn",
+    "verdict",
+    "reason_en",
+    "quotes",
+    "backend",
+    "model_id",
+    "prompt_version",
+    "runs",
+    "agreement"
+  ],
+  "title": "JudgeVerdict",
+  "type": "object"
+}

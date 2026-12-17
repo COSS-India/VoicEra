@@ -145,6 +145,10 @@ several subsystems are new.
   evals dependency rule: `apps/evals` imports only itself, `apps.providers`,
   `apps.telephony` and three runtime modules, and nothing else under `apps/`
   imports `apps.evals`.
+- **Evals contracts** (FN-1) — the `apps/evals` data models are replaced with the
+  Release 1 Technical Spec's Contracts tab (target, run, scenario, test call,
+  frame log, turn trace, rule result, word time, rubric, judge verdict, finding), with JSON Schema
+  files and samples. The scorer, analysis and suite skeletons are removed.
 
 ### Changed
 

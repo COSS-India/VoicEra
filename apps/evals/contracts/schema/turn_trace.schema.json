@@ -1,0 +1,205 @@
+{
+  "additionalProperties": false,
+  "description": "Everything measured on one turn. Times are seconds from call start.",
+  "properties": {
+    "schema_version": {
+      "default": "1",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "call_ref": {
+      "title": "Call Ref",
+      "type": "string"
+    },
+    "turn": {
+      "title": "Turn",
+      "type": "integer"
+    },
+    "known_text": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Known Text"
+    },
+    "caller_audio_unclear": {
+      "title": "Caller Audio Unclear",
+      "type": "boolean"
+    },
+    "caller_speech_end_t": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Caller Speech End T"
+    },
+    "production_asr_text": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Production Asr Text"
+    },
+    "production_asr_source": {
+      "enum": [
+        "frame",
+        "api",
+        "none"
+      ],
+      "title": "Production Asr Source",
+      "type": "string"
+    },
+    "bot_text": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Bot Text"
+    },
+    "tts_input_text": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Tts Input Text"
+    },
+    "tts_input_source": {
+      "enum": [
+        "frame",
+        "api",
+        "log",
+        "none"
+      ],
+      "title": "Tts Input Source",
+      "type": "string"
+    },
+    "reference_uncertain": {
+      "title": "Reference Uncertain",
+      "type": "boolean"
+    },
+    "roundtrip_text": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Roundtrip Text"
+    },
+    "bot_speech_start_t": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Bot Speech Start T"
+    },
+    "bot_speech_end_t": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Bot Speech End T"
+    },
+    "reply_latency_client_s": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Reply Latency Client S"
+    },
+    "reply_latency_server_s": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Reply Latency Server S"
+    },
+    "stage_s": {
+      "anyOf": [
+        {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Seconds per stage, keys ``asr``, ``llm``, ``tts``.",
+      "title": "Stage S"
+    },
+    "condition": {
+      "enum": [
+        "clean",
+        "background_noise",
+        "low_voice",
+        "whisper",
+        "talk_over",
+        "other"
+      ],
+      "title": "Condition",
+      "type": "string"
+    }
+  },
+  "required": [
+    "call_ref",
+    "turn",
+    "known_text",
+    "caller_audio_unclear",
+    "caller_speech_end_t",
+    "production_asr_text",
+    "production_asr_source",
+    "bot_text",
+    "tts_input_text",
+    "tts_input_source",
+    "reference_uncertain",
+    "roundtrip_text",
+    "bot_speech_start_t",
+    "bot_speech_end_t",
+    "reply_latency_client_s",
+    "reply_latency_server_s",
+    "stage_s",
+    "condition"
+  ],
+  "title": "TurnTrace",
+  "type": "object"
+}
