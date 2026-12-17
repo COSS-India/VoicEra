@@ -112,7 +112,7 @@ Public. Body `{ "token": "…" }`. Returns `{email, expires_at}` for a usable li
 
 ### `POST /users/reset-password`
 
-Public. Body `{ "token": "…", "new_password": "…" }`. The password must have 8+ characters, an uppercase letter, a number and a symbol (`422` with `code: weak_password` otherwise). Returns `UserLoginResponse` signed in to the user's default organisation, or `access_token: null` with a message when the account has no organisation left. A bad link returns `400` with `code: link_expired`.
+Public. Body `{ "token": "…", "new_password": "…" }`. The password must have 8+ characters, an uppercase letter, a number and a symbol (`422` with `code: weak_password` otherwise) and differ from the current one (`422` with `code: same_password`); neither failure uses up the link. Returns `UserLoginResponse` signed in to the user's default organisation, or `access_token: null` with a message when the account has no organisation left. A bad link returns `400` with `code: link_expired`.
 
 A reset clears the sign-in lockout for the address and signs out every older session: tokens issued before the change get `401 Your password was changed. Sign in again.`
 

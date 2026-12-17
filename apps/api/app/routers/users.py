@@ -62,6 +62,7 @@ async def sign_up(user_data: UserCreate, request: Request) -> dict[str, Any]:
 # Failures the frontend tells apart by ``detail.code``.
 _CODED_FAILURES = {
     "weak_password": 422,
+    "same_password": 422,
     "link_expired": status.HTTP_400_BAD_REQUEST,
     "verification_required": status.HTTP_400_BAD_REQUEST,
     "verification_expired": status.HTTP_400_BAD_REQUEST,

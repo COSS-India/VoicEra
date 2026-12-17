@@ -501,6 +501,7 @@ def list_organisations_for_user(email: str) -> dict[str, Any]:
 
 RESET_TTL = timedelta(hours=1)
 LINK_EXPIRED_MESSAGE = "This link has expired. Reset links work once and last 1 hour."
+SAME_PASSWORD_MESSAGE = "Your new password must be different from your current password."
 _LEGACY_RESET_FIELDS = {"reset_token": "", "reset_token_expires": "", "reset_token_used": ""}
 
 
@@ -576,7 +577,8 @@ def reset_password_with_token(token: str, new_password: str) -> dict[str, Any]:
     """Set a new password with a reset link, sign out older sessions and sign in.
 
     Statuses: success (with a session, or only a message when the account has
-    no usable organisation), link_expired (400) and weak_password (422).
+    no usable organisation), link_expired (400), and weak_password or
+    same_password (422), which leave the link usable.
     """
     problem = password_problem(new_password)
     if problem:
@@ -585,8 +587,11 @@ def reset_password_with_token(token: str, new_password: str) -> dict[str, Any]:
         return {"status": "link_expired", "message": LINK_EXPIRED_MESSAGE}
     users = get_database()["Users"]
     # Hashing is slow, so a link that can't work is refused before it.
-    if users.find_one(_unexpired_reset(token), {"_id": 1}) is None:
+    current = users.find_one(_unexpired_reset(token), {"password": 1})
+    if current is None:
         return {"status": "link_expired", "message": LINK_EXPIRED_MESSAGE}
+    if current.get("password") and verify_password(new_password, current["password"]):
+        return {"status": "same_password", "message": SAME_PASSWORD_MESSAGE}
     user = users.find_one_and_update(
         _unexpired_reset(token),
         {
