@@ -240,7 +240,9 @@ class TranslationError(Exception):
 
 
 def _resolve_auth(org_id: str, provider: str) -> dict:
-    stored = auth_service.get_provider_auth(org_id, provider, mask_secrets=False)
+    # This instance lends the platform's keys (DEFAULT_PROVIDERS) to workspaces
+    # that haven't connected their own; a workspace's own key still wins.
+    stored = auth_service.resolve_provider_auth(org_id, provider)
     if not stored:
         return {}
     auth = stored.get("auth", {})
@@ -302,7 +304,7 @@ def translate_transcript(raw_transcript: str, target_lang: str, org_id: str) -> 
             _SYSTEM_PROMPT.replace("{tag}", tag),
             _user_prompt("\n".join(lines[i] for i in slots), lang, tag),
             resolve_auth=_resolve_auth,
-            list_configured_providers=auth_service.list_configured_providers,
+            list_configured_providers=auth_service.available_providers,
             jwt_subject=f"translate-{org_id}",
             max_tokens=MAX_OUTPUT_TOKENS,
         )

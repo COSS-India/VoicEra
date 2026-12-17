@@ -93,8 +93,8 @@ def _preview(
 
     with ExitStack() as stack:
         for target, value in [
-            (f"{_SVC}.auth_service.list_configured_providers", lambda _org: configured),
-            (f"{_SVC}.auth_service.get_provider_auth", lambda _org, _p: {"auth": auth} if auth else None),
+            (f"{_SVC}.auth_service.available_providers", lambda _org: configured),
+            (f"{_SVC}.auth_service.resolve_provider_auth", lambda _org, _p: {"auth": auth} if auth else None),
             (f"{_SVC}.get_cached", AsyncMock(return_value=None)),
             (f"{_SVC}.put_cached", AsyncMock()),
             (f"{_SVC}.check_rate_limit", AsyncMock()),

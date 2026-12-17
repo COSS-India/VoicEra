@@ -41,7 +41,7 @@ def _mock_openai_response(content: str) -> MagicMock:
 def _no_configured_providers(monkeypatch):
     """No org-configured LLM and no reachable local model-server."""
     monkeypatch.setattr(
-        "app.services.translation_service.auth_service.list_configured_providers",
+        "app.services.translation_service.auth_service.available_providers",
         lambda org_id: [],
     )
     monkeypatch.setattr("apps.providers.one_shot_llm.is_authenticated", lambda provider, configured: False)
@@ -49,11 +49,11 @@ def _no_configured_providers(monkeypatch):
 
 def _configure_openai(monkeypatch, api_key: str = "org-openai-key"):
     monkeypatch.setattr(
-        "app.services.translation_service.auth_service.list_configured_providers",
+        "app.services.translation_service.auth_service.available_providers",
         lambda org_id: ["openai"],
     )
     monkeypatch.setattr(
-        "app.services.translation_service.auth_service.get_provider_auth",
+        "app.services.translation_service.auth_service.resolve_provider_auth",
         lambda org_id, provider, mask_secrets=False: {"auth": {"api_key": api_key}},
     )
 
@@ -356,11 +356,11 @@ def test_system_prompt_asks_for_light_touch_up_not_a_rewrite():
 def test_uses_org_configured_groq_provider(monkeypatch):
     """An org with its own Groq ProviderAuth must use ITS key/model."""
     monkeypatch.setattr(
-        "app.services.translation_service.auth_service.list_configured_providers",
+        "app.services.translation_service.auth_service.available_providers",
         lambda org_id: ["groq"],
     )
     monkeypatch.setattr(
-        "app.services.translation_service.auth_service.get_provider_auth",
+        "app.services.translation_service.auth_service.resolve_provider_auth",
         lambda org_id, provider, mask_secrets=False: {"auth": {"api_key": "org-groq-key"}},
     )
     with patch("apps.providers.one_shot_llm.OpenAI") as mock_openai_cls:
@@ -391,11 +391,11 @@ def test_configured_provider_failure_does_not_silently_succeed(monkeypatch):
 def test_org_configured_non_openai_compatible_provider_is_used_when_only_option(monkeypatch):
     """A Bedrock-only org must dispatch through the Bedrock call path."""
     monkeypatch.setattr(
-        "app.services.translation_service.auth_service.list_configured_providers",
+        "app.services.translation_service.auth_service.available_providers",
         lambda org_id: ["aws_bedrock"],
     )
     monkeypatch.setattr(
-        "app.services.translation_service.auth_service.get_provider_auth",
+        "app.services.translation_service.auth_service.resolve_provider_auth",
         lambda org_id, provider, mask_secrets=False: {
             "auth": {"aws_access_key": "AKIA...", "aws_secret_key": "secret", "aws_region": "us-east-1"}
         },

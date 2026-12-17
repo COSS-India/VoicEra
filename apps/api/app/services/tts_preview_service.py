@@ -311,7 +311,8 @@ def _get_provider(blob: dict[str, Any]) -> str:
 async def resolve_config(org_id: str, blob: dict[str, Any]) -> BaseModel:
     """Merge stored auth into the validated blob and build the typed config."""
     provider = _get_provider(blob)
-    configured = await asyncio.to_thread(auth_service.list_configured_providers, org_id)
+    # Own keys plus the platform's lent ones (DEFAULT_PROVIDERS) on this instance.
+    configured = await asyncio.to_thread(auth_service.available_providers, org_id)
     # Local providers store no creds: they count as configured when model-server serves them.
     if not await asyncio.to_thread(is_authenticated, provider, set(configured)):
         raise TtsPreviewError(
@@ -319,7 +320,7 @@ async def resolve_config(org_id: str, blob: dict[str, Any]) -> BaseModel:
             f"Provider {provider!r} is not configured for this organisation",
         )
 
-    stored = await asyncio.to_thread(auth_service.get_provider_auth, org_id, provider)
+    stored = await asyncio.to_thread(auth_service.resolve_provider_auth, org_id, provider)
     auth = (stored or {}).get("auth") or {}
     cls = _config_class(Kind.TTS, provider)
     try:
