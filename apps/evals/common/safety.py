@@ -20,6 +20,10 @@ class LimitReached(Exception):
     """The run hit its ``max_calls_per_run`` limit."""
 
 
+class RunNotRunning(Exception):
+    """A call was attempted while the run is missing or not ``running``."""
+
+
 def check_target(target: Target, allowlist: AllowList) -> AllowEntry:
     """Return the allow-list entry for ``target``, or raise ``TargetRefusedError``."""
     entry = allowlist.find(target)
@@ -108,15 +112,26 @@ def confirm_run(run_id: str, store: EvalStore, config: EvalConfig) -> Run:
 
 
 class InstanceSlots:
-    """Per-instance parallel call cap shared across all runs."""
+    """Per-instance parallel call cap shared across all runs.
+
+    Create one per process inside the service's long-lived event loop and pass it
+    to every ``CallLimiter``.
+    """
 
     # ponytail: in-process cap; a second worker process needs a shared counter (e.g. Mongo) before it shares the 50
 
-    def __init__(self, cap: int | Limits) -> None:
-        n = cap.max_parallel_calls if isinstance(cap, Limits) else cap
-        self._sem = asyncio.Semaphore(n)
+    def __init__(self, cap: int) -> None:
+        self._sem = asyncio.Semaphore(cap)
+        self._loop: asyncio.AbstractEventLoop | None = None
 
     async def __aenter__(self) -> None:
+        loop = asyncio.get_running_loop()
+        if self._loop is None:
+            self._loop = loop
+        elif self._loop is not loop:
+            raise RuntimeError(
+                "InstanceSlots belongs to another event loop; create one inside the service's long-lived loop"
+            )
         await self._sem.acquire()
 
     async def __aexit__(self, *exc: object) -> None:
@@ -139,7 +154,15 @@ class CallLimiter:
 
     @asynccontextmanager
     async def call(self) -> AsyncIterator[None]:
-        """Count a call attempt and hold one shared instance slot for its duration."""
+        """Count a call attempt and hold one shared instance slot for its duration.
+
+        Every call re-reads the run status, so a stop (by limit or by a user)
+        blocks further calls; calls already in flight finish.
+        """
+        run = self._store.get_run(self._run_id)
+        if run is None or run.status != "running":
+            status = "missing" if run is None else run.status
+            raise RunNotRunning(f"run {self._run_id!r} is {status}, not running")
         limit = self._limits.max_calls_per_run
         if self._calls >= limit:
             reason = f"max_calls_per_run ({limit}) reached"

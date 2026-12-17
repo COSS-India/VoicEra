@@ -46,6 +46,13 @@ async def _read_token(target: Target, backend: Any) -> str:
     return token
 
 
+def _json(response: httpx.Response, label: str) -> Any:
+    try:
+        return response.json()
+    except ValueError:
+        raise TargetApiError(f"{label} failed: bad JSON") from None
+
+
 class TargetAuthError(Exception):
     """The target rejected the token (401)."""
 
@@ -147,7 +154,8 @@ class TargetClient:
         return response
 
     async def get_agent(self) -> dict:
-        return (await self._must(f"/agents/{self.target.agent_id}")).json()
+        path = f"/agents/{self.target.agent_id}"
+        return _json(await self._must(path), f"GET {path}")
 
     async def register_web_call(self) -> str:
         response = await self._request(
@@ -164,15 +172,17 @@ class TargetClient:
             raise TargetApiError("POST /calls/web failed: no call_id") from None
 
     async def get_call(self, call_id: str) -> dict:
-        return (await self._must(f"/calls/{call_id}")).json()
+        path = f"/calls/{call_id}"
+        return _json(await self._must(path), f"GET {path}")
 
     async def get_transcript(self, call_id: str) -> str | None:
         response = await self._request("GET", f"/calls/{call_id}/transcript")
         return None if response is None else response.text
 
     async def get_metrics(self, call_id: str) -> dict | None:
-        response = await self._request("GET", f"/calls/{call_id}/metrics")
-        return None if response is None else response.json()
+        path = f"/calls/{call_id}/metrics"
+        response = await self._request("GET", path)
+        return None if response is None else _json(response, f"GET {path}")
 
     async def get_recording(self, call_id: str) -> bytes | None:
         response = await self._request("GET", f"/calls/{call_id}/recording")

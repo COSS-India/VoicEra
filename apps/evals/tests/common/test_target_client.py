@@ -362,3 +362,20 @@ async def test_check_agent() -> None:
     with pytest.raises(TargetRefusedError, match="different org"):
         client.check_agent({"agent_category": "websocket", "org_id": "other"})
     await client.aclose()
+
+
+@pytest.mark.parametrize(
+    ("method", "args"),
+    [("get_agent", ()), ("get_call", ("call_789",)), ("get_metrics", ("call_789",))],
+)
+async def test_non_json_200_raises_target_api_error(
+    method: str, args: tuple[str, ...]
+) -> None:
+    body = "<html><body>secret proxy error</body></html>"
+    rec = Recorder(
+        httpx.Response(200, text=body, headers={"content-type": "text/html"})
+    )
+    async with await open_client(rec) as client:
+        with pytest.raises(TargetApiError, match="bad JSON") as e:
+            await getattr(client, method)(*args)
+    assert "secret proxy error" not in str(e.value)
