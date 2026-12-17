@@ -10,7 +10,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from pymongo.errors import PyMongoError
+from pymongo.errors import DuplicateKeyError, PyMongoError
 
 from apps.evals.common import cli
 from apps.evals.common import storage as st
@@ -59,6 +59,8 @@ class FakeColl:
         if rec is None:
             if not upsert:
                 return SimpleNamespace(matched_count=0)
+            if flt["_id"] in self.docs:
+                raise DuplicateKeyError("E11000 duplicate key")
             rec = self.docs[flt["_id"]] = {"_id": flt["_id"]}
             self._assign(rec, update.get("$setOnInsert", {}))
         self._assign(rec, update["$set"])
@@ -162,7 +164,7 @@ def test_save_and_read_back_each_model(store):
     store.save_call(call)
     store.save_finding(finding)
     assert store.get_run(run.run_id) == run
-    assert store.get_call(call.run_id, call.call_ref) == call
+    assert store.get_call(call.call_ref) == call
     assert store.list_calls(run.run_id) == [call]
     assert store.list_findings(run.run_id) == [finding]
     assert store.get_run("nope") is None
@@ -329,24 +331,26 @@ def test_dry_run_writes_nothing(store):
     assert "purging" not in store.db[st.RUNS].docs["old"]
 
 
-def test_same_ids_in_two_runs_stay_separate(store):
-    for run_id in ("a", "b"):
-        store.save_call(sample(TestCall, "test_call.json", run_id=run_id))
-        store.save_finding(sample(Finding, "finding.json", run_id=run_id))
-    call = sample(TestCall, "test_call.json")
-    assert len(store.db[st.CALLS].docs) == 2 and len(store.db[st.FINDINGS].docs) == 2
-    for run_id in ("a", "b"):
-        assert [c.run_id for c in store.list_calls(run_id)] == [run_id]
-        assert [f.run_id for f in store.list_findings(run_id)] == [run_id]
-        assert store.get_call(run_id, call.call_ref).run_id == run_id
+def test_other_run_cannot_save_an_existing_id(store):
+    call = sample(TestCall, "test_call.json", run_id="r1")
+    finding = sample(Finding, "finding.json", run_id="r1")
+    store.save_call(call)
+    store.save_finding(finding)
+    before = {c: dict(store.db[c].docs) for c in (st.CALLS, st.FINDINGS)}
+    with pytest.raises(ValueError, match="already belongs to another run"):
+        store.save_call(call.model_copy(update={"run_id": "r2"}))
+    with pytest.raises(ValueError, match="already belongs to another run"):
+        store.save_finding(finding.model_copy(update={"run_id": "r2"}))
+    assert {c: store.db[c].docs for c in before} == before
+    assert store.list_calls("r1") == [call] and store.list_findings("r1") == [finding]
+    assert store.list_calls("r2") == [] and store.list_findings("r2") == []
 
 
 def test_non_string_ids_are_rejected(store):
     bad = {"$ne": "x"}
     for fn, args in (
         (store.get_run, (bad,)),
-        (store.get_call, ("r", bad)),
-        (store.get_call, (bad, "c")),
+        (store.get_call, (bad,)),
         (store.list_calls, (bad,)),
         (store.list_findings, (bad,)),
         (store.set_run_status, (bad, "running", "done")),

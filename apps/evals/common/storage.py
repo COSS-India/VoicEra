@@ -2,7 +2,8 @@
 
 Each record is ``{_id, run_id, created_at, doc}``. ``doc`` is the model as JSON
 (``model_dump(mode="json")``): Mongo drops microseconds, so keeping the JSON
-makes a save/read round trip exact.
+makes a save/read round trip exact. Ids are unique; saving an id that belongs to
+another run fails.
 """
 
 from __future__ import annotations
@@ -14,7 +15,7 @@ from typing import Any, NamedTuple, get_args
 from urllib.parse import quote, urlparse
 
 from pydantic import BaseModel
-from pymongo.errors import PyMongoError
+from pymongo.errors import DuplicateKeyError, PyMongoError
 
 from apps.evals.contracts import Finding, Run, TestCall
 from apps.storage.client import (
@@ -71,16 +72,10 @@ class EvalStore:
 
     # --- records ---
 
-    @staticmethod
-    def _key(run_id: str, id_: str) -> str:
-        """Calls and findings are keyed per run, so equal ids in two runs never collide."""
-        _check(run_id, id_)
-        return f"{run_id}/{id_}"
-
     def _save(
         self, coll: str, id_: str, run_id: str, model: BaseModel, insert_only: tuple[str, ...] = ()
     ) -> None:
-        _check(run_id)
+        _check(run_id, id_)
         doc = model.model_dump(mode="json")
         update: dict[str, Any] = {"$setOnInsert": {"created_at": datetime.now(timezone.utc)}}
         if insert_only:
@@ -90,9 +85,13 @@ class EvalStore:
             update["$setOnInsert"] |= {f"doc.{k}": doc[k] for k in insert_only}
         else:
             update["$set"] = {"run_id": run_id, "doc": doc}
-        self.db[coll].update_one({"_id": id_}, update, upsert=True)
+        try:
+            self.db[coll].update_one({"_id": id_, "run_id": run_id}, update, upsert=True)
+        except DuplicateKeyError:
+            raise ValueError(f"{id_!r} already belongs to another run") from None
 
     def _get(self, coll: str, id_: str, model: type[BaseModel]) -> Any:
+        _check(id_)
         record = self.db[coll].find_one({"_id": id_})
         return model.model_validate(record["doc"]) if record else None
 
@@ -109,22 +108,19 @@ class EvalStore:
         self._save(RUNS, run.run_id, run.run_id, run, insert_only=_STATUS_FIELDS)
 
     def get_run(self, run_id: str) -> Run | None:
-        _check(run_id)
         return self._get(RUNS, run_id, Run)
 
     def save_call(self, call: TestCall) -> None:
-        self._save(CALLS, self._key(call.run_id, call.call_ref), call.run_id, call)
+        self._save(CALLS, call.call_ref, call.run_id, call)
 
-    def get_call(self, run_id: str, call_ref: str) -> TestCall | None:
-        return self._get(CALLS, self._key(run_id, call_ref), TestCall)
+    def get_call(self, call_ref: str) -> TestCall | None:
+        return self._get(CALLS, call_ref, TestCall)
 
     def list_calls(self, run_id: str) -> list[TestCall]:
         return self._list(CALLS, run_id, TestCall)
 
     def save_finding(self, finding: Finding) -> None:
-        self._save(
-            FINDINGS, self._key(finding.run_id, finding.finding_id), finding.run_id, finding
-        )
+        self._save(FINDINGS, finding.finding_id, finding.run_id, finding)
 
     def list_findings(self, run_id: str) -> list[Finding]:
         return self._list(FINDINGS, run_id, Finding)
