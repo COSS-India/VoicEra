@@ -153,6 +153,11 @@ several subsystems are new.
   target allow-list from YAML files in `config/`, with a config version that
   changes with any edit and a code version from `GIT_SHA` or git. The allow-list
   starts empty, so nothing can be called until an entry is added.
+- **Evals target client** (FN-3) — `apps/evals` gets a client for a target VoicEra
+  API (agent, web call, call record, transcript, metrics, recording) with
+  timeouts and retries from `config/limits.yaml`. The bearer token is read from a
+  new `voicera_target` provider-auth entry, which `/auth/catalog` does not list,
+  and never appears in errors or logs.
 
 ### Changed
 

@@ -12,6 +12,7 @@ Places simulated calls against a VoicEra agent, checks them against rules and ju
 | `app.py` | Evals service (FastAPI, port 8100): `GET /health`, and the runs router under `/api/v1/evals` |
 | `contracts/` | Shared data formats as Pydantic models, and their JSON Schema in `contracts/schema/` |
 | `common/` | Service pieces: auth, secrets, storage, named targets, target client, and the config loader (`common/config.py`) |
+| `common/target_client.py` | Client for a target VoicEra API (agent, web call, call record, transcript, metrics, recording). See Target API |
 | `config/` | Limits, thresholds and the allow-list, as YAML. See Configuration |
 | `caller/` | The eval caller |
 | `runs/` | Orchestrator, collector, Run API (`runs/api.py`) and CLI (`runs/cli.py`) |
@@ -49,6 +50,12 @@ The models in `contracts/` are the only formats shared between workstreams. They
 The models reject unknown fields and NaN (JSON cannot carry it).
 
 Each change is its own pull request, reviewed by the other workstreams.
+
+## Target API
+
+`common/target_client.py` (`TargetClient`) talks to a target VoicEra API under `{api_base_url}/api/v1`. `TargetClient.open(target, config)` refuses a target that is not on the allow-list before it reads any token. It then reads the bearer token from the `voicera_target` provider-auth entry (field `token`) of the org named by the `EVAL_ORG_ID` environment variable. Store the token with `POST /api/v1/auth` (`{"provider": "voicera_target", "auth": {"token": "..."}}`) in the eval instance's org. Timeout and retry delays come from `config/limits.yaml` (`target_api`). Call `check_agent` on the agent record before connecting: only `websocket` agents of the target's org pass. The token never appears in errors or logs.
+
+The staging test registers one web call on a real instance. Set `EVAL_ORG_ID` and `EVAL_STAGING_TARGET` (path to a target JSON file on the allow-list), then run `pytest apps/evals/tests/common/test_target_staging.py -m staging`.
 
 ## Configuration
 

@@ -226,3 +226,41 @@ def test_unknown_auth_field_is_422(_upsert_m):
         json={"provider": "openai", "auth": {"api_key": "sk", "extra": "nope"}},
     )
     assert response.status_code == 422
+
+
+def test_service_credential_not_in_catalog_but_fetchable():
+    client = _make_client(_admin_user)
+    assert "voicera_target" not in client.get("/api/v1/auth/catalog").json()
+    response = client.get("/api/v1/auth/catalog/voicera_target")
+    assert response.status_code == 200
+    assert response.json()["secrets"] == ["token"]
+
+
+@patch("app.routers.auth.auth_service.upsert_provider_auth", side_effect=_upsert)
+@patch("app.routers.auth.auth_service.get_provider_auth", side_effect=_get)
+@patch("app.routers.auth.auth_service.delete_provider_auth", side_effect=_delete)
+def test_voicera_target_store_read_mask_delete(_delete_m, _get_m, _upsert_m):
+    admin = _make_client(_admin_user)
+    created = admin.post(
+        "/api/v1/auth",
+        json={"provider": "voicera_target", "auth": {"token": "tok-secret-1234"}},
+    )
+    assert created.status_code == 201
+    assert admin.get("/api/v1/auth/voicera_target").json()["auth"]["token"] == (
+        "tok-secret-1234"
+    )
+    masked = _make_client(_member_user).get("/api/v1/auth/voicera_target")
+    token = masked.json()["auth"]["token"]
+    assert token.startswith("*") and token.endswith("1234")
+    assert admin.delete("/api/v1/auth/voicera_target").status_code == 200
+    assert admin.get("/api/v1/auth/voicera_target").status_code == 404
+
+
+@patch("app.routers.auth.auth_service.upsert_provider_auth", side_effect=_upsert)
+def test_voicera_target_unknown_field_is_422(_upsert_m):
+    client = _make_client(_admin_user)
+    response = client.post(
+        "/api/v1/auth",
+        json={"provider": "voicera_target", "auth": {"token": "x", "extra": "y"}},
+    )
+    assert response.status_code == 422
