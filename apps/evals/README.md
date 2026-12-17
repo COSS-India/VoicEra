@@ -13,6 +13,7 @@ Places simulated calls against a VoicEra agent, checks them against rules and ju
 | `contracts/` | Shared data formats as Pydantic models, and their JSON Schema in `contracts/schema/` |
 | `common/` | Service pieces: auth, secrets, storage, named targets, target client, and the config loader (`common/config.py`) |
 | `common/target_client.py` | Client for a target VoicEra API (agent, web call, call record, transcript, metrics, recording). See Target API |
+| `common/safety.py` | Allow-list and `allow_production` check, pre-run summary, confirmation, per-instance parallel cap and per-run call limit |
 | `config/` | Limits, thresholds and the allow-list, as YAML. See Configuration |
 | `caller/` | The eval caller |
 | `runs/` | Orchestrator, collector, Run API (`runs/api.py`) and CLI (`runs/cli.py`) |
@@ -94,6 +95,10 @@ The code version is `GIT_SHA` if set, else the commit id of the checkout. Set `G
 `python -m apps.evals purge [--dry-run]` deletes runs older than `retention_days` (in `thresholds.yaml`), with their calls, findings and files. A run still `running` is purged once older than retention plus the worst-case run length (`max_calls_per_run` x `max_call_s`, in `limits.yaml`), as presumed crashed. Each run is claimed (`purging`) before deletion and cannot change status after. If a purge fails the records stay and the next purge retries; the command then exits 1.
 
 WS1 adds no route that returns results. Any WS3 route that does must use the VoicEra login (X-R20).
+
+## Safety
+
+`common/safety.py` checks every target against `allowlist.yaml` and requires `allow_production` for production entries (also called by `TargetClient.open` before reading a token). `run_summary` builds the pre-run summary, `confirm_run` is the only path that moves a run to `running`, and `CallLimiter` with a process-wide `InstanceSlots` enforces the per-instance parallel cap, per-run call limit (saving `stop_reason`), and per-call duration cap.
 
 ## Adding a sub-command or route
 

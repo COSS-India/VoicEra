@@ -295,6 +295,21 @@ async def test_unlisted_target_refused_before_token_read() -> None:
     assert backend.calls == []
 
 
+async def test_production_target_refused_before_token_read() -> None:
+    backend = FakeBackend()
+    base = make_config()
+    entry = base.allowlist.entries[0].model_copy(update={"production": True})
+    config = EvalConfig(
+        limits=base.limits,
+        thresholds=base.thresholds,
+        allowlist=AllowList(entries=[entry]),
+        version=base.version,
+    )
+    with pytest.raises(TargetRefusedError, match="production target.*allow_production"):
+        await TargetClient.open(TARGET, config, backend=backend)
+    assert backend.calls == []
+
+
 @pytest.mark.parametrize("value", [None, "", "  "])
 async def test_missing_org_id(
     monkeypatch: pytest.MonkeyPatch, value: str | None
