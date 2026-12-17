@@ -13,6 +13,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 from typing import Any
+from urllib.parse import urlsplit
 
 from app.config import settings
 from app.services.mail.base import EmailError, EmailMessage, EmailSender, SenderIdentity
@@ -71,17 +72,25 @@ def send(message: EmailMessage) -> bool:
 
 
 def check_configuration() -> None:
-    """Log at startup when email is switched on but can't send."""
-    if settings.EMAIL_VERIFICATION_REQUIRED and not is_configured():
-        logger.error("EMAIL_VERIFICATION_REQUIRED is on but email isn't set up, so nobody can sign up")
+    """Check the email settings at startup.
+
+    Raises when sign-up would be impossible (EMAIL_VERIFICATION_REQUIRED without
+    working email), EMAIL_PROVIDER names no provider, or email is on but
+    FRONTEND_URL can't make a link, so a typo stops the deploy instead of
+    quietly breaking email. Logs a warning when a known provider is missing its
+    settings, the normal state of a fresh install.
+    """
     name = _provider_name()
+    if name not in ("", "none") and name not in PROVIDERS:
+        raise RuntimeError(f"EMAIL_PROVIDER={name} isn't a known provider ({', '.join(sorted(PROVIDERS))}, or none)")
+    if settings.EMAIL_VERIFICATION_REQUIRED and not is_configured():
+        raise RuntimeError("EMAIL_VERIFICATION_REQUIRED is on but email isn't set up, so nobody could sign up")
+    url = urlsplit((settings.FRONTEND_URL or "").strip())
+    if is_configured() and (url.scheme not in ("http", "https") or not url.netloc):
+        raise RuntimeError("FRONTEND_URL must be an http(s) address such as https://try.voicera.world; emailed links use it")
     if name in ("", "none"):
         logger.info("Email is off (EMAIL_PROVIDER=%s)", name or "unset")
-        return
-    if name not in PROVIDERS:
-        logger.error("EMAIL_PROVIDER=%s isn't a known provider (%s); email is off", name, ", ".join(sorted(PROVIDERS)))
-        return
-    if not is_configured():
+    elif not is_configured():
         logger.warning(
             "EMAIL_PROVIDER=%s is missing its settings (SES: SES_REGION and AWS credentials; "
             "Mailtrap: MAILTRAP_API_TOKEN) or EMAIL_FROM_ADDRESS; email is off",

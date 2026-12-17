@@ -17,6 +17,9 @@ from pydantic import (
 )
 
 _LOCAL_PART_MAX_LENGTH = 64  # RFC 5321
+# Service identities live here: app.auth.BOT_SERVICE_EMAIL, which RBAC trusts by
+# address, and the try-page preview creator. No person may register one.
+RESERVED_EMAIL_DOMAIN = "voicera.internal"
 
 
 def _canonical_email(value: str) -> str:
@@ -33,6 +36,9 @@ def _canonical_email(value: str) -> str:
         raise ValueError(str(exc)) from exc
     if len(info.local_part) > _LOCAL_PART_MAX_LENGTH:
         raise ValueError(f"The part before the @ can be at most {_LOCAL_PART_MAX_LENGTH} characters.")
+    domain = info.ascii_domain.lower()
+    if domain == RESERVED_EMAIL_DOMAIN or domain.endswith(f".{RESERVED_EMAIL_DOMAIN}"):
+        raise ValueError("This address is reserved. Use your own email address.")
     return info.ascii_email.lower()
 
 

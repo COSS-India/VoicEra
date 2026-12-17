@@ -120,7 +120,9 @@ def test_wrong_codes_count_down_then_the_code_stops_working(client, mail_outbox)
     fifth = _verify(client, KNOWN, _wrong(code)).json()["detail"]
     assert fifth == {"code": "code_expired", "message": "That code has stopped working. Send a new one."}
     # Five failures also lock the address, so even the right code is refused.
-    assert _verify(client, KNOWN, code).status_code in (400, 429)
+    locked = _verify(client, KNOWN, code)
+    assert locked.status_code == 429
+    assert locked.headers["Retry-After"]
 
 
 def test_one_try_left_is_singular(client, mail_outbox):

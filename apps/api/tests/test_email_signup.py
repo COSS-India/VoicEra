@@ -11,7 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import rbac
-from app.auth import get_password_hash, verify_password
+from app.auth import BOT_SERVICE_EMAIL, get_password_hash, verify_password
 from app.config import get_settings, settings
 from app.services import login_codes, login_guard
 
@@ -141,6 +141,14 @@ def test_the_token_is_not_a_session(client, mail_outbox):
 
 
 # --- sign-up with verification required -------------------------------------------------------
+
+
+def test_nobody_can_sign_up_as_the_service_account(client, mail_outbox, secure_db):
+    """A person holding the bot's address would get its RBAC bypass and the lent provider keys."""
+    assert client.post("/api/v1/users/signup-code", json={"email": BOT_SERVICE_EMAIL}).status_code == 422
+    assert _signup(client, BOT_SERVICE_EMAIL, None).status_code == 422
+    assert not mail_outbox
+    assert secure_db["Users"].count_documents({"email": BOT_SERVICE_EMAIL}) == 0
 
 
 def test_sign_up_needs_a_token(client):

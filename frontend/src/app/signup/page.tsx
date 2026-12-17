@@ -469,6 +469,8 @@ function CreateOrganisationSignup({ verificationRequired }: { verificationRequir
         // The code sent moments ago still works.
         setResendAt(Date.now() + retryAfter * 1000);
         setStep("code");
+      } else if (err instanceof ApiError && err.code === "too_many_requests" && Number.isFinite(retryAfter)) {
+        setResendAt(Date.now() + retryAfter * 1000); // no resend link until the limit resets
       }
       setError(errorMessage(err, "We couldn't send the email just now. Try again in a minute."));
     } finally {

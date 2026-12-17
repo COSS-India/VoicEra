@@ -62,6 +62,10 @@ def _configure_env() -> dict[str, str]:
         "INTERNAL_API_KEY": os.getenv("DEMO_INTERNAL_API_KEY", secrets.token_urlsafe(32)),
         "PROVIDER_AUTH_ENCRYPTION_KEY": os.getenv("DEMO_PROVIDER_AUTH_KEY", ""),
         "ENABLE_CAMPAIGN_ORCHESTRATOR": "false",
+        # Email off, whatever .env says: the demo signs up and invites made-up
+        # addresses and needs the invite links returned instead of emailed.
+        "EMAIL_PROVIDER": "none",
+        "EMAIL_VERIFICATION_REQUIRED": "false",
     }
     if not demo["PROVIDER_AUTH_ENCRYPTION_KEY"]:
         from cryptography.fernet import Fernet
@@ -181,11 +185,7 @@ async def _invite_and_join(client, headers: dict[str, str], email: str, password
     r = await client.post("/members/invitations", headers=headers, json={"email": email, "role": role})
     if r.status_code >= 400:
         raise RuntimeError(f"Inviting {email} as {role} failed: {r.text}")
-    link = r.json().get("invite_url")
-    if not link:
-        # With email set up, invitations are only emailed; the demo needs the link.
-        raise RuntimeError("Run the demo with email off (EMAIL_PROVIDER=none) so invitation links are returned.")
-    token = link.split("invite=", 1)[1]
+    token = r.json()["invite_url"].split("invite=", 1)[1]  # returned because _configure_env turns email off
     r = await client.post("/members/join", json={"email": email, "password": password, "invite_token": token})
     if r.status_code >= 400:
         raise RuntimeError(f"{email} joining as {role} failed: {r.text}")

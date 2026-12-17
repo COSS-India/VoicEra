@@ -91,12 +91,17 @@ def test_mailtrap_testing_inbox(mailtrap_stub):
 # --- Amazon SES -----------------------------------------------------------------------------
 
 
+def _forget_credentials(monkeypatch) -> None:
+    monkeypatch.setattr(ses_module, "_credentials_found", False)
+    monkeypatch.setattr(ses_module, "_credentials_checked_at", float("-inf"))
+
+
 @pytest.fixture
 def ses_client(monkeypatch):
     monkeypatch.setenv("AWS_ACCESS_KEY_ID", "testing")
     monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "testing")
     monkeypatch.setattr(ses_module, "_clients", {})
-    monkeypatch.setattr(ses_module, "_credentials_found", None)
+    _forget_credentials(monkeypatch)
     client = ses_module._client("ap-south-1")
     with Stubber(client) as stubber:
         yield stubber
@@ -137,7 +142,7 @@ def test_ses_without_aws_credentials_isnt_configured(monkeypatch):
     monkeypatch.setenv("AWS_SHARED_CREDENTIALS_FILE", "/nonexistent")
     monkeypatch.setenv("AWS_CONFIG_FILE", "/nonexistent")
     monkeypatch.setenv("AWS_EC2_METADATA_DISABLED", "true")
-    monkeypatch.setattr(ses_module, "_credentials_found", None)
+    _forget_credentials(monkeypatch)
     assert SesSender(_settings(SES_REGION="ap-south-1"), IDENTITY).configured() is False
 
 
@@ -149,8 +154,32 @@ def test_ses_with_half_set_aws_credentials_isnt_configured(monkeypatch):
     monkeypatch.setenv("AWS_SHARED_CREDENTIALS_FILE", "/nonexistent")
     monkeypatch.setenv("AWS_CONFIG_FILE", "/nonexistent")
     monkeypatch.setenv("AWS_EC2_METADATA_DISABLED", "true")
-    monkeypatch.setattr(ses_module, "_credentials_found", None)
+    _forget_credentials(monkeypatch)
     assert SesSender(_settings(SES_REGION="ap-south-1"), IDENTITY).configured() is False
+
+
+def test_ses_looks_for_credentials_again_a_minute_after_a_failure(monkeypatch):
+    """A role lookup that fails at boot must not leave SES off until a restart."""
+    import boto3
+
+    _forget_credentials(monkeypatch)
+    found = iter([None, object()])
+    lookups = []
+
+    class FakeSession:
+        def get_credentials(self):
+            lookups.append(1)
+            return next(found)
+
+    monkeypatch.setattr(boto3, "Session", FakeSession)
+    sender = SesSender(_settings(SES_REGION="ap-south-1"), IDENTITY)
+    assert sender.configured() is False
+    assert sender.configured() is False
+    assert len(lookups) == 1  # not looked up again within the minute
+    monkeypatch.setattr(ses_module, "_credentials_checked_at", float("-inf"))  # a minute later
+    assert sender.configured() is True
+    assert sender.configured() is True
+    assert len(lookups) == 2  # a success is kept
 
 
 def test_ses_without_a_region_isnt_configured():
@@ -175,23 +204,45 @@ def test_adapter_maps_the_message_and_errors(provider, request):
 # --- The facade -------------------------------------------------------------------------------
 
 
-def test_none_and_unknown_providers_leave_email_off(monkeypatch, caplog):
+def test_none_and_unknown_providers_leave_email_off(monkeypatch):
     monkeypatch.setattr(settings, "EMAIL_FROM_ADDRESS", "noreply@voicera.world")
     for name in ("none", "", "sendgrid"):
         monkeypatch.setattr(settings, "EMAIL_PROVIDER", name)
         assert mail.is_configured() is False
         assert mail.send(MESSAGE) is False
-    with caplog.at_level(logging.ERROR):
+    with pytest.raises(RuntimeError, match="isn't a known provider"):
         mail.check_configuration()
-    assert "isn't a known provider" in caplog.text
 
 
-def test_verification_without_email_is_logged_at_startup(monkeypatch, caplog):
+def test_verification_without_email_stops_startup(monkeypatch):
     monkeypatch.setattr(settings, "EMAIL_PROVIDER", "none")
     monkeypatch.setattr(settings, "EMAIL_VERIFICATION_REQUIRED", True)
-    with caplog.at_level(logging.ERROR):
+    with pytest.raises(RuntimeError, match="nobody could sign up"):
         mail.check_configuration()
-    assert "nobody can sign up" in caplog.text
+
+
+def test_a_provider_missing_its_settings_only_warns_at_startup(monkeypatch, caplog):
+    """A fresh install has EMAIL_PROVIDER=mailtrap and no token; it must still start."""
+    monkeypatch.setattr(settings, "EMAIL_PROVIDER", "mailtrap")
+    monkeypatch.setattr(settings, "MAILTRAP_API_TOKEN", "")
+    monkeypatch.setattr(settings, "EMAIL_VERIFICATION_REQUIRED", False)
+    with caplog.at_level(logging.WARNING):
+        mail.check_configuration()
+    assert "missing its settings" in caplog.text
+
+
+@pytest.mark.parametrize("bad", ["try.voicera.world", "ftp://try.voicera.world", "https://", ""])
+def test_email_with_a_frontend_url_that_cant_make_links_stops_startup(monkeypatch, mail_outbox, bad):
+    """Reset and invitation links are built on it; a relative or empty base sends broken links."""
+    monkeypatch.setattr(settings, "FRONTEND_URL", bad)
+    with pytest.raises(RuntimeError, match="FRONTEND_URL"):
+        mail.check_configuration()
+
+
+def test_the_frontend_url_isnt_checked_while_email_is_off(monkeypatch):
+    monkeypatch.setattr(settings, "EMAIL_PROVIDER", "none")
+    monkeypatch.setattr(settings, "FRONTEND_URL", "")
+    mail.check_configuration()
 
 
 def test_email_needs_the_provider_settings_and_a_sender(monkeypatch):

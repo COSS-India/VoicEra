@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import pytest
+from app.auth import BOT_SERVICE_EMAIL
 from app.models.schemas import NormalizedEmail
+from app.services.try_agent import PREVIEW_CREATOR
 from pydantic import TypeAdapter, ValidationError
 
 _email = TypeAdapter(NormalizedEmail)
@@ -45,3 +47,17 @@ def test_risky_or_invalid_emails_are_refused(raw):
     with pytest.raises(ValidationError):
         _email.validate_python(raw)
 
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [BOT_SERVICE_EMAIL, PREVIEW_CREATOR, "Bot@Voicera.Internal", "anyone@mail.voicera.internal"],
+)
+def test_service_addresses_are_reserved(raw):
+    """RBAC trusts the bot by address, so no person may hold a service identity."""
+    with pytest.raises(ValidationError, match="reserved"):
+        _email.validate_python(raw)
+
+
+def test_lookalike_domains_of_the_reserved_one_stay_allowed():
+    assert _email.validate_python("a@notvoicera.internal") == "a@notvoicera.internal"
