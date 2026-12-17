@@ -27,7 +27,7 @@ def env_value(key: str) -> str:
     return ""
 
 
-async def login_and_store_token() -> tuple[str, list[dict]]:
+async def login_and_store_token() -> tuple[str, list[dict], str]:
     """Step 1: log in, save the token as provider auth `voicera_target`."""
     email = input("Dashboard email: ")
     password = getpass.getpass("Password: ")
@@ -42,81 +42,106 @@ async def login_and_store_token() -> tuple[str, list[dict]]:
             headers=h,
         )
         print("1. store voicera_target ->", r.status_code)
+        r.raise_for_status()
         agents = (await api.get("/agents", headers=h)).json()
-    return org, agents
+    return org, agents, token
 
 
 async def main(call_id: str | None) -> None:
     from apps.evals.common.config import AllowEntry, AllowList, load_config
-    from apps.evals.common.target_client import TargetClient
+    from apps.evals.common.target_client import TargetClient, TargetRefusedError
     from apps.evals.contracts import Target
 
-    org, agents = await login_and_store_token()
-    ws = [a for a in agents if a.get("agent_category") == "websocket"]
-    if not ws:
-        sys.exit("No websocket agent in this org; create one in the dashboard first.")
-
-    # The real provider-auth lookup: bot token via INTERNAL_API_KEY, then GET /auth/voicera_target.
-    os.environ["API_BASE_URL"] = API + "/api/v1"
-    os.environ["INTERNAL_API_KEY"] = env_value("INTERNAL_API_KEY")
-    os.environ["EVAL_ORG_ID"] = org
-
-    target = Target(
-        target_id="local-stack",
-        label="Local stack",
-        runtime_ws_base="ws://localhost:7860",
-        api_base_url=API,
-        org_id=org,
-        agent_id=ws[0]["agent_id"],
-        token_ref="voicera_target",
-    )
-    cfg = load_config()
+    org, agents, token = await login_and_store_token()
     try:
-        await TargetClient.open(target, cfg)
-    except Exception as exc:  # noqa: BLE001 - expected: the committed allow-list is empty
-        print("2. not on allow-list ->", type(exc).__name__, exc)
+        ws = [a for a in agents if a.get("agent_category") == "websocket"]
+        if not ws:
+            sys.exit(
+                "No websocket agent in this org; create one in the dashboard first."
+            )
 
-    cfg = dataclasses.replace(
-        cfg,
-        allowlist=AllowList(
-            entries=[
-                AllowEntry(
-                    runtime_host="localhost:7860",
-                    api_host=urlsplit(API).netloc,
-                    agent_id=target.agent_id,
-                    production=False,
-                )
-            ]
-        ),
-    )
-    async with await TargetClient.open(target, cfg) as client:
-        print("3. opened ->", client)
-        agent = await client.get_agent()
-        client.check_agent(agent)
-        print("4. agent ->", agent["agent_id"], agent["agent_category"])
-        new_id = await client.register_web_call()
-        print(
-            "5. web call registered ->",
-            new_id,
-            (await client.get_call(new_id))["status"],
+        # The real provider-auth lookup: bot token via INTERNAL_API_KEY, then GET /auth/voicera_target.
+        os.environ["API_BASE_URL"] = API + "/api/v1"
+        os.environ["INTERNAL_API_KEY"] = env_value("INTERNAL_API_KEY")
+        os.environ["EVAL_ORG_ID"] = org
+
+        target = Target(
+            target_id="local-stack",
+            label="Local stack",
+            runtime_ws_base="ws://localhost:7860",
+            api_base_url=API,
+            org_id=org,
+            agent_id=ws[0]["agent_id"],
+            token_ref="voicera_target",
         )
-        cid = call_id or new_id
-        transcript = await client.get_transcript(cid)
-        metrics = await client.get_metrics(cid)
-        recording = await client.get_recording(cid)
-        print(
-            f"6. call {cid}: transcript",
-            None if transcript is None else f"{len(transcript)} chars",
-            "| metrics",
-            None if metrics is None else sorted(metrics)[:6],
-            "| recording",
-            None if recording is None else f"{len(recording)} bytes",
+        cfg = load_config()
+        try:
+            await TargetClient.open(target, cfg)
+        except TargetRefusedError as exc:
+            print("2. not on allow-list ->", type(exc).__name__, exc)
+
+        cfg = dataclasses.replace(
+            cfg,
+            allowlist=AllowList(
+                entries=[
+                    AllowEntry(
+                        runtime_host="localhost:7860",
+                        api_host=urlsplit(API).netloc,
+                        agent_id=target.agent_id,
+                        production=False,
+                    )
+                ]
+            ),
         )
-        print(
-            "7. missing call ->",
-            await client.get_transcript("000000000000000000000000"),
-        )
+        async with await TargetClient.open(target, cfg) as client:
+            print("3. opened ->", client)
+            agent = await client.get_agent()
+            client.check_agent(agent)
+            print("4. agent ->", agent["agent_id"], agent["agent_category"])
+            new_id = await client.register_web_call()
+            print(
+                "5. web call registered ->",
+                new_id,
+                (await client.get_call(new_id))["status"],
+            )
+            cid = call_id or new_id
+            transcript = await client.get_transcript(cid)
+            metrics = await client.get_metrics(cid)
+            recording = await client.get_recording(cid)
+            print(
+                f"6. call {cid}: transcript",
+                None if transcript is None else f"{len(transcript)} chars",
+                "| metrics",
+                None if metrics is None else sorted(metrics)[:6],
+                "| recording",
+                None if recording is None else f"{len(recording)} bytes",
+            )
+            print(
+                "7. missing call ->",
+                await client.get_transcript("000000000000000000000000"),
+            )
+    finally:
+        async with httpx.AsyncClient(base_url=API + "/api/v1") as api:
+            r = await api.delete(
+                "/auth/voicera_target",
+                headers={"Authorization": f"Bearer {token}"},
+            )
+        print("8. voicera_target removed ->", r.status_code)
 
 
 if __name__ == "__main__":
-    asyncio.run(main(sys.argv[1] if len(sys.argv) > 1 else None))
+    from apps.evals.common.target_client import (
+        TargetApiError,
+        TargetAuthError,
+        TargetRefusedError,
+    )
+
+    try:
+        asyncio.run(main(sys.argv[1] if len(sys.argv) > 1 else None))
+    except (
+        TargetRefusedError,
+        TargetAuthError,
+        TargetApiError,
+        httpx.HTTPStatusError,
+    ) as exc:
+        sys.exit(f"stopped: {type(exc).__name__}: {exc}")

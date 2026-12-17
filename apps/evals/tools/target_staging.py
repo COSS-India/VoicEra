@@ -45,7 +45,7 @@ async def login(base: str, who: str) -> tuple[str, str]:
 
 async def store_staging_token(
     call_id: str, agent_id: str | None
-) -> tuple[str, str, str]:
+) -> tuple[str, str, str, str]:
     """Staging login gives the target token; local login stores it as voicera_target."""
     s_token, s_org = await login(STAGING, "STAGING")
     if not agent_id:
@@ -65,7 +65,7 @@ async def store_staging_token(
         )
     print("1. staging token stored in LOCAL provider auth ->", r.status_code)
     r.raise_for_status()
-    return s_org, l_org, agent_id
+    return s_org, l_org, agent_id, l_token
 
 
 async def read_call(client, call_id: str) -> None:
@@ -85,61 +85,83 @@ async def read_call(client, call_id: str) -> None:
 
 async def main(call_id: str, agent_id: str | None) -> None:
     from apps.evals.common.config import AllowEntry, AllowList, load_config
-    from apps.evals.common.target_client import TargetClient
+    from apps.evals.common.target_client import TargetClient, TargetRefusedError
     from apps.evals.contracts import Target
 
-    s_org, l_org, agent_id = await store_staging_token(call_id, agent_id)
-    os.environ["API_BASE_URL"] = LOCAL + "/api/v1"  # eval instance = local stack
-    os.environ["INTERNAL_API_KEY"] = env_value("INTERNAL_API_KEY")
-    os.environ["EVAL_ORG_ID"] = l_org
-
-    target = Target(
-        target_id="staging",
-        label="Staging",
-        runtime_ws_base=f"wss://{STAGING_HOST}",
-        api_base_url=STAGING,
-        org_id=s_org,
-        agent_id=agent_id,
-        token_ref="voicera_target",
-    )
-    cfg = load_config()
+    s_org, l_org, agent_id, l_token = await store_staging_token(call_id, agent_id)
     try:
-        await TargetClient.open(target, cfg)
-    except Exception as exc:  # noqa: BLE001 - expected: the committed allow-list is empty
-        print("2. not on allow-list ->", type(exc).__name__, exc)
+        os.environ["API_BASE_URL"] = LOCAL + "/api/v1"  # eval instance = local stack
+        os.environ["INTERNAL_API_KEY"] = env_value("INTERNAL_API_KEY")
+        os.environ["EVAL_ORG_ID"] = l_org
 
-    cfg = dataclasses.replace(
-        cfg,
-        allowlist=AllowList(
-            entries=[
-                AllowEntry(
-                    runtime_host=STAGING_HOST,
-                    api_host=STAGING_HOST,
-                    agent_id=agent_id,
-                    production=False,
-                )
-            ]
-        ),
-    )
-    async with await TargetClient.open(target, cfg) as client:
-        print("3. opened ->", client)
-        agent = await client.get_agent()
-        client.check_agent(agent)
-        print("4. staging agent ->", agent["agent_id"], agent["agent_category"])
-        new_id = await client.register_web_call()
-        print(
-            "5. web call registered ->",
-            new_id,
-            (await client.get_call(new_id))["status"],
+        target = Target(
+            target_id="staging",
+            label="Staging",
+            runtime_ws_base=f"wss://{STAGING_HOST}",
+            api_base_url=STAGING,
+            org_id=s_org,
+            agent_id=agent_id,
+            token_ref="voicera_target",
         )
-        await read_call(client, call_id)
-        print(
-            "7. missing call ->",
-            await client.get_transcript("00000000-0000-0000-0000-000000000000"),
+        cfg = load_config()
+        try:
+            await TargetClient.open(target, cfg)
+        except TargetRefusedError as exc:
+            print("2. not on allow-list ->", type(exc).__name__, exc)
+
+        cfg = dataclasses.replace(
+            cfg,
+            allowlist=AllowList(
+                entries=[
+                    AllowEntry(
+                        runtime_host=STAGING_HOST,
+                        api_host=STAGING_HOST,
+                        agent_id=agent_id,
+                        production=False,
+                    )
+                ]
+            ),
         )
+        async with await TargetClient.open(target, cfg) as client:
+            print("3. opened ->", client)
+            agent = await client.get_agent()
+            client.check_agent(agent)
+            print("4. staging agent ->", agent["agent_id"], agent["agent_category"])
+            new_id = await client.register_web_call()
+            print(
+                "5. web call registered ->",
+                new_id,
+                (await client.get_call(new_id))["status"],
+            )
+            await read_call(client, call_id)
+            print(
+                "7. missing call ->",
+                await client.get_transcript("00000000-0000-0000-0000-000000000000"),
+            )
+    finally:
+        async with httpx.AsyncClient(base_url=LOCAL + "/api/v1") as api:
+            r = await api.delete(
+                "/auth/voicera_target",
+                headers={"Authorization": f"Bearer {l_token}"},
+            )
+        print("8. voicera_target removed ->", r.status_code)
 
 
 if __name__ == "__main__":
     if not 2 <= len(sys.argv) <= 3:
         sys.exit(__doc__)
-    asyncio.run(main(sys.argv[1], sys.argv[2] if len(sys.argv) == 3 else None))
+    from apps.evals.common.target_client import (
+        TargetApiError,
+        TargetAuthError,
+        TargetRefusedError,
+    )
+
+    try:
+        asyncio.run(main(sys.argv[1], sys.argv[2] if len(sys.argv) == 3 else None))
+    except (
+        TargetRefusedError,
+        TargetAuthError,
+        TargetApiError,
+        httpx.HTTPStatusError,
+    ) as exc:
+        sys.exit(f"stopped: {type(exc).__name__}: {exc}")

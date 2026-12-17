@@ -19,7 +19,7 @@ MS_COMPOSE = $(COMPOSE) $$(sh $(MS_DIR)/compose-files.sh) --project-directory $(
         ms-setup ms-up ms-down ms-logs ms-ps \
         down-all \
         test test-providers test-api test-runtime test-model-server lint \
-        evals-test evals-smoke evals-stub evals-target-local evals-target-staging
+        evals-setup evals-test evals-smoke evals-target-local evals-target-staging
 
 # ---------------------------------------------------------------- application
 # Object storage is selected via STORAGE_PROVIDER (s3|minio|rustfs|seaweedfs|ceph):
@@ -67,27 +67,40 @@ model-server-ps:  ## Show model-server containers
 	$(MS_COMPOSE) ps
 
 # ---------------------------------------------------------------- evals
-# Hands-on testing for apps/evals. Use Python 3.11 (as CI), e.g.
-#   make evals-test PYTHON=~/.venvs/evals/bin/python API_PYTHON=~/.venvs/api/bin/python
-PYTHON      ?= python
-API_PYTHON  ?= $(PYTHON)
-STAGING_URL ?= https://staging.voicera.world
-CALL_ID     ?=
-AGENT_ID    ?=
-EVALS_RUN    = PYTHONPATH=. $(PYTHON)
+# Hands-on testing for apps/evals. Defaults are the Python 3.11 venvs created
+# by `make evals-setup`; override with PYTHON= / API_PYTHON=.
+PYTHON          ?= $(HOME)/.venvs/evals/bin/python
+API_PYTHON      ?= $(HOME)/.venvs/api/bin/python
+STAGING_URL     ?= https://staging.voicera.world
+CALL_ID         ?=
+AGENT_ID        ?=
+EVALS_RUN        = PYTHONPATH=. $(PYTHON)
+EVALS_CHECK      = @command -v $(PYTHON) >/dev/null || { echo "No Python at $(PYTHON). Run: make evals-setup (or pass PYTHON=...)"; exit 1; }
+EVALS_API_CHECK  = @command -v $(API_PYTHON) >/dev/null || { echo "No Python at $(API_PYTHON). Run: make evals-setup (or pass API_PYTHON=...)"; exit 1; }
+
+evals-setup:  ## Create the Python 3.11 venvs evals targets use (needs uv)
+	test -x "$(HOME)/.venvs/evals/bin/python" || uv venv --python 3.11 "$(HOME)/.venvs/evals"
+	uv pip install -p "$(HOME)/.venvs/evals/bin/python" -r apps/runtime/requirements.txt -r apps/evals/requirements.lock pytest-cov
+	test -x "$(HOME)/.venvs/api/bin/python" || uv venv --python 3.11 "$(HOME)/.venvs/api"
+	uv pip install -p "$(HOME)/.venvs/api/bin/python" -r apps/api/requirements.lock pytest pytest-asyncio pytest-cov
 
 evals-test:  ## Evals + API tests and schema check (PYTHON=, API_PYTHON=)
+	$(EVALS_CHECK)
+	$(EVALS_API_CHECK)
 	$(EVALS_RUN) -m pytest apps/evals/tests -q
 	PYTHONPATH=. $(API_PYTHON) -m pytest apps/api/tests -q
 	$(EVALS_RUN) -m apps.evals.contracts.export --check
 
 evals-smoke:  ## Evals smoke checks: contracts, config, target client (no network)
+	$(EVALS_CHECK)
 	$(EVALS_RUN) apps/evals/tools/smoke.py
 
 evals-target-local:  ## TargetClient against the local stack (CALL_ID= optional)
+	$(EVALS_CHECK)
 	$(EVALS_RUN) apps/evals/tools/target_local.py $(CALL_ID)
 
 evals-target-staging:  ## TargetClient against staging; registers 1 web call (CALL_ID= required)
+	$(EVALS_CHECK)
 	@test -n "$(CALL_ID)" || { echo "Usage: make evals-target-staging CALL_ID=<staging call id> [AGENT_ID=...]"; exit 1; }
 	STAGING_URL=$(STAGING_URL) $(EVALS_RUN) apps/evals/tools/target_staging.py $(CALL_ID) $(AGENT_ID)
 
