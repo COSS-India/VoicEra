@@ -113,11 +113,11 @@ For **telephony** and **websocket** calls, transcripts and recordings are upload
 to MinIO under **`call_id`**:
 
 ```
-voicera-calls/{org_id}/{call_id}/transcript.txt   # uploaded at call end
-voicera-calls/{org_id}/{call_id}/recording.wav    # uploaded at call end
+$S3_BUCKET/{org_id}/{call_id}/transcript.txt   # uploaded at call end
+$S3_BUCKET/{org_id}/{call_id}/recording.wav    # uploaded at call end
 ```
 
-The runtime stores **`minio://`** URIs on the CallLog via `PATCH /api/v1/calls/{call_id}`
+The runtime stores **`s3://`** URIs on the CallLog via `PATCH /api/v1/calls/{call_id}`
 (bot JWT). Clients fetch artifacts through authenticated API proxy routes:
 
 ```
@@ -138,7 +138,7 @@ Browse raw objects in the MinIO console at `http://localhost:9001`.
 | `INTERNAL_API_KEY` | — | Bot JWT minting for runtime → API |
 
 All variables live in the repository root [`.env.example`](../../.env.example).
-Inside Docker Compose, `API_BASE_URL` and `MINIO_ENDPOINT` are overridden for
+Inside Docker Compose, `API_BASE_URL` and `S3_ENDPOINT` are overridden for
 in-network service discovery (`http://api:8000/api/v1`, `minio:9000`).
 
 ---

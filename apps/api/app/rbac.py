@@ -25,12 +25,10 @@ from typing import Any
 from fastapi import HTTPException, Request, status
 from fastapi.security import HTTPBearer
 
-from app.auth import verify_token
+from app.auth import BOT_SERVICE_EMAIL, verify_token
 from app.config import get_settings
 
 logger = logging.getLogger(__name__)
-
-BOT_SERVICE_EMAIL = "bot@voicera.internal"
 
 # --- permission catalogue ------------------------------------------------------------
 
@@ -336,6 +334,23 @@ ROUTE_POLICY: dict[tuple[str, str], str] = {
     ("POST", f"{_P}/calls/{{call_id}}/analyze"): "recordings:read",
     ("GET", f"{_P}/calls/org/{{org_id}}"): "calls:read",
     ("GET", f"{_P}/calls/org/{{org_id}}/analytics"): "analytics:read",
+    # Routes that came with COSS-India main (merged into instance/try-voicera).
+    ("POST", f"{_P}/calls/{{call_id}}/translate"): "recordings:read",
+    ("GET", f"{_P}/campaign"): "campaigns:read",
+    ("GET", f"{_P}/events"): "audit:read",
+    ("GET", f"{_P}/events/types"): "audit:read",
+    ("GET", f"{_P}/events/export"): "audit:read",
+    ("GET", f"{_P}/sla/availability"): "telemetry:read",
+    ("GET", f"{_P}/sla/telephony"): "telemetry:read",
+    ("GET", f"{_P}/sla/incidents"): "telemetry:read",
+    ("GET", f"{_P}/sla/gpu"): "telemetry:read",
+    ("GET", f"{_P}/sla/campaigns/{{campaign_id}}/base-details"): "telemetry:read",
+    ("GET", f"{_P}/sla/campaigns/{{campaign_id}}/telemetry"): "telemetry:read",
+    ("GET", f"{_P}/sla/campaigns/{{campaign_id}}/inference"): "telemetry:read",
+    ("GET", f"{_P}/sla/campaigns/{{campaign_id}}/orchestration"): "telemetry:read",
+    ("GET", f"{_P}/sla/campaigns/{{campaign_id}}/capacity"): "telemetry:read",
+    ("POST", f"{_P}/tts/preview"): "agents:write",
+    ("GET", f"{_P}/tts/preview/limits"): "agents:read",
     # campaigns
     # contact lists (only the Owner handles phone numbers)
     ("GET", f"{_P}/contact-lists"): "lists:read",
@@ -344,7 +359,6 @@ ROUTE_POLICY: dict[tuple[str, str], str] = {
     ("GET", f"{_P}/contact-lists/{{list_id}}"): "lists:read",
     ("PATCH", f"{_P}/contact-lists/{{list_id}}"): "contacts:write",
     ("DELETE", f"{_P}/contact-lists/{{list_id}}"): "contacts:write",
-    ("GET", f"{_P}/campaign/"): "campaigns:read",
     ("POST", f"{_P}/campaign/upload"): "contacts:write",
     ("POST", f"{_P}/campaign/create"): "campaigns:write",
     ("GET", f"{_P}/campaign/insights"): "analytics:read",

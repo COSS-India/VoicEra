@@ -12,7 +12,7 @@ import type {
 } from "@/lib/api-types";
 
 export async function listCampaigns(): Promise<CampaignApiResponse[]> {
-  return apiFetch<CampaignApiResponse[]>("/campaign/");
+  return apiFetch<CampaignApiResponse[]>("/campaign");
 }
 
 export async function getCampaign(campaignId: string): Promise<CampaignApiResponse> {

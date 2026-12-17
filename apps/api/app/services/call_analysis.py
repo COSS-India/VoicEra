@@ -670,20 +670,15 @@ def load_stored_transcript(call_log: dict[str, Any]) -> tuple[list[dict[str, Any
     if call_log.get("transcript_inline"):
         return list(call_log["transcript_inline"]), str(call_log.get("transcript_source") or "inline")
     url = str(call_log.get("transcript_url") or "")
-    if not url.startswith("minio://"):
+    if not url.startswith(("s3://", "minio://")):
         return None, None
     try:
-        from app.storage.minio_client import MinIOStorage
+        from app.storage.object_storage import ObjectStorage
 
-        parsed = MinIOStorage.parse_minio_url(url)
+        parsed = ObjectStorage.parse_object_url(url)
         if not parsed:
             return None, None
-        response = MinIOStorage().client.get_object(*parsed)
-        try:
-            data = json.loads(response.read())
-        finally:
-            response.close()
-            response.release_conn()
+        data = json.loads(ObjectStorage().read_object(*parsed))
     except Exception as exc:  # noqa: BLE001 - storage not reachable
         logger.warning("Transcript unavailable for analysis: %s", type(exc).__name__)
         return None, None

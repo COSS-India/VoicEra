@@ -26,6 +26,7 @@ async def run_telephony_bot(
     call_id: str | None,
     agent: dict[str, Any],
     custom_variables: dict[str, Any] | None = None,
+    call_log: dict[str, Any] | None = None,
     sample_rate: int | None = None,
     platform_call: bool = False,
 ) -> None:
@@ -56,6 +57,7 @@ async def run_telephony_bot(
             sample_rate=rates.pipeline_rate,
             call_id=call_id,
             custom_variables=custom_variables,
+            call_log=call_log,
             session_label=f"call_sid={call_sid}",
             finalize_call=True,
             platform_call=platform_call,
@@ -81,6 +83,7 @@ async def run_telephony_bot(
         sample_rate=rate,
         call_id=call_id,
         custom_variables=custom_variables,
+        call_log=call_log,
         session_label=f"call_sid={call_sid}",
         finalize_call=True,
         platform_call=platform_call,

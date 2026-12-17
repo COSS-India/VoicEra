@@ -40,7 +40,7 @@ def client() -> TestClient:
 def test_upload_campaign_csv_protects_numbers_and_stores_no_file(client, vault_env, secure_db) -> None:
     """VoicEra Secure: numbers are hashed + encrypted on arrival; the CSV is not stored."""
     csv_body = b"phone_number,customer_name\n+14155551234,Jane\n+919876543210,Arun\n"
-    with patch("app.routers.campaign.MinIOStorage") as storage_cls:
+    with patch("app.routers.campaign.ObjectStorage") as storage_cls:
         response = client.post(
             "/api/v1/campaign/upload",
             files={"file": ("contacts.csv", csv_body, "text/csv")},

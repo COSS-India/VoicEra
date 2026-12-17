@@ -52,7 +52,7 @@ LANGUAGES: list[tuple[str, str, str]] = [
     ("gu", "Gujarati", "ગુજરાતી"),
     ("ml", "Malayalam", "മലയാളം"),
     ("pa", "Punjabi", "ਪੰਜਾਬੀ"),
-    ("od", "Odia", "ଓଡ଼ିଆ"),
+    ("or", "Odia", "ଓଡ଼ିଆ"),
     ("as", "Assamese", "অসমীয়া"),
 ]
 BETA_LANGUAGES = {"as"}

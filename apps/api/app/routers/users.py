@@ -15,7 +15,12 @@ from fastapi import (
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field, field_validator
 
-from app.auth import create_access_token, get_current_user, verify_api_key
+from app.auth import (
+    BOT_SERVICE_EMAIL,
+    create_access_token,
+    get_current_user,
+    verify_api_key,
+)
 from app.config import settings
 from app.database_init import ROLE_ADMIN
 from app.models.schemas import (
@@ -33,7 +38,6 @@ from app.models.schemas import (
     UserLoginResponse,
     UserResponse,
 )
-from app.rbac import BOT_SERVICE_EMAIL  # synthetic subject for service JWTs
 from app.services import login_codes, mail, org_service, sandbox_limits, user_service
 
 router = APIRouter(prefix="/users", tags=["users"])

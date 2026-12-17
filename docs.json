@@ -82,6 +82,8 @@
               "docs/guides/operator/running-a-campaign",
               "docs/guides/operator/managing-knowledge",
               "docs/guides/operator/operations",
+              "docs/guides/operator/telephony-provider-requirements",
+              "docs/guides/operator/telephony-sla-endpoints",
               "docs/guides/operator/faq"
             ]
           },
@@ -134,6 +136,7 @@
               "docs/developer/services/runtime",
               "docs/developer/services/providers",
               "docs/developer/services/telephony",
+              "docs/developer/services/go2market",
               "docs/developer/services/workers"
             ]
           },
@@ -231,6 +234,7 @@
             "pages": [
               "docs/api-reference/agents",
               "docs/api-reference/calls",
+              "docs/api-reference/events",
               "docs/api-reference/campaigns",
               "docs/api-reference/phone-numbers",
               "docs/api-reference/knowledge-and-rag",

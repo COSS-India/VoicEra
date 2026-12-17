@@ -6,7 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project intends to follow [Semantic Versioning](https://semver.org/)
 once it cuts a release.
 
-> **No tagged release yet.** Everything below is the work in progress on `dev`.
+> Everything below is the work in progress on `staging`.
 > Dates and grouping are derived from the commit history, not from a release.
 
 ## [Unreleased]
@@ -18,23 +18,72 @@ several subsystems are new.
 
 ### Added
 
+- **Access audit log** (`apps/api/app/services/eventlog`, `GET /api/v1/events`) —
+  records each view and download of call recordings and transcripts, including
+  those bundled in the OBD report ZIP. Admins can filter and export events from
+  the Audit log page and a per-call Activity tab. Events name the call's agent
+  and campaign, and can be filtered by any related resource
+  (`?resource=agent:<id>`). Artifact routes accept
+  `?mode=view|download`. Events are retained for at least 365 days
+  (`EVENTLOG_RETENTION_DAYS`).
+- **PII redaction for transcripts, logs and the test panel**
+  (`apps/runtime/services/privacy`) — opt-in with `PII_REDACTION_ENABLED`.
+  Replaces phone, Aadhaar, PAN, card, email, date of birth, OTP and long
+  account numbers with one generic placeholder, `[REDACTED_TEXT]` (so redacted
+  text does not reveal what kind of detail was removed), before a transcript is
+  stored, in every runtime log line, and in the live transcript the browser
+  test panel receives. Numbers spoken as words are read as digits (English,
+  Hindi and Kannada in full, digits 0–9 in eight more Indian languages), and the
+  stored transcript is redacted with the whole call as context, so a number
+  split over two turns or repeated in part is caught (VE-122, VE-221). English
+  number words that speech recognition writes in Devanagari or Kannada script
+  on Hindi, Marathi and Kannada calls (`नाइन एट सेवन ...`, `फिफ्टीन ट्वेल्व
+  ट्वेंटी ट्वेंटी वन`) are read as digits too, and a spoken email whose "at"
+  was dropped is redacted when the agent asked for an email (VE-221 retest).
+  The email patterns no longer backtrack inside words, so redacting a long
+  Kannada or Hindi line takes about 2 ms instead of up to 140 ms (PR #301
+  review).
+- **Call recording switch and PII muting in recordings** (#243) —
+  `CALL_RECORDING_ENABLED=false` turns call recording off: no system recording
+  and no carrier recording. With `PII_REDACTION_ENABLED=true`, every caller
+  utterance and agent sentence that had something redacted in the transcript
+  is replaced with a quiet tone in the stored recording before it is uploaded,
+  and carrier recordings are not started or stored.
+- **Recording muting with word-timestamp TTS** (PR #271 review) — with
+  Cartesia and ElevenLabs, which send one text frame per word as the word
+  starts, each word is now muted from its own start to the next word's start.
+  Before, each word's mute covered the previous word, leaving the end of a
+  number audible. Every call-end step now runs even if an earlier one fails,
+  and failures are logged; the recording is not stored if the transcript could
+  not be redacted.
+- **PII redaction follow-ups** (PR #270 review) — phone numbers typed with
+  commas or in 3-3-4, 4-3-3 and pair groupings are redacted, and any other
+  grouping when a phone or number is mentioned, including a number split over
+  two turns. Prices and quantities (`two thousand four hundred rupees`,
+  `दो हज़ार चार सौ रुपये`, `पांच छह सात आठ नौ दस किलो`) and years
+  (`twenty twenty five`) are no longer partly redacted. Exception tracebacks in
+  the runtime logs are redacted too.
+- **Encryption at rest for call recordings and transcripts** — opt-in with
+  `MINIO_ENCRYPTION=sse-s3` and `MINIO_KMS_SECRET_KEY`. The runtime verifies
+  encryption at startup.
 - **Maya 2 Native in the TTS slot** (`model-server/tts/maya2-native`, provider
   `maya2_native`) — Maya Research's 12-language, 20-voice streaming TTS on
   OpenAI's `/v1/audio/speech`. Wraps upstream's own OpenAI-compatible server and
   continuous-batching engine (pinned commit) and adds only the slot contract:
-  `X-Audio-Format`, `pcm` by default, `od` for Odia, OpenAI voice names mapped to
-  a fixed default voice. The provider sends `language` on every request, since
-  the script cannot tell Marathi from Hindi. Not yet run on hardware.
+  `X-Audio-Format`, `pcm` by default, `or` for Odia (legacy `od` still aliased),
+  OpenAI voice names mapped to a fixed default voice. The provider sends
+  `language` on every request, since the script cannot tell Marathi from Hindi.
+  Not yet run on hardware.
 - **Provider registry** (`apps/providers`) — a self-describing catalogue of STT,
   TTS, and LLM vendors. Providers register themselves with decorators; a
   discriminated union in `factory.py` and a readable schema dump in `schema.py`
   drive the `/configuration/*` endpoints, so adding a vendor never means editing
-  a central if/elif chain. 22 cloud vendors, the Bhashini (STT/TTS) and Kenpath
+  a central if/elif chain. 22 cloud vendors, the Bhashini (STT/TTS) and Agrillm
   (LLM) adapters, and local providers — `indic_orpheus`, `rumik_oss`,
   `indic_parler`, `indic_mio`, `higgs_tts` and `maya2_native` (TTS),
   `indic_nemotron`, `indic_conformer` and
   `indic_transcribe` (STT) — reached through the model
-  server gateway instead of stored credentials. Kenpath and its Bharat Vistaar variant detect their own
+  server gateway instead of stored credentials. Agrillm and its Bharat Vistaar variant detect their own
   "goodbye" end-of-call signal in streamed LLM text, strip it before TTS speaks
   the chunk, and end the pipeline — a provider-specific mechanism alongside the
   config-driven `automatic_call_ending`.

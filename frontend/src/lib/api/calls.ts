@@ -4,6 +4,7 @@ import type {
   CallLogItem,
   CallLogListResponse,
   CallMetricsResponse,
+  CallTranslateResponse,
   OutboundCallRequest,
   OutboundCallResponse,
   WebCallRegisterRequest,
@@ -104,25 +105,34 @@ export async function getCall(callId: string): Promise<CallLogItem> {
   return apiFetch<CallLogItem>(`/calls/${encodeURIComponent(callId)}`);
 }
 
-/** Recording is a bearer-authenticated MinIO proxy — fetch as a blob, since
+/** Audit log action for an artifact request: "view" for in-app playback or
+ * display, "download" when the file is saved. */
+export type ArtifactMode = "view" | "download";
+
+function artifactPath(callId: string, artifact: string, mode: ArtifactMode): string {
+  return `/calls/${encodeURIComponent(callId)}/${artifact}?mode=${mode}`;
+}
+
+/** Recording is a bearer-authenticated object-storage proxy — fetch as a blob, since
  * <audio src> can't send auth headers. Callers derive an object URL for playback
- * and decode the same blob for waveform peaks.
+ * and decode the same blob for waveform peaks. Each request is recorded as a
+ * separate audit event, so fetch the whole file once rather than by range.
  *
  * ``kind`` selects system vs carrier/provider artifact (default: system).
  */
 export async function fetchCallRecordingBlob(
   callId: string,
   kind: "system" | "provider" = "system",
+  { mode = "view" }: { mode?: ArtifactMode } = {},
 ): Promise<Blob> {
-  const path =
-    kind === "provider"
-      ? `/calls/${encodeURIComponent(callId)}/provider-recording`
-      : `/calls/${encodeURIComponent(callId)}/recording`;
-  return apiFetchBlob(path);
+  return apiFetchBlob(artifactPath(callId, kind === "provider" ? "provider-recording" : "recording", mode));
 }
 
-export async function fetchCallTranscriptText(callId: string): Promise<string> {
-  const blob = await apiFetchBlob(`/calls/${encodeURIComponent(callId)}/transcript`);
+export async function fetchCallTranscriptText(
+  callId: string,
+  { mode = "view" }: { mode?: ArtifactMode } = {},
+): Promise<string> {
+  const blob = await apiFetchBlob(artifactPath(callId, "transcript", mode));
   return blob.text();
 }
 
@@ -141,4 +151,17 @@ export async function getOrgCallAnalytics(orgId: string): Promise<CallAnalyticsR
 /** Run (or re-run) the analysis of a finished call from its transcript. */
 export async function analyzeCall(callId: string): Promise<CallLogItem> {
   return apiFetch<CallLogItem>(`/calls/${encodeURIComponent(callId)}/analyze`, { method: "POST" });
+}
+
+/** LLM-backed translation of the whole persisted transcript in one request,
+ * so each line is translated with the full conversation as context.
+ * Stateless — recomputed on every call, never cached server-side. */
+export async function translateCallTranscriptViaLlm(
+  callId: string,
+  targetLang: string,
+): Promise<CallTranslateResponse> {
+  return apiFetch<CallTranslateResponse>(
+    `/calls/${encodeURIComponent(callId)}/translate?target_lang=${encodeURIComponent(targetLang)}`,
+    { method: "POST" },
+  );
 }

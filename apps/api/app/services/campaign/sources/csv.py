@@ -13,14 +13,14 @@ from app.services.campaign.source_sync import (
     ValidationError,
     ValidationResult,
 )
-from app.storage.minio_client import MinIOStorage
+from app.storage.object_storage import ObjectStorage, describe_storage_error
 
 logger = logging.getLogger(__name__)
 
 
 class CSVSyncService(CampaignSourceSyncService):
     async def _fetch_csv_data(self, file_key: str) -> list[list[str]]:
-        storage = MinIOStorage()
+        storage = ObjectStorage()
         content = await storage.get_object_bytes(file_key)
         text = content.decode("utf-8-sig")
         reader = csv.reader(StringIO(text))
@@ -32,9 +32,11 @@ class CSVSyncService(CampaignSourceSyncService):
         try:
             csv_data = await self._fetch_csv_data(source_id)
         except Exception as exc:
+            reason = describe_storage_error(exc)
+            logger.warning("Campaign CSV read failed key=%s: %s", source_id, reason)
             return ValidationResult(
                 is_valid=False,
-                error=ValidationError(message=str(exc)),
+                error=ValidationError(message=reason),
             )
         if not csv_data or len(csv_data) < 2:
             return ValidationResult(

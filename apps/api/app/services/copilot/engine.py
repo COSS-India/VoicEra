@@ -40,7 +40,7 @@ from app.services import auth_service
 from app.services.copilot import attachment_store, conversation_store, documents
 from app.services.copilot.tool_specs import TOOL_SPECS
 from app.services.copilot.tools import TOOL_FUNCTIONS, CopilotToolError
-from app.storage.minio_client import MinIOStorage
+from app.storage.object_storage import ObjectStorage
 from apps.providers.cloud.groq.catalog import DEFAULT_LLM_MODEL as _GROQ_DEFAULT_MODEL
 from apps.providers.cloud.openrouter.catalog import BASE_URL as _OPENROUTER_BASE_URL
 from apps.providers.cloud.openrouter.catalog import (
@@ -693,7 +693,7 @@ async def _resolve_attachments(
     if not attachment_ids:
         return [], [], []
 
-    storage = MinIOStorage()
+    storage = ObjectStorage()
     refs: list[dict[str, Any]] = []
     data_uris: list[str] = []
     notes: list[str] = []

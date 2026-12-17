@@ -14,7 +14,7 @@ Every item below is in `docker-compose.yaml` or `apps/api/app/main.py` today:
 | `uvicorn --reload` on `api` | Enabled | Watches files, uses more memory, restarts on any change |
 | Source bind-mounts | `./apps` mounted into `api`, `arq-worker`, `campaign-orchestrator` | Those containers are not self-contained; the image is not what runs |
 | CORS | `allow_origins=["*"]` with `allow_credentials=True` | Any origin can call the API with credentials |
-| Passwords | `admin123`, `minioadmin123`, `redissecret` | Public knowledge |
+| Passwords | Generated on first run; installs from before that may still use `admin123`, `minioadmin123`, `redissecret` | Old defaults are public knowledge |
 | MinIO console | Published on `9001` | Admin UI exposed |
 | TLS | None | Telephony providers require HTTPS and WSS |
 | Replicas | One of each | No redundancy |
@@ -76,7 +76,7 @@ server {
 }
 ```
 
-Then set `VOICE_SERVER_BASE_URL=https://voice.example.com` **before** creating telephony agents — see [Public voice URLs](public-voice-urls).
+Then set `VOICE_SERVER_BASE_URL=https://voice.example.com` **before** creating telephony agents — see [Public voice URLs](./public-voice-urls.md).
 
 ## Tighten CORS
 
@@ -90,7 +90,27 @@ The in-stack `postgres`, `redis`, and `minio` are conveniences. In production pr
 | --- | --- |
 | PostgreSQL | A managed Postgres with the DocumentDB extension, or a dedicated server. FerretDB still fronts it. |
 | Redis | A managed Redis. Use `rediss://` for TLS — the ARQ settings enable TLS when the scheme is `rediss`. |
-| MinIO | Any S3-compatible store, including S3 itself. |
+| MinIO | AWS S3 or any S3-compatible store (`STORAGE_PROVIDER=s3`). |
+
+### Object storage in production
+
+Set these in `.env`, then create and verify the bucket:
+
+```bash
+STORAGE_PROVIDER=s3
+S3_BUCKET=<your-prod-bucket>       # never voicera-local-dev
+S3_REGION=<bucket-region>
+S3_ENDPOINT=                       # empty for AWS; set for another S3-compatible service
+S3_ACCESS_KEY=                     # empty to use the instance/task IAM role
+S3_SECRET_KEY=
+S3_ENCRYPTION=sse-s3               # optional
+
+make s3-setup-bucket               # creates S3_BUCKET and TTS_PREVIEW_BUCKET if missing, then put/get/delete-checks them
+```
+
+The credentials need `s3:ListBucket`, `s3:GetObject`, `s3:PutObject`, and `s3:DeleteObject` on both buckets, plus `s3:CreateBucket` and `s3:PutLifecycleConfiguration` if `make s3-setup-bucket` should create them (otherwise pass `ARGS=--verify-only`).
+
+If you are moving from MinIO, copy the old bucket into the new one. Existing call logs keep their `minio://voicera-calls/...` links. Set `S3_LEGACY_KEY_PREFIX` to the prefix you copied the objects under (for example `voicera-calls/`), and those links resolve to `S3_BUCKET`. New artifacts are written as `s3://` URIs.
 
 ## Scaling
 
@@ -132,7 +152,7 @@ Start here and measure:
 | Up to 50 | 2–3 × 4 vCPU / 8 GB | 2 × 2 vCPU / 4 GB | Raise `DEFAULT_ORG_CONCURRENCY_LIMIT` |
 | 50+ | Scale on measured CPU | 2+ | Model vendor rate limits usually bind first |
 
-With cloud providers the runtime is mostly waiting on network, so it is rarely CPU-bound. Self-hosted models change the picture entirely — see [Running on GPUs](../../developer/model-server/gpu-operations).
+With cloud providers the runtime is mostly waiting on network, so it is rarely CPU-bound. Self-hosted models change the picture entirely — see [Running on GPUs](../../developer/model-server/gpu-operations.md).
 
 ## Secrets
 
@@ -143,9 +163,9 @@ Keep them out of `.env` on disk. Use your platform's secret manager and inject a
 | `SECRET_KEY` | Must be **identical** across API replicas |
 | `INTERNAL_API_KEY` | Shared by API and runtime |
 | `PROVIDER_AUTH_ENCRYPTION_KEY` | Back it up. Losing it orphans every stored credential, permanently. |
-| Database, Redis, MinIO passwords | Change from the shipped defaults |
+| Database and Redis passwords, S3 credentials | Change from the shipped defaults; prefer an IAM role for S3 |
 
-Every variable the stack reads, with defaults and which service consumes it, is in [Environment variables](../../developer/reference/environment-variables).
+Every variable the stack reads, with defaults and which service consumes it, is in [Environment variables](../../developer/reference/environment-variables.md).
 
 ## Backups
 
@@ -153,10 +173,10 @@ Back up all three durable stores together — a database restored without its re
 
 ```bash
 docker exec voicera_oss_postgres pg_dump -U admin postgres | gzip > db.sql.gz
-# plus MinIO contents and the Chroma volume
+# plus the S3 bucket (or bundled storage volume) and the Chroma volume
 ```
 
-Redis is ephemeral. Store `PROVIDER_AUTH_ENCRYPTION_KEY` with the backup — the credentials are useless without it. See [Daily operations](../operator/operations).
+Redis is ephemeral. Store `PROVIDER_AUTH_ENCRYPTION_KEY` with the backup — the credentials are useless without it. See [Daily operations](../operator/operations.md).
 
 ## Upgrades
 
@@ -175,7 +195,8 @@ There is no migration tool; schema is enforced by Pydantic at the edge.
 - [ ] `VOICE_SERVER_BASE_URL` set to the public host before creating agents
 - [ ] CORS restricted
 - [ ] All default passwords changed
-- [ ] MinIO console not publicly reachable
+- [ ] `STORAGE_PROVIDER=s3` with a production `S3_BUCKET`, verified by `make s3-setup-bucket`
+- [ ] MinIO console (if bundled storage is used) not publicly reachable
 - [ ] `SECRET_KEY` identical across API replicas
 - [ ] `PROVIDER_AUTH_ENCRYPTION_KEY` backed up
 - [ ] Exactly one campaign orchestrator
@@ -184,7 +205,7 @@ There is no migration tool; schema is enforced by Pydantic at the edge.
 
 ## Related
 
-* [Security hardening](security-hardening)
-* [Public voice URLs](public-voice-urls)
-* [Docker Compose](docker-compose)
-* [Environment variables](../../developer/reference/environment-variables)
+* [Security hardening](./security-hardening.md)
+* [Public voice URLs](./public-voice-urls.md)
+* [Docker Compose](./docker-compose.md)
+* [Environment variables](../../developer/reference/environment-variables.md)

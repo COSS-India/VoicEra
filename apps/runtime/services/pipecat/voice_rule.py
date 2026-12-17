@@ -35,11 +35,11 @@ EXAMPLES: dict[str, tuple[str, str, str]] = {
     "ml": ("Malayalam", "ഞാൻ നിങ്ങളുടെ സഹായിയാണ്. (neutral)", "Masculine self-descriptions"),
     "bn": ("Bengali", "Verbs carry no gender; use neutral self-descriptions.", "Masculine self-descriptions"),
     "as": ("Assamese", "Verbs carry no gender; use neutral self-descriptions.", "Masculine self-descriptions"),
-    "od": ("Odia", "Verbs carry no gender; use neutral self-descriptions.", "Masculine self-descriptions"),
+    "or": ("Odia", "Verbs carry no gender; use neutral self-descriptions.", "Masculine self-descriptions"),
     "en": ("English", "I'm your assistant.", "Spokesman, chairman and other masculine titles for yourself"),
 }
-# Odia is "or" in some providers' catalogues.
-ALIASES = {"or": "od"}
+# Odia is "or" (BCP 47); agents saved before the rename may still say "od".
+ALIASES = {"od": "or"}
 
 
 def _code(value: Any) -> str:

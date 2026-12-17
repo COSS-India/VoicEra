@@ -3,7 +3,7 @@ title: Calls
 description: Place calls, register them, and fetch recordings and transcripts.
 ---
 
-`apps/api/app/routers/calls.py`, prefix `/api/v1/calls`. See [Calls and call artifacts](../guides/concepts/calls).
+`apps/api/app/routers/calls.py`, prefix `/api/v1/calls`. See [Calls and call artifacts](../guides/concepts/calls.md).
 
 ## `POST /calls/outbound`
 
@@ -21,7 +21,7 @@ Bearer. `201`. Places a call and registers a `CallLog` with status `initiated`.
 }
 ```
 
-`from_number` is an optional caller-ID override. `custom_variables` are merged over the agent's defaults at call time and substituted into the prompts — see [Agent configuration](../developer/reference/agent-configuration).
+`from_number` is an optional caller-ID override. `custom_variables` are merged over the agent's defaults at call time and substituted into the prompts — see [Agent configuration](../developer/reference/agent-configuration.md).
 
 Returns `OutboundCallResponse`: `call_id`, `status`, `provider_call_sid`, `from_number`, `to_number`, `agent_id`, `custom_variables`.
 
@@ -63,8 +63,8 @@ Bearer. Both take the same partial body and return the same `CallLogResponse`. T
 
 ```json
 {
-  "transcript_url": "minio://…",
-  "recording_url": "minio://…",
+  "transcript_url": "s3://…",
+  "recording_url": "s3://…",
   "end_time_utc": "2026-01-01T12:34:56+00:00",
   "status": "completed",
   "call_response": "answered"
@@ -73,11 +73,17 @@ Bearer. Both take the same partial body and return the same `CallLogResponse`. T
 
 Every field is optional, but an empty body returns `400 No fields to update` — only fields you actually set are applied.
 
-`duration` is derived, never sent. When a patch carries `end_time_utc`, the service computes the duration from `start_time_utc` and clamps it at zero; a patch without `end_time_utc` has any `duration` stripped. The `minio://` URIs you write are rewritten in the response to the two proxy routes below.
+`duration` is derived, never sent. When a patch carries `end_time_utc`, the service computes the duration from `start_time_utc` and clamps it at zero; a patch without `end_time_utc` has any `duration` stripped. The `s3://` (or legacy `minio://`) URIs you write are rewritten in the response to the two proxy routes below.
 
-## `GET /calls/{call_id}/recording` and `GET /calls/{call_id}/transcript`
+## `GET /calls/{call_id}/recording`, `/provider-recording`, and `/transcript`
 
-Bearer. Stream the artifact out of MinIO through the API, so clients never need MinIO credentials. `404` when the call or the object is missing, `400` when the stored URL is not a usable object key.
+Bearer. Stream the artifact out of MinIO through the API, so clients never need MinIO credentials. `404` when the call or the object is missing, `400` when the stored URL is not a usable object key, `503` when MinIO cannot be reached.
+
+| Query | Values | Effect |
+| --- | --- | --- |
+| `mode` | `view` (default), `download` | `download` adds `Content-Disposition: attachment; filename="<call_id>-<artifact>.<ext>"`. `view` streams inline |
+
+Every request is recorded in the [audit log](./events.md) before the file streams, as `call.recording.*`, `call.provider_recording.*`, or `call.transcript.*` with the verb `viewed` or `downloaded` from `mode`. Refused requests (call not found in your organisation, artifact missing, storage unavailable) are recorded with `outcome: failure` and a `data.reason` of `call_not_found`, `artifact_missing`, `invalid_artifact_url`, or `storage_unavailable`. Use `mode=download` when the user saves the file. Because each request is recorded as a view, fetch a recording when the user plays it rather than to preload a player. The web app fetches it on the first Play.
 
 ## `GET /calls/{call_id}/metrics` and `PUT /calls/{call_id}/metrics`
 
@@ -145,6 +151,6 @@ Bearer. One `CallLogResponse`, active organisation only. Bot JWTs work here.
 
 ## Related
 
-* [Endpoints cheatsheet](endpoints-cheatsheet) — every route on one page
-* [Authentication](authentication) — tokens, headers, and roles
-* [Errors](errors) — status codes and error shapes
+* [Endpoints cheatsheet](./endpoints-cheatsheet.md) — every route on one page
+* [Authentication](./authentication.md) — tokens, headers, and roles
+* [Errors](./errors.md) — status codes and error shapes

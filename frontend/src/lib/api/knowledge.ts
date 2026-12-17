@@ -5,7 +5,7 @@ export async function listKnowledgeDocuments(): Promise<KnowledgeDocumentItem[]>
   return apiFetch<KnowledgeDocumentItem[]>("/knowledge");
 }
 
-/** The original PDF, streamed from MinIO — 404s when the document has no
+/** The original PDF, streamed from object storage — 404s when the document has no
  * stored file (e.g. never finished uploading). */
 export async function previewKnowledgeDocument(documentId: string): Promise<Blob> {
   return apiFetchBlob(`/knowledge/${encodeURIComponent(documentId)}/preview`);

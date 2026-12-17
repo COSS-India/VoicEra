@@ -53,6 +53,11 @@ export function primaryModelsFromAgent(agent: AgentApiResponse): AgentModelStack
   return { stt_config: {}, tts_config: {}, llm_config: {} };
 }
 
+/** A non-empty delivery value is a telephony provider id; "" means browser WebSocket. */
+export function isTelephonyDelivery(delivery: string | undefined | null): boolean {
+  return Boolean(delivery?.trim());
+}
+
 export function formToAgentCreatePayload(
   form: AgentForm,
   saveCatalogs: SaveCatalogs,
@@ -82,7 +87,7 @@ export function formToAgentCreatePayload(
     throw new Error("Primary language model configuration is missing.");
   }
 
-  const isTelephony = Boolean(form.delivery?.trim());
+  const isTelephony = isTelephonyDelivery(form.delivery);
 
   return {
     name: form.name.trim(),

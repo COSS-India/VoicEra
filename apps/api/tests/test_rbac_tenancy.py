@@ -367,7 +367,7 @@ def test_users_sign_in_with_their_role(app_client, email, expected):
 def test_retired_roles_act_as_member_and_are_migrated(app_client, secure_db):
     headers = _h("auditor@a.example", ORG_A, "auditor")
     assert app_client.get("/api/v1/secure/audit", headers=headers).status_code == 403
-    assert app_client.get("/api/v1/campaign/", headers=headers).status_code == 200
+    assert app_client.get("/api/v1/campaign", headers=headers).status_code == 200
     assert rbac.migrate_legacy_roles() == 3
     roles = {m["email"]: m["role"] for m in secure_db["Memberships"].find({"org_id": ORG_A})}
     assert roles["builder@a.example"] == roles["analyst@a.example"] == roles["auditor@a.example"] == "member"

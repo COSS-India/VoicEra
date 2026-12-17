@@ -14,6 +14,7 @@ import { SectionNav, type SectionNavItem } from "@/components/wizard/SectionNav"
 import { useToast } from "@/components/ui/useToast";
 import { RequirePermission } from "@/components/PermissionsProvider";
 import { AgentForm, DEFAULT_FORM } from "@/lib/wizard-data";
+import type { AgentApiResponse } from "@/lib/api-types";
 import { PromptModule } from "@/lib/prompt-modules";
 import { useSyncCustomVariables } from "@/lib/use-sync-custom-variables";
 import { activeLanguageStack, allLanguageStacksReady } from "@/lib/language-stacks";
@@ -64,7 +65,7 @@ function AgentCreation() {
   const [libraryOpen, setLibraryOpen] = useState(false);
   // The draft agent created as soon as Review is reached — lives here (not in
   // ReviewStep) so it survives navigating away from Review and back.
-  const [draftAgentId, setDraftAgentId] = useState<string | null>(null);
+  const [draftAgent, setDraftAgent] = useState<AgentApiResponse | null>(null);
 
   const activeStack = activeLanguageStack(form);
   const catalogs = useWizardCatalogs(
@@ -174,8 +175,9 @@ function AgentCreation() {
               form={form}
               catalogs={catalogs}
               onChange={onChange}
-              agentId={draftAgentId}
-              onAgentSaved={(agent) => setDraftAgentId(agent.agent_id)}
+              agentId={draftAgent?.agent_id ?? null}
+              savedCategory={draftAgent?.agent_category ?? null}
+              onAgentSaved={setDraftAgent}
               onFinish={() => router.push("/dashboard")}
               onEditStep={jumpTo}
             />

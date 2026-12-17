@@ -5,7 +5,16 @@ from __future__ import annotations
 from typing import Annotated, Any, Literal, Optional
 
 from email_validator import EmailNotValidError, validate_email
-from pydantic import AfterValidator, BaseModel, ConfigDict, EmailStr, Field, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    EmailStr,
+    Field,
+    SerializerFunctionWrapHandler,
+    model_serializer,
+    model_validator,
+)
 
 _LOCAL_PART_MAX_LENGTH = 64  # RFC 5321
 
@@ -418,6 +427,14 @@ class AgentUseCase(BaseModel):
             self.intent = None
             self.scheme_ids = []
         return self
+
+
+class TtsPreviewRequest(BaseModel):
+    """Preview request: the unsaved TTS config plus text to speak."""
+
+    tts_config: dict[str, Any]
+    language: str
+    text: str
 
 
 class AgentConfigPayload(BaseModel):
@@ -1500,3 +1517,66 @@ class CopilotVoiceToolExecuteResponse(BaseModel):
 class CopilotVoiceTurnRequest(BaseModel):
     role: Literal["user", "assistant"]
     content: str = Field(min_length=1, max_length=8000)
+
+
+# ---------------------------------------------------------------------------
+# Event log (audit)
+# ---------------------------------------------------------------------------
+
+
+class EventActor(BaseModel):
+    type: str
+    id: str
+    role: Optional[str] = None
+
+
+class EventResource(BaseModel):
+    type: str
+    id: str
+    name: Optional[str] = Field(
+        None, description="Name when the event was recorded; omitted when the resource has none"
+    )
+
+    @model_serializer(mode="wrap")
+    def _omit_missing_name(self, handler: SerializerFunctionWrapHandler):
+        # Calls have no name; omit the key rather than return ``"name": null``.
+        data = handler(self)
+        if data.get("name") is None:
+            data.pop("name", None)
+        return data
+
+
+class EventResponse(BaseModel):
+    id: str
+    v: int
+    org_id: str
+    type: str
+    ts: str = Field(..., description="ISO 8601 UTC timestamp")
+    source: str
+    actor: EventActor
+    target: Optional[EventResource] = None
+    related: list[EventResource] = Field(
+        default_factory=list,
+        description="Other resources the event concerns, e.g. the call's agent and campaign",
+    )
+    outcome: Literal["success", "failure"]
+    data: dict[str, Any] = Field(default_factory=dict)
+
+
+class EventListResponse(BaseModel):
+    events: list[EventResponse]
+    next_cursor: Optional[str] = Field(
+        None, description="Pass as `cursor` to fetch the next page; null on the last page"
+    )
+
+
+class EventTypeResponse(BaseModel):
+    name: str
+    description: str
+
+
+class CallTranslateResponse(BaseModel):
+    """Translated transcript text for one call. Computed on demand, not persisted."""
+
+    translated_text: str
+    target_lang: str

@@ -18,7 +18,7 @@ def test_a_wizard_agent_gets_the_rule_and_its_language_examples():
 
 
 def test_every_language_has_examples_and_gets_them():
-    assert set(EXAMPLES) == {"kn", "hi", "en", "mr", "ta", "te", "bn", "gu", "ml", "pa", "od", "as"}
+    assert set(EXAMPLES) == {"kn", "hi", "en", "mr", "ta", "te", "bn", "gu", "ml", "pa", "or", "as"}
     for code, (name, say, _never) in EXAMPLES.items():
         out = with_voice_rule("Help callers.", _agent(code))
         assert f"{name}: say \"{say}\"" in out, code

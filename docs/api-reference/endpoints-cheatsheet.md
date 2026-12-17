@@ -8,7 +8,7 @@ Every HTTP and WebSocket route the VoicEra stack exposes, extracted from the rou
 The API serves interactive OpenAPI docs at `http://localhost:8000/docs` and ReDoc at `/redoc`. Those are generated from the same routers this page was extracted from, so they never drift.
 
 <Note>
-This page is hand-maintained, not generated from a spec — this site has no static OpenAPI file wired into its build. That means it and the per-resource pages under [Endpoints](agents) can drift from the routers and from each other if one is updated without the other. When you add or change a route, update both this page and its resource page in the same change, and treat `/docs` on a running API as the tiebreaker if they ever disagree.
+This page is hand-maintained, not generated from a spec — this site has no static OpenAPI file wired into its build. That means it and the per-resource pages under [Endpoints](./agents.md) can drift from the routers and from each other if one is updated without the other. When you add or change a route, update both this page and its resource page in the same change, and treat `/docs` on a running API as the tiebreaker if they ever disagree.
 </Note>
 
 ## Auth column values
@@ -86,13 +86,17 @@ Every router below is mounted under `settings.API_V1_PREFIX`, which defaults to 
 | POST | `/api/v1/calls/web` | Bearer | Register a browser websocket session so it gets a CallLog and artifacts. |
 | PATCH | `/api/v1/calls/by-provider-sid/{provider_call_sid}` | Bearer | Patch a call log found by provider call SID. |
 | PATCH | `/api/v1/calls/{call_id}` | Bearer | Patch artifact URLs, end time, status, or disposition. |
-| GET | `/api/v1/calls/{call_id}/recording` | Bearer | Stream the call recording from MinIO. |
-| GET | `/api/v1/calls/{call_id}/transcript` | Bearer | Stream the call transcript from MinIO. |
+| GET | `/api/v1/calls/{call_id}/recording` | Bearer | Stream the call recording from MinIO. `?mode=view\|download`; audited. |
+| GET | `/api/v1/calls/{call_id}/provider-recording` | Bearer | Stream the provider recording from MinIO. `?mode=view\|download`; audited. |
+| GET | `/api/v1/calls/{call_id}/transcript` | Bearer | Stream the call transcript from MinIO. `?mode=view\|download`; audited. |
 | GET | `/api/v1/calls/{call_id}/metrics` | Bearer | Fetch pipeline metrics for one call. |
 | PUT | `/api/v1/calls/{call_id}/metrics` | Bearer | Upsert pipeline metrics (runtime; write-once). |
 | GET | `/api/v1/calls/org/{org_id}` | Bearer | Paginated call logs for an organisation. |
 | GET | `/api/v1/calls/org/{org_id}/analytics` | Bearer | All-time call analytics for an organisation. |
 | GET | `/api/v1/calls/{call_id}` | Bearer | Fetch one call log. |
+| GET | `/api/v1/events` | Bearer (admin) | Audit log page, newest first, with filters and a cursor. |
+| GET | `/api/v1/events/types` | Bearer (admin) | Registered audit event types. |
+| GET | `/api/v1/events/export` | Bearer (admin) | Audit log as streamed CSV, capped; the export is itself recorded. |
 | POST | `/api/v1/campaign/upload` | Bearer | Upload a contact CSV; returns the `source_id` to pass to create. |
 | POST | `/api/v1/campaign/create` | Bearer | Create a campaign against an agent and an uploaded CSV. |
 | GET | `/api/v1/campaign/` | Bearer | List campaigns in the active organisation. |
@@ -128,7 +132,7 @@ Three routes, all declared in `apps/runtime/routes/` and mounted with no prefix 
 | WS | `/agent/{org_id}/{agent_id}` | public | Media WebSocket for the Pipecat pipeline. Accepts an optional `call_id` query parameter for CallLog correlation. |
 
 <Warning>
-The runtime authenticates nothing. `/answer` and `/agent/{org_id}/{agent_id}` are reachable by anyone who can reach the port, and `/answer` is the route your telephony provider calls, so it must be publicly resolvable. Put it behind a reverse proxy and restrict by source where you can — see [Security hardening](../guides/deployment/security-hardening).
+The runtime authenticates nothing. `/answer` and `/agent/{org_id}/{agent_id}` are reachable by anyone who can reach the port, and `/answer` is the route your telephony provider calls, so it must be publicly resolvable. Put it behind a reverse proxy and restrict by source where you can — see [Security hardening](../guides/deployment/security-hardening.md).
 </Warning>
 
 ## Model-server gateway — `:8100`
@@ -156,8 +160,8 @@ A request to a slot with no model deployed returns `503` with `"type": "upstream
 
 ## Related
 
-* [REST API](overview)
-* [WebSocket API](websocket-api)
-* [Ports and defaults](../developer/reference/ports-and-defaults)
-* [Environment variables](../developer/reference/environment-variables)
-* [Data model](../developer/reference/data-model)
+* [REST API](./overview.md)
+* [WebSocket API](./websocket-api.md)
+* [Ports and defaults](../developer/reference/ports-and-defaults.md)
+* [Environment variables](../developer/reference/environment-variables.md)
+* [Data model](../developer/reference/data-model.md)

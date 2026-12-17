@@ -36,7 +36,7 @@ from app.services.agent_service import AgentNotFoundError
 from app.services.campaign import campaign_repository
 from app.services.copilot import draft_store
 from app.services.secure.masking import mask_call_log
-from app.storage.minio_client import MinIOStorage
+from app.storage.object_storage import ObjectStorage
 from apps.providers.availability import is_authenticated
 from apps.providers.base import Kind
 from apps.providers.schema import list_providers, provider_settings
@@ -853,8 +853,8 @@ def propose_create_campaign(
     except AgentNotFoundError as exc:
         raise CopilotToolError(f"No agent with id '{agent_id}' in this organisation.") from exc
 
-    storage = MinIOStorage()
-    if not storage.object_exists(settings.MINIO_BUCKET, source_id):
+    storage = ObjectStorage()
+    if not storage.object_exists(settings.storage_bucket, source_id):
         raise CopilotToolError(
             "That source_id doesn't point to a real uploaded CSV in this organisation — "
             "ask the user to attach a contacts CSV to this chat first."

@@ -55,7 +55,7 @@ from app.services.copilot.engine import (
 )
 from openai import APIError, RateLimitError
 from app.services.copilot.voice import build_copilot_voice_agent, copilot_voice_tool_names
-from app.storage.minio_client import MinIOStorage
+from app.storage.object_storage import ObjectStorage
 
 _ALLOWED_IMAGE_TYPES = {"image/png", "image/jpeg", "image/webp", "image/gif"}
 # Browsers report a CSV's type inconsistently (text/csv, application/vnd.ms-excel,
@@ -177,7 +177,7 @@ async def upload_copilot_attachment(
             raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
     storage_key = f"copilot/{org_id}/{uuid.uuid4()}_{safe_name}"
 
-    storage = MinIOStorage()
+    storage = ObjectStorage()
     await storage.put_object_bytes(storage_key, data, content_type=content_type)
 
     attachment = attachment_store.create_attachment(
@@ -209,7 +209,7 @@ async def get_copilot_attachment(
     except attachment_store.CopilotAttachmentNotFoundError:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Attachment not found") from None
 
-    storage = MinIOStorage()
+    storage = ObjectStorage()
     data = await storage.get_object_bytes(attachment["storage_key"])
     return Response(content=data, media_type=attachment["content_type"])
 

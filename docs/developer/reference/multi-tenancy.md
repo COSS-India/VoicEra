@@ -61,7 +61,7 @@ A JWT carries three claims that matter:
 
 Handlers read `org_id` from the token, never from the request body, so a caller cannot reach another tenant's data by changing a payload field.
 
-Signing uses HS256 with `SECRET_KEY`, and tokens expire after `ACCESS_TOKEN_EXPIRE_MINUTES` (default **30**).
+Signing uses HS256 with `SECRET_KEY`, and tokens expire after `ACCESS_TOKEN_EXPIRE_MINUTES` (default **120**).
 
 <Warning>
 If `SECRET_KEY` is unset, `apps/api/app/auth.py` logs a warning and generates a temporary key at import time. Every restart then invalidates all outstanding tokens, and multiple replicas will not accept each other's. Always set it — `make application-up` does this for you.
@@ -100,7 +100,7 @@ sequenceDiagram
   API-->>U: JWT scoped to that org
 ```
 
-Signup always creates an organisation and makes the signer its `super_admin`. There is no seeded default account — see [Generated secrets and defaults](../../guides/quickstart/secrets-and-defaults).
+Signup always creates an organisation and makes the signer its `super_admin`. There is no seeded default account — see [Generated secrets and defaults](../../guides/quickstart/secrets-and-defaults.md).
 
 No endpoint says whether an address has an account. The invitation lookup (`GET /members/invitations/lookup/{token}`) tells the join page, because the invite token proves the caller was invited, and the sign-up code check tells the sign-up page after a correct code.
 
@@ -127,7 +127,7 @@ sequenceDiagram
 The returned token carries role `admin` in the requested organisation. An unknown `org_id` returns **404**.
 
 <Warning>
-`INTERNAL_API_KEY` is a single shared secret with organisation-wide reach. Treat it like a root credential: never send it from a browser, and rotate it as described in [Security hardening](../../guides/deployment/security-hardening).
+`INTERNAL_API_KEY` is a single shared secret with organisation-wide reach. Treat it like a root credential: never send it from a browser, and rotate it as described in [Security hardening](../../guides/deployment/security-hardening.md).
 </Warning>
 
 ## How scoping is enforced
@@ -141,7 +141,7 @@ A request for an object in another organisation returns **404**, not 403 — exi
 
 ## Related
 
-* [Provider credentials](provider-auth) — how secrets are stored and masked
-* [Agents](../../guides/concepts/agents) — what a member can configure
-* [REST API](../../api-reference/overview) — auth column for every route
-* [Security hardening](../../guides/deployment/security-hardening)
+* [Provider credentials](./provider-auth.md) — how secrets are stored and masked
+* [Agents](../../guides/concepts/agents.md) — what a member can configure
+* [REST API](../../api-reference/overview.md) — auth column for every route
+* [Security hardening](../../guides/deployment/security-hardening.md)

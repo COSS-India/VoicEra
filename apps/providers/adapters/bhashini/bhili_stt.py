@@ -27,6 +27,7 @@ from pipecat.services.stt_service import STTService
 from pipecat.utils.time import time_now_iso8601
 
 from apps.providers.runtime_language import update_stt_settings_with_language
+from apps.runtime.services.privacy.redaction import redact_if_enabled
 from .catalog import DEFAULT_BHILI_MODEL, DEFAULT_GRPC_URL
 from .stt import VADProcessor
 
@@ -42,7 +43,7 @@ except ModuleNotFoundError:
     _TRITON_AVAILABLE = False
 
 
-# Triton LANG_ID wire code (canonical Voicera id is ``bh``).
+# Triton LANG_ID wire code (canonical VoicEra id is ``bhb``).
 DEFAULT_LANG = "bhb"
 
 
@@ -352,17 +353,17 @@ class BhashiniBhiliSTTService(STTService):
                             "first_transcript_ms",
                             (now - self._speech_started_at) * 1000.0,
                             stage="first_transcript",
-                            details={"text_preview": transcript[:80]},
+                            details={"text_preview": redact_if_enabled(transcript)[:80]},
                         )
 
                 if closed:
-                    logger.info("Bhashini Bhili final transcript: {}", transcript)
+                    logger.info("Bhashini Bhili final transcript: {}", redact_if_enabled(transcript))
                     if self._speech_started_at is not None:
                         await self._emit_latency_metric(
                             "final_transcript_ms",
                             (now - self._speech_started_at) * 1000.0,
                             stage="final_transcript",
-                            details={"text_preview": transcript[:80]},
+                            details={"text_preview": redact_if_enabled(transcript)[:80]},
                         )
                     if self._final_transcript_event:
                         self._final_transcript_event.set()
@@ -375,7 +376,7 @@ class BhashiniBhiliSTTService(STTService):
                         )
                     )
                 else:
-                    logger.debug("Bhashini Bhili interim transcript: {}", transcript)
+                    logger.debug("Bhashini Bhili interim transcript: {}", redact_if_enabled(transcript))
                     await self.push_frame(
                         InterimTranscriptionFrame(
                             text=transcript,
@@ -447,19 +448,19 @@ class BhashiniBhiliSTTService(STTService):
                         "Bhashini Bhili interim too short to promote safely (words={}, chars={}): {}",
                         word_count,
                         char_count,
-                        self._latest_transcript_text,
+                        redact_if_enabled(self._latest_transcript_text),
                     )
                     return
                 logger.debug(
                     "Bhashini Bhili final transcript timeout; promoting latest interim text: {}",
-                    self._latest_transcript_text,
+                    redact_if_enabled(self._latest_transcript_text),
                 )
                 if self._speech_started_at is not None:
                     await self._emit_latency_metric(
                         "final_transcript_ms",
                         (time.monotonic() - self._speech_started_at) * 1000.0,
                         stage="final_transcript_fallback",
-                        details={"text_preview": self._latest_transcript_text[:80]},
+                        details={"text_preview": redact_if_enabled(self._latest_transcript_text)[:80]},
                     )
                 await self.stop_processing_metrics()
                 await self.push_frame(

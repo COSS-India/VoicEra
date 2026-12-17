@@ -1998,7 +1998,7 @@ def test_end_voice_session_is_idempotent(fake_mongo, voice_app: FastAPI):
 
 
 def _fake_minio_storage(objects: dict[str, bytes]):
-    """A stand-in for MinIOStorage whose put/get operate on an in-memory dict
+    """A stand-in for ObjectStorage whose put/get operate on an in-memory dict
     instead of a real MinIO server, keyed by storage_key."""
 
     class _Fake:
@@ -2016,7 +2016,7 @@ def test_upload_attachment_and_fetch_roundtrip(fake_mongo, copilot_app: FastAPI)
     copilot_app.dependency_overrides[get_current_user] = lambda: _user("alice@example.com")
     client = TestClient(copilot_app)
 
-    with patch("app.routers.copilot.MinIOStorage", _fake_minio_storage(objects)):
+    with patch("app.routers.copilot.ObjectStorage", _fake_minio_storage(objects)):
         upload = client.post(
             "/api/v1/copilot/attachments",
             files={"file": ("photo.png", b"fake-png-bytes", "image/png")},
@@ -2058,7 +2058,7 @@ def test_attachment_not_fetchable_from_another_org(fake_mongo, copilot_app: Fast
     objects: dict[str, bytes] = {}
     copilot_app.dependency_overrides[get_current_user] = lambda: _user("alice@example.com", org_id="org-a")
     client = TestClient(copilot_app)
-    with patch("app.routers.copilot.MinIOStorage", _fake_minio_storage(objects)):
+    with patch("app.routers.copilot.ObjectStorage", _fake_minio_storage(objects)):
         upload = client.post(
             "/api/v1/copilot/attachments",
             files={"file": ("photo.png", b"secret-bytes", "image/png")},
@@ -2102,7 +2102,7 @@ async def test_engine_sends_image_content_when_model_supports_vision(fake_mongo,
     attachment_id = stored["attachment_id"]
 
     with patch(
-        "app.services.copilot.engine.MinIOStorage",
+        "app.services.copilot.engine.ObjectStorage",
         _fake_minio_storage({"copilot/org-a/img1.png": b"\x89PNG\r\n"}),
     ):
         lines = [
@@ -2160,7 +2160,7 @@ async def test_engine_tells_user_plainly_when_model_cannot_see_images(fake_mongo
     attachment_id = stored["attachment_id"]
 
     with patch(
-        "app.services.copilot.engine.MinIOStorage",
+        "app.services.copilot.engine.ObjectStorage",
         _fake_minio_storage({"copilot/org-a/img1.png": b"\x89PNG\r\n"}),
     ):
         lines = [
@@ -2207,7 +2207,7 @@ async def test_text_only_model_answers_from_a_vision_models_description(fake_mon
     )
 
     with patch(
-        "app.services.copilot.engine.MinIOStorage",
+        "app.services.copilot.engine.ObjectStorage",
         _fake_minio_storage({"copilot/org-a/form.png": b"\x89PNG\r\n"}),
     ):
         lines = [
@@ -2370,7 +2370,7 @@ def test_upload_document_stores_its_text_and_rejects_unsupported_files(fake_mong
     objects: dict[str, bytes] = {}
     copilot_app.dependency_overrides[get_current_user] = lambda: _user("alice@example.com", org_id="org-a")
     client = TestClient(copilot_app)
-    with patch("app.routers.copilot.MinIOStorage", _fake_minio_storage(objects)):
+    with patch("app.routers.copilot.ObjectStorage", _fake_minio_storage(objects)):
         upload = client.post(
             "/api/v1/copilot/attachments",
             files={"file": ("faq.docx", _docx_bytes("Helpline is 1800-180-1551."), "application/octet-stream")},
@@ -2489,7 +2489,7 @@ def test_propose_create_campaign_requires_real_agent(fake_mongo):
 
 def test_propose_create_campaign_requires_real_source(fake_mongo):
     _seed_agent(fake_mongo, org_id="org-a", agent_id="agent-1", name="Farmer Support")
-    with patch("app.services.copilot.tools.MinIOStorage", _fake_minio_object_exists(False)):
+    with patch("app.services.copilot.tools.ObjectStorage", _fake_minio_object_exists(False)):
         with pytest.raises(tools.CopilotToolError, match="doesn't point to a real"):
             tools.propose_create_campaign(
                 "org-a",
@@ -2503,7 +2503,7 @@ def test_propose_create_campaign_requires_real_source(fake_mongo):
 
 def test_propose_create_campaign_stages_draft_without_creating_a_real_campaign(fake_mongo):
     _seed_agent(fake_mongo, org_id="org-a", agent_id="agent-1", name="Farmer Support")
-    with patch("app.services.copilot.tools.MinIOStorage", _fake_minio_object_exists(True)):
+    with patch("app.services.copilot.tools.ObjectStorage", _fake_minio_object_exists(True)):
         result = tools.propose_create_campaign(
             "org-a",
             created_by="alice@example.com",
@@ -2547,7 +2547,7 @@ def test_confirm_campaign_draft_creates_a_real_campaign(fake_mongo, copilot_app:
             "updated_at": "2026-01-01T00:00:00+00:00",
         }
     )
-    with patch("app.services.copilot.tools.MinIOStorage", _fake_minio_object_exists(True)):
+    with patch("app.services.copilot.tools.ObjectStorage", _fake_minio_object_exists(True)):
         draft = tools.propose_create_campaign(
             "org-a",
             created_by="alice@example.com",
@@ -2577,7 +2577,7 @@ def test_confirm_campaign_draft_rejects_non_telephony_agent(fake_mongo, copilot_
     _seed_agent(fake_mongo, org_id="org-a", agent_id="agent-1", name="Websocket Agent")
     fake_mongo["Agents"].update_one({"agent_id": "agent-1"}, {"$set": {"agent_category": "websocket"}})
 
-    with patch("app.services.copilot.tools.MinIOStorage", _fake_minio_object_exists(True)):
+    with patch("app.services.copilot.tools.ObjectStorage", _fake_minio_object_exists(True)):
         draft = tools.propose_create_campaign(
             "org-a",
             created_by="alice@example.com",
@@ -2616,7 +2616,7 @@ async def test_csv_attachment_note_gives_model_the_real_source_id(fake_mongo, mo
     csv_bytes = b"phone_number,name\r\n+15551230000,Asha\r\n+15551230001,Ravi\r\n"
 
     with patch(
-        "app.services.copilot.engine.MinIOStorage",
+        "app.services.copilot.engine.ObjectStorage",
         _fake_minio_storage({"copilot/org-a/contacts.csv": csv_bytes}),
     ):
         lines = [

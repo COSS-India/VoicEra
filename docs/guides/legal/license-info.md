@@ -3,7 +3,7 @@ title: License
 description: VoicEra is distributed under the Apache License 2.0.
 ---
 
-VoicEra is open source under the **Apache License 2.0**, Copyright (c) 2026 COSS India. The full license text is reproduced below — you do not need to open any other file or page to read it. It also lives at [`LICENSE`](https://github.com/COSS-India/voicera/blob/main/LICENSE) in the repository root, which is the version that governs in case this copy and that one ever drift.
+VoicEra is open source under the **Apache License 2.0**, Copyright (c) 2026 IIIT-Bangalore. The full license text is reproduced below — you do not need to open any other file or page to read it. It also lives at [`LICENSE`](https://github.com/COSS-India/voicera/blob/main/LICENSE) in the repository root, which is the version that governs in case this copy and that one ever drift.
 
 ## What the Apache License 2.0 permits
 
@@ -30,7 +30,7 @@ Do not describe VoicEra as proprietary or "all rights reserved" anywhere. The re
 If you add a new source file and want to carry the standard header, use this (this is the exact boilerplate from the license's own appendix — no need to look it up elsewhere):
 
 ```
-Copyright 2026 COSS India
+Copyright 2026 IIIT-Bangalore
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
@@ -53,19 +53,19 @@ The Apache 2.0 grant applies to **this repository's source code**. It does not e
 
 | Thing | Governed by |
 | --- | --- |
-| Models you download and run | Each model's own licence — several are gated and carry their own terms. See [Model server](../../developer/model-server/overview). |
+| Models you download and run | Each model's own licence — several are gated and carry their own terms. See [Model server](../../developer/model-server/overview.md). |
 | Cloud AI provider usage | Your contract with that vendor. |
 | Telephony provider usage | Your contract with Vobiz, Plivo, or another carrier. |
 | Container base images and Python dependencies | Their own licences. |
 | Call recordings, transcripts, and contact data | You. VoicEra is self-hosted, so this data is yours and your obligation. |
 
 <Tip>
-Model weights are the most common surprise. A permissive platform licence does not make a restrictively licensed model redistributable. Check each model's terms before deploying it — the per-model pages under [Model server](../../developer/model-server/overview) note where weights are gated.
+Model weights are the most common surprise. A permissive platform licence does not make a restrictively licensed model redistributable. Check each model's terms before deploying it — the per-model pages under [Model server](../../developer/model-server/overview.md) note where weights are gated.
 </Tip>
 
 ## Contributions
 
-Contributions are accepted under the same Apache 2.0 terms. By opening a pull request you agree your contribution may be distributed under the project licence. See [Contributing](../../developer/guides/contributing-guide).
+Contributions are accepted under the same Apache 2.0 terms. By opening a pull request you agree your contribution may be distributed under the project licence. See [Contributing](../../developer/guides/contributing-guide.md).
 
 ## Full license text
 
@@ -261,7 +261,7 @@ Contributions are accepted under the same Apache 2.0 terms. By opening a pull re
       same "printed page" as the copyright notice for easier
       identification within third-party archives.
 
-   Copyright 2026 COSS India
+   Copyright 2026 IIIT-Bangalore
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -280,6 +280,6 @@ Contributions are accepted under the same Apache 2.0 terms. By opening a pull re
 
 ## Related
 
-* [Code of conduct](code-of-conduct)
-* [Security policy](security)
-* [Contributing](../../developer/guides/contributing-guide)
+* [Code of conduct](./code-of-conduct.md)
+* [Security policy](./security.md)
+* [Contributing](../../developer/guides/contributing-guide.md)

@@ -24,7 +24,8 @@ class Settings(BaseSettings):
     MONGODB_HOST: str = "localhost"
     MONGODB_PORT: int = 27017
     MONGODB_USER: str = "admin"
-    MONGODB_PASSWORD: str = "admin123"
+    # No default: a publicly known password is worse than a failed login.
+    MONGODB_PASSWORD: str = ""
     MONGODB_DATABASE: str = "voicera"
     # FerretDB uses PostgreSQL users (SCRAM-SHA-256). Leave authSource empty.
     MONGODB_AUTH_SOURCE: str = ""
@@ -145,10 +146,19 @@ class Settings(BaseSettings):
         default=25 * 1024 * 1024,
         description="Maximum PDF upload size for knowledge base",
     )
-    MINIO_BUCKET: str = Field(
-        default="voicera-calls",
-        description="Default MinIO bucket (call artifacts and KB objects)",
+    S3_BUCKET: str = Field(
+        default="",
+        description="S3 bucket for call artifacts, campaign CSVs and KB PDFs",
     )
+    MINIO_BUCKET: str = Field(
+        default="",
+        description="Legacy name for S3_BUCKET, read when S3_BUCKET is unset",
+    )
+
+    @property
+    def storage_bucket(self) -> str:
+        """Effective bucket: S3_BUCKET, then MINIO_BUCKET, then the dev default."""
+        return (self.S3_BUCKET or self.MINIO_BUCKET or "voicera-local-dev").strip()
     VOICE_SERVER_BASE_URL: str = Field(
         default="",
         description=(
@@ -164,6 +174,10 @@ class Settings(BaseSettings):
     DEFAULT_ORG_CONCURRENCY_LIMIT: int = Field(
         default=10,
         description="Default max concurrent calls per organisation",
+    )
+    TRANSLATE_RATE_LIMIT_PER_MIN: int = Field(
+        default=20,
+        description="Max uncached transcript translations per organisation per minute",
     )
     CAMPAIGN_BATCH_SIZE: int = Field(
         default=10,
@@ -428,6 +442,39 @@ class Settings(BaseSettings):
     SANDBOX_KB_TEXT_PDF_ONLY: bool = Field(
         default=True,
         description="Knowledge base: refuse PDFs with no text layer (scanned or image-only) and PDFs not in English",
+    )
+
+    EVENTLOG_RETENTION_DAYS: int = Field(
+        default=365,
+        ge=365,
+        description="Days to keep audit events (minimum 365)",
+    )
+    EVENTLOG_WRITE_TIMEOUT_MS: int = Field(
+        default=500,
+        gt=0,
+        description="Upper bound on one audit event write before falling back to stdout",
+    )
+    EVENTLOG_EXPORT_MAX_ROWS: int = Field(
+        default=100_000,
+        gt=0,
+        description="Maximum rows in one audit log CSV export",
+    )
+
+    TTS_PREVIEW_MAX_CHARS: int = Field(
+        default=300,
+        description="Maximum characters accepted in a voice preview request",
+    )
+    TTS_PREVIEW_RATE_LIMIT_PER_MINUTE: int = Field(
+        default=20,
+        description="Voice previews allowed per organisation per minute",
+    )
+    TTS_PREVIEW_TIMEOUT_S: float = Field(
+        default=15.0,
+        description="Timeout for a single voice preview provider call",
+    )
+    TTS_PREVIEW_BUCKET: str = Field(
+        default="voicera-tts-preview",
+        description="Dedicated S3 bucket for cached voice preview audio",
     )
 
     @field_validator(

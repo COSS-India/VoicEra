@@ -146,7 +146,7 @@ def _text_pdf(text: str) -> bytes:
 MANUAL = "Ration cards are issued within thirty days of a complete application at the taluk office."
 
 
-@patch("app.services.knowledge_service.upload_pdf_to_minio", return_value="k/key.pdf")
+@patch("app.services.knowledge_service.upload_pdf", return_value="k/key.pdf")
 @patch("app.services.knowledge_service.create_document_pending", return_value="doc-1")
 @patch("app.services.knowledge_service.update_document")
 @patch("app.services.knowledge_service.run_ingest_job")

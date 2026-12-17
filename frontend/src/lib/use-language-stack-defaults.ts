@@ -35,7 +35,8 @@ function applyStackDefaults(
     next = { ...next, sttProvider: pickFirstProvider(catalogs.sttProviders) };
   }
   if (!providerStillValid(catalogs.ttsProviders, next.ttsProvider)) {
-    next = { ...next, ttsProvider: pickFirstProvider(catalogs.ttsProviders) };
+    // Its model and voice belonged to the old provider.
+    next = { ...next, ttsProvider: pickFirstProvider(catalogs.ttsProviders), ttsModel: "", voice: "" };
   }
   if (!providerStillValid(catalogs.llmProviders, next.llmProvider)) {
     next = { ...next, llmProvider: pickFirstProvider(catalogs.llmProviders) };

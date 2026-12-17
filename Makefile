@@ -21,20 +21,32 @@ MS_COMPOSE = $(COMPOSE) $$(sh $(MS_DIR)/compose-files.sh) --project-directory $(
         test test-providers test-api test-runtime test-model-server lint
 
 # ---------------------------------------------------------------- application
+# Object storage is selected via STORAGE_PROVIDER (s3|minio|rustfs|seaweedfs|ceph):
+# s3 uses an external bucket; bundled stores use Compose profiles in
+# docker-compose.yaml (local-minio, local-rustfs, local-seaweedfs, local-ceph).
+# Example: STORAGE_PROVIDER=rustfs make application-up
 
-application-up:  ## Start the application stack (generates missing secrets first)
-	./scripts/start-application-services.sh $(ARGS)
+STORAGE_PROVIDER ?=
+
+application-up:  ## Start the application stack (prompts for STORAGE_PROVIDER if unset)
+	STORAGE_PROVIDER="$(STORAGE_PROVIDER)" ./scripts/start-application-services.sh $(ARGS)
 
 application-down:  ## Stop the application stack (keeps volumes)
-	./scripts/stop-application-services.sh $(ARGS)
+	STORAGE_PROVIDER="$(STORAGE_PROVIDER)" ./scripts/stop-application-services.sh $(ARGS)
 
 restart: application-down application-up  ## Stop then start the application stack
 
 application-logs:  ## Follow application logs (SERVICE=api to narrow)
-	$(COMPOSE) -f $(APP_FILE) logs -f $(SERVICE)
+	STORAGE_PROVIDER="$(STORAGE_PROVIDER)" $(COMPOSE) $$(./scripts/application-compose.sh files) logs -f $(SERVICE)
 
 application-ps:  ## Show application containers
-	$(COMPOSE) -f $(APP_FILE) ps
+	STORAGE_PROVIDER="$(STORAGE_PROVIDER)" $(COMPOSE) $$(./scripts/application-compose.sh files) ps
+
+# Runs in the API image (it has boto3) on the Compose network, so bundled
+# endpoints like object-storage:9000 resolve. Needs the stack built once.
+s3-setup-bucket:  ## Create and verify the S3 buckets from .env (ARGS=--help for options)
+	STORAGE_PROVIDER="$(STORAGE_PROVIDER)" $(COMPOSE) $$(./scripts/application-compose.sh files) \
+	  run --rm --no-deps -v "$(CURDIR)/scripts:/scripts:ro" api python /scripts/s3_setup_bucket.py --env-file /dev/null $(ARGS)
 
 # --------------------------------------------------------------- model-server
 
