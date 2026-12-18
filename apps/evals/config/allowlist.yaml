@@ -1,0 +1,8 @@
+# Agents that evals may call. Nothing can be called until an entry is added.
+# Hosts are lower case, with the port only if the URL has one. One entry:
+#
+#   - runtime_host: runtime.example.com
+#     api_host: api.example.com
+#     agent_id: agent_123
+#     production: false
+entries: []

@@ -7,14 +7,17 @@ missing key fails the load.
 from __future__ import annotations
 
 import hashlib
+import os
+import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated
+from urllib.parse import urlsplit
 
 import yaml
-from pydantic import Field, ValidationError
+from pydantic import Field, ValidationError, model_validator
 
-from apps.evals.contracts import ContractModel
+from apps.evals.contracts import ContractModel, Target
 
 CONFIG_DIR = Path(__file__).resolve().parents[1] / "config"
 
@@ -23,6 +26,7 @@ PosFloat = Annotated[float, Field(gt=0)]
 PosInt = Annotated[int, Field(gt=0)]
 PosInts = Annotated[list[PosInt], Field(min_length=1)]
 PosFloats = Annotated[list[PosFloat], Field(min_length=1)]
+Host = Annotated[str, Field(pattern=r"^[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]{1,5})?$")]
 
 
 class Limits(ContractModel):
@@ -116,12 +120,66 @@ class Thresholds(ContractModel):
     calibration: Calibration
 
 
+class AllowEntry(ContractModel):
+    """One agent evals may call."""
+
+    runtime_host: Host
+    api_host: Host
+    agent_id: Annotated[str, Field(min_length=1)]
+    production: bool
+
+    @property
+    def key(self) -> tuple[str, str, str]:
+        """What identifies the agent: both hosts and its id."""
+        return (self.runtime_host, self.api_host, self.agent_id)
+
+
+class AllowList(ContractModel):
+    """Agents evals may call (allowlist.yaml)."""
+
+    entries: list[AllowEntry]
+
+    @model_validator(mode="after")
+    def _no_duplicates(self) -> AllowList:
+        # Two entries for one agent could disagree about ``production``.
+        keys = [e.key for e in self.entries]
+        if len(keys) != len(set(keys)):
+            raise ValueError("duplicate allow-list entry")
+        return self
+
+    def find(self, target: Target) -> AllowEntry | None:
+        """The entry for ``target``, or None when it may not be called."""
+        wanted = (
+            _netloc(target.runtime_ws_base, "wss", "ws"),
+            _netloc(target.api_base_url, "https", "http"),
+            target.agent_id,
+        )
+        return next((e for e in self.entries if e.key == wanted), None)
+
+
+def _netloc(url: str, secure: str, plain: str) -> str | None:
+    """Lower-cased netloc of ``url`` if its scheme is allowed, else None.
+
+    The whole netloc is compared, so the port and any userinfo count:
+    ``good.example.com@evil.example.org`` is host ``evil.example.org`` and never
+    matches ``good.example.com``. The plain scheme is accepted only for the local mock.
+    """
+    try:
+        parts = urlsplit(url)
+        local = parts.hostname in ("localhost", "127.0.0.1")
+    except ValueError:
+        return None
+    schemes = (secure, plain) if local else (secure,)
+    return parts.netloc.lower() if parts.scheme in schemes else None
+
+
 @dataclass(frozen=True)
 class EvalConfig:
     """The loaded config and its version."""
 
     limits: Limits
     thresholds: Thresholds
+    allowlist: AllowList
     version: str
 
 
@@ -143,6 +201,7 @@ class _UniqueKeyLoader(yaml.SafeLoader):
 _FILES = (
     ("limits.yaml", Limits),
     ("thresholds.yaml", Thresholds),
+    ("allowlist.yaml", AllowList),
 )
 
 
@@ -165,3 +224,28 @@ def load_config(config_dir: Path = CONFIG_DIR) -> EvalConfig:
         except (yaml.YAMLError, ValidationError) as exc:
             raise ValueError(f"{name}: {exc}") from exc
     return EvalConfig(*models, version=digest.hexdigest())
+
+
+def code_version() -> str:
+    """``GIT_SHA`` if set, else the full commit id of this checkout (``-dirty`` if edited)."""
+    sha = os.environ.get("GIT_SHA")
+    if sha:
+        return sha
+    try:
+        out = subprocess.run(
+            ["git", "describe", "--always", "--dirty", "--abbrev=40", "--exclude=*"],
+            cwd=Path(__file__).resolve().parent,
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        out = ""
+    if not out:
+        raise RuntimeError("Cannot find the code version (X-R22): set GIT_SHA")
+    return out
+
+
+def run_versions(config: EvalConfig) -> dict[str, str]:
+    """The code and config versions, for ``Run.versions``."""
+    return {"code": code_version(), "config": config.version}
