@@ -18,6 +18,11 @@ several subsystems are new.
 
 ### Added
 
+- **Evals external-call log (FN-8, X-R17)** (`apps/evals/common/extcall_log.py`,
+  `apps/evals/common/storage.py`, `apps/evals/common/target_client.py`) — logs
+  every external call's service, data type, byte sizes, start time, duration and
+  status to `eval_extcalls` (never headers, bodies or URLs), and purges entries
+  by age via `python -m apps.evals purge`.
 - **Access audit log** (`apps/api/app/services/eventlog`, `GET /api/v1/events`) —
   records each view and download of call recordings and transcripts, including
   those bundled in the OBD report ZIP. Admins can filter and export events from
