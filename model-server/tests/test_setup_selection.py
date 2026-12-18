@@ -112,3 +112,16 @@ def test_weight_fetchers_are_runnable(kind, model_id):
 def test_setup_runs_the_model_s_own_fetcher():
     assert "fetch.sh" in setup_source(), \
         "setup.sh no longer runs the selected model's fetch.sh"
+
+
+@needs_setup
+def test_setup_lets_cpu_hosts_skip_nvidia_for_lid():
+    """LID is CPU; requiring nvidia-smi for every non-empty profile blocked
+    LID-only installs on machines without a GPU."""
+    src = setup_source()
+    assert "MODEL_SERVER_DEVICE" in src, \
+        "setup.sh never offers cpu|gpu host compute"
+    assert 'MODEL_SERVER_DEVICE:-gpu}" = "gpu"' in src, \
+        "setup.sh no longer gates the NVIDIA check on MODEL_SERVER_DEVICE=gpu"
+    assert "STT/TTS/LLM need MODEL_SERVER_DEVICE=gpu" in src, \
+        "setup.sh no longer rejects GPU slots on a CPU host"
