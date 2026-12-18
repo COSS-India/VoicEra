@@ -303,6 +303,58 @@ async def test_bhb_marker_maps_to_canonical_bh(
 
 
 @pytest.mark.asyncio
+async def test_external_language_sync_skips_same_marker_then_allows_other(
+    service: MahaVistaarDlsLLMService, monkeypatch
+):
+    """After LID switches to hi, a <lang:hi> marker is a no-op; <lang:mr> still switches."""
+    monkeypatch.setattr(jwt, "encode", lambda *args, **kwargs: "signed-token")
+    service.sync_external_language("hi")
+    assert service._active_lang == "hi"
+
+    worker = MagicMock()
+    worker.queue_frame = AsyncMock()
+    setup = MagicMock()
+    setup.pipeline_worker = worker
+    setup.observer = None
+    service._setup = setup
+    service.push_frame = AsyncMock()  # type: ignore[method-assign]
+    service._push_llm_text = AsyncMock()  # type: ignore[method-assign]
+    service.start_processing_metrics = AsyncMock()  # type: ignore[method-assign]
+    service.stop_processing_metrics = AsyncMock()  # type: ignore[method-assign]
+    service.start_ttfb_metrics = AsyncMock()  # type: ignore[method-assign]
+    service.stop_ttfb_metrics = AsyncMock()  # type: ignore[method-assign]
+
+    stream_cm = AsyncMock()
+    response = AsyncMock()
+    response.status_code = 200
+
+    async def aiter_same():
+        yield b"<lang:hi> already hindi"
+
+    response.aiter_bytes = aiter_same
+    stream_cm.__aenter__.return_value = response
+    stream_cm.__aexit__.return_value = None
+    mock_client = MagicMock()
+    mock_client.is_closed = False
+    mock_client.stream.return_value = stream_cm
+    service._client = mock_client
+
+    context = LLMContext(messages=[{"role": "user", "content": "hi"}])
+    await service.process_frame(LLMContextFrame(context=context), FrameDirection.DOWNSTREAM)
+    worker.queue_frame.assert_not_awaited()
+
+    async def aiter_other():
+        yield b"<lang:mr> now marathi"
+
+    response.aiter_bytes = aiter_other
+    worker.queue_frame.reset_mock()
+    await service.process_frame(LLMContextFrame(context=context), FrameDirection.DOWNSTREAM)
+    frame, _ = worker.queue_frame.await_args.args
+    assert isinstance(frame, LanguageSwitchFrame)
+    assert frame.language == "mr"
+
+
+@pytest.mark.asyncio
 async def test_goodbye_pushes_end_worker_after_response(
     service: MahaVistaarDlsLLMService, monkeypatch
 ):

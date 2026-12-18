@@ -205,11 +205,11 @@ export function LanguageConfigList({
         <InfoTip text="The primary language opens the call. Each language keeps its own STT, TTS, and LLM when switching mid-call." />
       </header>
 
-      {langs.length > 1 && onSwitchModeChange && lidDeployed ? (
+      {langs.length > 1 && onSwitchModeChange ? (
         <div className="flex flex-col gap-2" data-testid="language-switch-mode">
           <div className="flex items-center gap-2">
             <span className="text-[13px] font-medium text-v-ink">Language switching</span>
-            <InfoTip text="DLS lets the model switch when the user asks. Audio LID switches from speech before STT. Hybrid uses LID for confident speech, then DLS if the user asks to change language." />
+            <InfoTip text="DLS lets the model switch when the user asks. Audio LID switches from speech before STT. Hybrid runs both: LID can switch from speech, and a later DLS decision overrides to the language DLS names (no-op if already on it)." />
           </div>
           <div
             role="radiogroup"

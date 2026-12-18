@@ -18,6 +18,8 @@ from apps.runtime.services.lid.config import (
     LidSettings,
     agent_switch_mode,
     load_lid_settings,
+    uses_dls,
+    uses_lid_gate,
 )
 from apps.runtime.services.lid.labels import resolve_configured_language
 from apps.runtime.services.lid.processor import LidGateProcessor
@@ -172,6 +174,14 @@ class TestConfig(unittest.TestCase):
             agent_switch_mode({"config": {"language": {"switch_mode": "llm_tool"}}}),
             "dls",
         )
+
+    def test_mode_helpers(self) -> None:
+        self.assertTrue(uses_lid_gate("lid"))
+        self.assertTrue(uses_lid_gate("hybrid"))
+        self.assertFalse(uses_lid_gate("dls"))
+        self.assertTrue(uses_dls("dls"))
+        self.assertTrue(uses_dls("hybrid"))
+        self.assertFalse(uses_dls("lid"))
 
 
 class TestHttpWav(unittest.TestCase):
