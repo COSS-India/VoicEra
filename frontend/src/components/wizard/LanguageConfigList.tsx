@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Input } from "@/components/ui/Field";
 import { InfoTip } from "@/components/ui/Tooltip";
 import { LanguageAddSearch } from "@/components/wizard/LanguageAddSearch";
 import { LanguageCard } from "@/components/wizard/LanguageCard";
@@ -19,6 +20,10 @@ const SWITCH_MODES: { id: LanguageSwitchMode; label: string; needsLid: boolean }
   { id: "hybrid", label: "Hybrid", needsLid: true },
 ];
 
+const LID_MIN_SECONDS_MIN = 0.5;
+const LID_MIN_SECONDS_MAX = 10;
+const LID_MIN_SECONDS_STEP = 0.1;
+
 export interface LanguageConfigListProps {
   langs: string[];
   primaryLang: string;
@@ -30,6 +35,8 @@ export interface LanguageConfigListProps {
   onStackChange: (lang: string, patch: Partial<LanguageStack>) => void;
   switchMode?: LanguageSwitchMode;
   onSwitchModeChange?: (mode: LanguageSwitchMode) => void;
+  lidMinSeconds?: number;
+  onLidMinSecondsChange?: (seconds: number) => void;
   catalogs: WizardCatalogs;
   selectableLanguages: LanguagesMap;
   stackSections?: StackEditorSection[];
@@ -56,6 +63,8 @@ export function LanguageConfigList({
   onStackChange,
   switchMode = "dls",
   onSwitchModeChange,
+  lidMinSeconds = 1.0,
+  onLidMinSecondsChange,
   catalogs,
   selectableLanguages,
   stackSections = ["stt", "llm", "tts"],
@@ -64,6 +73,8 @@ export function LanguageConfigList({
   welcome,
 }: LanguageConfigListProps) {
   const switchOptions = SWITCH_MODES.filter((opt) => !opt.needsLid || lidDeployed);
+  const showLidMinSeconds =
+    (switchMode === "lid" || switchMode === "hybrid") && !!onLidMinSecondsChange;
   const resolvedPrimary = langs.includes(primaryLang) ? primaryLang : (langs[0] ?? "");
   const prevLangCountRef = useRef(langs.length);
   const cardsRef = useRef<HTMLDivElement>(null);
@@ -239,6 +250,40 @@ export function LanguageConfigList({
               );
             })}
           </div>
+          {showLidMinSeconds ? (
+            <label
+              className="flex max-w-xs flex-col gap-1.5"
+              data-testid="lid-min-seconds"
+            >
+              <span className="flex items-center gap-1.5 text-[13px] font-medium text-v-ink">
+                LID min speech
+                <InfoTip text="Audio LID only runs after the user speaks at least this many seconds. Shorter utterances keep the current language." />
+              </span>
+              <div className="flex items-center gap-2">
+                <Input
+                  type="number"
+                  min={LID_MIN_SECONDS_MIN}
+                  max={LID_MIN_SECONDS_MAX}
+                  step={LID_MIN_SECONDS_STEP}
+                  value={lidMinSeconds}
+                  disabled={disabled}
+                  aria-label="Minimum speech seconds for LID"
+                  className="w-24"
+                  onChange={(e) => {
+                    const next = Number(e.target.value);
+                    if (!Number.isFinite(next)) return;
+                    onLidMinSecondsChange(
+                      Math.min(
+                        LID_MIN_SECONDS_MAX,
+                        Math.max(LID_MIN_SECONDS_MIN, next),
+                      ),
+                    );
+                  }}
+                />
+                <span className="text-[12.5px] text-v-muted">seconds</span>
+              </div>
+            </label>
+          ) : null}
         </div>
       ) : null}
 

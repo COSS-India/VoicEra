@@ -34,6 +34,7 @@ from apps.runtime.services.lid import (
     HttpLidBackend,
     LidGateProcessor,
     agent_switch_mode,
+    apply_agent_lid_overrides,
     load_lid_settings,
     uses_lid_gate,
 )
@@ -185,6 +186,7 @@ def build_pipeline_components(
                 else "continuing without audio LID",
             )
         else:
+            lid_settings = apply_agent_lid_overrides(lid_settings, agent)
             logger.info(
                 "LID gate url={}{} min_seconds={} languages={}",
                 lid_settings.url,

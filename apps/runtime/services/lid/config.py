@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from apps.providers.availability import lid_slot_deployed
+
+_MIN_SECONDS_FLOOR = 0.5
+_MIN_SECONDS_CEILING = 10.0
+_MIN_SECONDS_DEFAULT = 1.0
 
 
 @dataclass(frozen=True)
@@ -13,7 +17,7 @@ class LidSettings:
     """HTTP base URL that already includes the API prefix (e.g. ``.../v1``)."""
 
     url: str
-    min_seconds: float = 1.0
+    min_seconds: float = _MIN_SECONDS_DEFAULT
     min_score: float = 0.4
     timeout_seconds: float = 5.0
     path: str = "/audio/lid"
@@ -28,6 +32,10 @@ def _env_float(name: str, default: float) -> float:
         return float(raw)
     except ValueError:
         return default
+
+
+def clamp_lid_min_seconds(value: float) -> float:
+    return max(_MIN_SECONDS_FLOOR, min(_MIN_SECONDS_CEILING, float(value)))
 
 
 def _resolve_base_url() -> tuple[str, str] | None:
@@ -52,7 +60,9 @@ def load_lid_settings() -> LidSettings | None:
 
     return LidSettings(
         url=url,
-        min_seconds=max(0.5, _env_float("LID_MIN_SECONDS", 1.0)),
+        min_seconds=clamp_lid_min_seconds(
+            _env_float("LID_MIN_SECONDS", _MIN_SECONDS_DEFAULT)
+        ),
         min_score=min(1.0, max(0.0, _env_float("LID_MIN_SCORE", 0.4))),
         timeout_seconds=max(1.0, _env_float("LID_TIMEOUT_SECONDS", 5.0)),
         path=path,
@@ -67,16 +77,41 @@ def lid_enabled() -> bool:
 _SWITCH_MODES = frozenset({"lid", "dls", "hybrid"})
 
 
-def agent_switch_mode(agent: dict) -> str:
-    """Return ``lid``, ``dls``, or ``hybrid`` (default ``dls``)."""
+def _agent_language(agent: dict) -> dict | None:
     config = agent.get("config") if isinstance(agent, dict) else None
     language = config.get("language") if isinstance(config, dict) else None
-    if not isinstance(language, dict):
+    return language if isinstance(language, dict) else None
+
+
+def agent_switch_mode(agent: dict) -> str:
+    """Return ``lid``, ``dls``, or ``hybrid`` (default ``dls``)."""
+    language = _agent_language(agent)
+    if language is None:
         return "dls"
     mode = str(language.get("switch_mode") or "dls").strip().lower()
     if mode == "llm_tool":
         mode = "dls"
     return mode if mode in _SWITCH_MODES else "dls"
+
+
+def agent_lid_min_seconds(agent: dict) -> float | None:
+    """Return agent ``lid_min_seconds`` when set; else ``None`` (use env default)."""
+    language = _agent_language(agent)
+    if language is None or "lid_min_seconds" not in language:
+        return None
+    raw = language.get("lid_min_seconds")
+    try:
+        return clamp_lid_min_seconds(float(raw))
+    except (TypeError, ValueError):
+        return None
+
+
+def apply_agent_lid_overrides(settings: LidSettings, agent: dict) -> LidSettings:
+    """Prefer per-agent LID thresholds over deployment env defaults."""
+    min_seconds = agent_lid_min_seconds(agent)
+    if min_seconds is None:
+        return settings
+    return replace(settings, min_seconds=min_seconds)
 
 
 def uses_lid_gate(mode: str) -> bool:

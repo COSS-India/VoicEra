@@ -238,6 +238,8 @@ export interface AgentForm {
   primaryLang: string;
   /** Mid-call language switch: DLS, audio LID, or hybrid. */
   switchMode: "lid" | "dls" | "hybrid";
+  /** Minimum speech seconds before audio LID runs (lid/hybrid only). */
+  lidMinSeconds: number;
   /** Full STT/TTS/LLM stack per configured language — mirrors `config.models[lang]`. */
   languageStacks: Record<string, LanguageStack>;
   /** Which language badge is selected in the stack editor. */
@@ -279,6 +281,7 @@ export const DEFAULT_FORM: AgentForm = {
   langs: ["hi"],
   primaryLang: "hi",
   switchMode: "dls",
+  lidMinSeconds: 1.0,
   languageStacks: { hi: { ...EMPTY_LANGUAGE_STACK } },
   activeLang: "hi",
   bufferMs: 50,

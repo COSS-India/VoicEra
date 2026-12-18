@@ -19,6 +19,12 @@ export function normalizeSwitchMode(
   return value === "lid" || value === "hybrid" ? value : "dls";
 }
 
+export function normalizeLidMinSeconds(value: unknown): number {
+  const n = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(n)) return DEFAULT_FORM.lidMinSeconds;
+  return Math.min(10, Math.max(0.5, n));
+}
+
 export function isAgentModelStack(value: unknown): value is AgentModelStack {
   if (!value || typeof value !== "object") return false;
   const record = value as Record<string, unknown>;
@@ -138,6 +144,7 @@ export function formToAgentCreatePayload(
         primary,
         secondary,
         switch_mode: form.langs.length > 1 ? normalizeSwitchMode(form.switchMode) : "dls",
+        lid_min_seconds: normalizeLidMinSeconds(form.lidMinSeconds),
       },
       models,
       knowledge_base: {
@@ -188,6 +195,7 @@ export function agentToForm(agent: AgentApiResponse): AgentForm {
     langs,
     primaryLang: synced.primaryLang,
     switchMode: normalizeSwitchMode(language.switch_mode),
+    lidMinSeconds: normalizeLidMinSeconds(language.lid_min_seconds),
     languageStacks: synced.languageStacks,
     activeLang: synced.activeLang,
     kbEnabled: Boolean(knowledge_base.enabled),

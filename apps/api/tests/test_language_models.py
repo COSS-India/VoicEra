@@ -101,6 +101,30 @@ def test_language_switch_mode_hybrid():
     )
     validated = validate_agent_config(config)
     assert validated.language.switch_mode == "hybrid"
+    assert validated.language.lid_min_seconds == 1.0
+
+
+def test_language_lid_min_seconds():
+    config = AgentConfigPayload.model_validate(
+        {
+            "prompts": {
+                "system_prompt": "Helpful agent",
+                "greeting_message": "Namaste",
+            },
+            "language": {
+                "primary": "hi",
+                "secondary": ["ml"],
+                "switch_mode": "lid",
+                "lid_min_seconds": 2.5,
+            },
+            "models": {
+                "hi": _openai_stack(language="hi", voice="alloy"),
+                "ml": _openai_stack(language="ml", voice="shimmer"),
+            },
+        }
+    )
+    validated = validate_agent_config(config)
+    assert validated.language.lid_min_seconds == 2.5
 
 
 def test_language_switch_mode_legacy_llm_tool_maps_to_dls():

@@ -65,6 +65,10 @@ export function LanguageProvidersStep({ form, setForm, catalogs }: LanguageProvi
         onStackChange={handleStackChange}
         switchMode={form.switchMode}
         onSwitchModeChange={(mode) => setForm((f) => ({ ...f, switchMode: mode }))}
+        lidMinSeconds={form.lidMinSeconds}
+        onLidMinSecondsChange={(seconds) =>
+          setForm((f) => ({ ...f, lidMinSeconds: seconds }))
+        }
         catalogs={catalogs}
         sections={["languages", "llm", "stt", "tts"]}
         welcome={form.welcome}

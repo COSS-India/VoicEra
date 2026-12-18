@@ -16,7 +16,9 @@ from apps.runtime.services.lid.backends.http import HttpLidBackend
 from apps.providers import availability
 from apps.runtime.services.lid.config import (
     LidSettings,
+    agent_lid_min_seconds,
     agent_switch_mode,
+    apply_agent_lid_overrides,
     load_lid_settings,
     uses_dls,
     uses_lid_gate,
@@ -182,6 +184,31 @@ class TestConfig(unittest.TestCase):
         self.assertTrue(uses_dls("dls"))
         self.assertTrue(uses_dls("hybrid"))
         self.assertFalse(uses_dls("lid"))
+
+    def test_agent_lid_min_seconds_override(self) -> None:
+        self.assertIsNone(agent_lid_min_seconds({}))
+        self.assertEqual(
+            agent_lid_min_seconds(
+                {"config": {"language": {"lid_min_seconds": 2.5}}}
+            ),
+            2.5,
+        )
+        self.assertEqual(
+            agent_lid_min_seconds(
+                {"config": {"language": {"lid_min_seconds": 0.1}}}
+            ),
+            0.5,
+        )
+        base = LidSettings(url="http://x/v1", min_seconds=1.0)
+        overridden = apply_agent_lid_overrides(
+            base,
+            {"config": {"language": {"lid_min_seconds": 3.0}}},
+        )
+        self.assertEqual(overridden.min_seconds, 3.0)
+        self.assertEqual(
+            apply_agent_lid_overrides(base, {}).min_seconds,
+            1.0,
+        )
 
 
 class TestHttpWav(unittest.TestCase):
