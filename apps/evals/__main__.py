@@ -8,9 +8,10 @@ from __future__ import annotations
 import argparse
 import sys
 
+from apps.evals.common import cli as common_cli
 from apps.evals.runs import cli as runs_cli
 
-_REGISTRARS = (runs_cli.register,)
+_REGISTRARS = (runs_cli.register, common_cli.register)
 
 
 def build_parser() -> argparse.ArgumentParser:

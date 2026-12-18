@@ -8,16 +8,26 @@ another run fails.
 
 from __future__ import annotations
 
+import logging
 import re
 from datetime import datetime, timezone
-from typing import Any, get_args
-from urllib.parse import quote
+from typing import Any, NamedTuple, get_args
+from urllib.parse import quote, urlparse
 
 from pydantic import BaseModel
-from pymongo.errors import DuplicateKeyError
+from pymongo.errors import DuplicateKeyError, PyMongoError
 
 from apps.evals.contracts import Finding, Run, TestCall
-from apps.storage.client import build_client, env, storage_bucket
+from apps.storage.client import (
+    STORAGE_ERRORS,
+    build_client,
+    describe_storage_error,
+    env,
+    storage_bucket,
+)
+from apps.storage.sse import sse_put_args
+
+logger = logging.getLogger(__name__)
 
 RUNS = "eval_runs"
 CALLS = "eval_calls"
@@ -34,6 +44,12 @@ _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 
 class StatusConflict(Exception):
     """The run was not in the expected status (or does not exist)."""
+
+
+class PurgeResult(NamedTuple):
+    runs_purged: int
+    runs_failed: int
+    files_deleted: int
 
 
 def _check(*values: str) -> None:
@@ -134,6 +150,97 @@ class EvalStore:
         )
         if result.matched_count != 1:
             raise StatusConflict(f"run {run_id!r} is not {expected!r}")
+
+    # --- files ---
+
+    def put_file(
+        self, run_id: str, call_ref: str, name: str, data: bytes, content_type: str
+    ) -> str:
+        _check(run_id, call_ref, name)
+        key = f"{PREFIX}{run_id}/{call_ref}/{name}"
+        self.s3.put_object(
+            Bucket=self.bucket, Key=key, Body=data, ContentType=content_type, **sse_put_args()
+        )
+        return f"s3://{self.bucket}/{key}"
+
+    def get_file(self, uri: str) -> bytes:
+        parsed = urlparse(uri)
+        key = parsed.path[1:]
+        parts = key.split("/")
+        if (
+            parsed.scheme != "s3"
+            or parsed.netloc != self.bucket
+            or parsed.params
+            or parsed.query
+            or parsed.fragment
+            or len(parts) != 4
+            or parts[0] != PREFIX.rstrip("/")
+        ):
+            raise ValueError(f"not an evals file in this bucket: {uri!r}")
+        _check(*parts[1:])
+        return self.s3.get_object(Bucket=self.bucket, Key=key)["Body"].read()
+
+    # --- retention ---
+
+    def _purge_files(self, run_id: str, dry_run: bool) -> int:
+        count = 0
+        pages = self.s3.get_paginator("list_objects_v2").paginate(
+            Bucket=self.bucket, Prefix=f"{PREFIX}{run_id}/"
+        )
+        for page in pages:
+            objects = [{"Key": o["Key"]} for o in page.get("Contents", [])]
+            if not objects:
+                continue
+            if not dry_run:
+                reply = self.s3.delete_objects(
+                    Bucket=self.bucket, Delete={"Objects": objects, "Quiet": True}
+                )
+                if reply.get("Errors"):
+                    raise RuntimeError(f"could not delete {len(reply['Errors'])} files")
+            count += len(objects)
+        return count
+
+    def purge(self, cutoff: datetime, stuck_cutoff: datetime, dry_run: bool = False) -> PurgeResult:
+        """Delete runs created before ``cutoff``, with their records and files.
+
+        A run still ``running`` is purged only once created before ``stuck_cutoff``
+        (presumed crashed). Each run is claimed first (``purging: True``, outside
+        ``doc``), so it can no longer change status; a run whose claim is lost is
+        skipped. Files go next. If anything fails the record stays claimed and the
+        next purge retries it. A dry run claims and deletes nothing and counts.
+        """
+        eligible = {
+            "created_at": {"$lt": cutoff},
+            "$or": [
+                {"doc.status": {"$ne": "running"}},
+                {"created_at": {"$lt": stuck_cutoff}},
+                {"purging": True},
+            ],
+        }
+        purged = failed = files = 0
+        for run_id in [r["_id"] for r in self.db[RUNS].find(eligible)]:
+            try:
+                _check(run_id)
+                if not dry_run:
+                    claim = self.db[RUNS].update_one({"_id": run_id, **eligible}, {"$set": {"purging": True}})
+                    if claim.matched_count != 1:
+                        continue
+                files += self._purge_files(run_id, dry_run)
+            except (*STORAGE_ERRORS, PyMongoError, ValueError, RuntimeError) as exc:
+                logger.error("Purge of run %r failed: %s", run_id, describe_storage_error(exc))
+                failed += 1
+                continue
+            if not dry_run:
+                try:
+                    self.db[CALLS].delete_many({"run_id": run_id})
+                    self.db[FINDINGS].delete_many({"run_id": run_id})
+                    self.db[RUNS].delete_one({"_id": run_id})
+                except PyMongoError as exc:
+                    logger.error("Purge of run %r records failed: %s", run_id, exc)
+                    failed += 1
+                    continue
+            purged += 1
+        return PurgeResult(purged, failed, files)
 
 
 def mongodb_uri() -> str:
