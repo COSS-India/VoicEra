@@ -43,13 +43,13 @@ Tests that call a real staging instance are marked `staging` and deselected by d
 
 From the repo root:
 
+- `make evals-setup` creates the Python 3.11 venvs (`~/.venvs/evals` and `~/.venvs/api`) with `uv`.
 - `make evals-test` runs the evals and API tests and the schema check.
 - `make evals-smoke` runs smoke checks for contracts, config and the target client (no network).
-- `make evals-stub` starts a stand-in target API on 127.0.0.1:8765 (Ctrl+C stops).
 - `make evals-target-local [CALL_ID=...]` runs `TargetClient` against the local stack.
 - `make evals-target-staging CALL_ID=... [AGENT_ID=...]` runs `TargetClient` against staging.
 
-Use Python 3.11, as CI does: `make evals-test PYTHON=~/.venvs/evals/bin/python API_PYTHON=~/.venvs/api/bin/python`.
+The `evals-*` targets default to `~/.venvs/evals/bin/python` and `~/.venvs/api/bin/python` (matching CI); override with `PYTHON=...` / `API_PYTHON=...`.
 
 `evals-target-*` need `make application-up`. `target_local.py` and `target_staging.py` ask for logins with hidden passwords. The staging target leaves one `in_progress` call on staging.
 
