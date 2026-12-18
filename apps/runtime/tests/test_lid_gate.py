@@ -279,7 +279,8 @@ class TestProcessorGating(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(switches[0].language, "kn")
         audio_idxs = [i for i, f in enumerate(pushed) if isinstance(f, InputAudioRawFrame)]
         self.assertTrue(audio_idxs)
-        self.assertGreater(pushed.index(switches[0]), audio_idxs[0])
+        # Switch must precede audio so LLM/X-Language update before ASR/completion.
+        self.assertLess(pushed.index(switches[0]), audio_idxs[0])
 
     async def test_failure_passthrough_without_switch(self) -> None:
         switcher = _FakeSwitcher("hi")
