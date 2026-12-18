@@ -29,6 +29,7 @@ def sample(model, name, **changes):
 class FakeColl:
     def __init__(self):
         self.docs: dict[str, dict] = {}
+        self.indexes: list = []
 
     @staticmethod
     def _get(rec, path):
@@ -82,13 +83,21 @@ class FakeColl:
         return _Cursor(r for r in self.docs.values() if self._match(r, flt))
 
     def delete_many(self, flt):
+        before = len(self.docs)
         self.docs = {k: r for k, r in self.docs.items() if not self._match(r, flt)}
+        return SimpleNamespace(deleted_count=before - len(self.docs))
 
     def delete_one(self, flt):
         self.docs.pop(flt["_id"], None)
 
+    def insert_one(self, doc):
+        self.docs[f"__id_{len(self.docs)}"] = dict(doc)
+
+    def count_documents(self, flt):
+        return sum(1 for r in self.docs.values() if self._match(r, flt))
+
     def create_index(self, key):
-        pass
+        self.indexes.append(key)
 
 
 class _Cursor(list):
@@ -418,4 +427,22 @@ def test_purge_command_exit_codes(monkeypatch, capsys, failed, code):
     args = argparse.Namespace(dry_run=True)
     assert cli.purge(args) == code
     assert calls[0][1] is True
-    assert "Would purge 3 runs" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "Would purge 3 runs" in out and "0 call-log entries" in out
+
+
+def test_purge_extcalls_by_age_and_dry_run(store):
+    for run_id, age in (("r1", 100), (None, 100), ("r2", 1)):
+        store.log_external_call(
+            run_id=run_id, service="target_api", data_type="metrics",
+            bytes_out=0, bytes_in=1, started_at=now_minus(age), ms=1, status="200",
+        )
+    assert purge(store, dry_run=True) == PurgeResult(0, 0, 0, 2)
+    assert len(store.db[st.EXTCALLS].docs) == 3
+    assert purge(store) == PurgeResult(0, 0, 0, 2)
+    assert [d["run_id"] for d in store.db[st.EXTCALLS].docs.values()] == ["r2"]
+
+
+def test_ensure_indexes_creates_extcalls_index(store):
+    store.ensure_indexes()
+    assert [("run_id", 1), ("started_at", 1)] in store.db[st.EXTCALLS].indexes

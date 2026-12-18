@@ -15,6 +15,7 @@ import httpx
 from loguru import logger
 
 from apps.evals.common.config import EvalConfig
+from apps.evals.common.extcall_log import external_call
 from apps.evals.common.safety import TargetRefusedError, check_target
 from apps.evals.contracts import Target
 from apps.runtime.services.backend import BackendError, backend_client
@@ -65,11 +66,18 @@ class TargetClient:
     """Async client for one target agent. Build it with :meth:`open`."""
 
     def __init__(
-        self, target: Target, http: httpx.AsyncClient, retry_delays_s: list[float]
+        self,
+        target: Target,
+        http: httpx.AsyncClient,
+        retry_delays_s: list[float],
+        store: Any,
+        run_id: str | None = None,
     ) -> None:
         self.target = target
         self._http = http
         self._retry_delays_s = list(retry_delays_s)
+        self._store = store
+        self._run_id = run_id
 
     @classmethod
     async def open(
@@ -77,6 +85,8 @@ class TargetClient:
         target: Target,
         config: EvalConfig,
         *,
+        store: Any,
+        run_id: str | None = None,
         backend: Any = None,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> TargetClient:
@@ -90,7 +100,7 @@ class TargetClient:
             follow_redirects=False,
             transport=transport,
         )
-        return cls(target, http, config.limits.target_api.retry_delays_s)
+        return cls(target, http, config.limits.target_api.retry_delays_s, store, run_id)
 
     async def aclose(self) -> None:
         await self._http.aclose()
@@ -109,22 +119,31 @@ class TargetClient:
         method: str,
         path: str,
         *,
+        data_type: str,
         json: Any = None,
         retry_connect_only: bool = False,
     ) -> httpx.Response | None:
         """Send one request with retries. None on 404."""
         retry = "connect" if retry_connect_only else "all"
         for delay in self._retry_delays_s:
-            result = await self._attempt(method, path, json, retry)
+            result = await self._attempt(method, path, data_type, json, retry)
             if result is not _RETRY:
                 return result
             await asyncio.sleep(delay)
-        return await self._attempt(method, path, json, "none")
+        return await self._attempt(method, path, data_type, json, "none")
 
-    async def _attempt(self, method: str, path: str, json: Any, retry: str) -> Any:
+    async def _attempt(
+        self, method: str, path: str, data_type: str, json: Any, retry: str
+    ) -> Any:
         """One request: a response, None (404), or ``_RETRY``."""
+        request = self._http.build_request(method, path, json=json)
         try:
-            response = await self._http.request(method, path, json=json)
+            async with external_call(
+                self._store, self._run_id, "target_api", data_type, len(request.content)
+            ) as call:
+                response = await self._http.send(request)
+                call.status = str(response.status_code)
+                call.bytes_in = len(response.content)
         except httpx.TransportError as exc:
             name = type(exc).__name__
             if retry != "none" and _retry_error(exc, retry == "connect"):
@@ -147,20 +166,21 @@ class TargetClient:
             return _RETRY
         raise TargetApiError(f"{label} failed: {status}")
 
-    async def _must(self, path: str) -> httpx.Response:
-        response = await self._request("GET", path)
+    async def _must(self, path: str, *, data_type: str) -> httpx.Response:
+        response = await self._request("GET", path, data_type=data_type)
         if response is None:
             raise TargetApiError(f"GET {path} failed: 404")
         return response
 
     async def get_agent(self) -> dict:
         path = f"/agents/{self.target.agent_id}"
-        return _json(await self._must(path), f"GET {path}")
+        return _json(await self._must(path, data_type="agent_record"), f"GET {path}")
 
     async def register_web_call(self) -> str:
         response = await self._request(
             "POST",
             "/calls/web",
+            data_type="call_registration",
             json={"agent_id": self.target.agent_id},
             retry_connect_only=True,
         )
@@ -173,19 +193,23 @@ class TargetClient:
 
     async def get_call(self, call_id: str) -> dict:
         path = f"/calls/{call_id}"
-        return _json(await self._must(path), f"GET {path}")
+        return _json(await self._must(path, data_type="call_record"), f"GET {path}")
 
     async def get_transcript(self, call_id: str) -> str | None:
-        response = await self._request("GET", f"/calls/{call_id}/transcript")
+        response = await self._request(
+            "GET", f"/calls/{call_id}/transcript", data_type="transcript"
+        )
         return None if response is None else response.text
 
     async def get_metrics(self, call_id: str) -> dict | None:
         path = f"/calls/{call_id}/metrics"
-        response = await self._request("GET", path)
+        response = await self._request("GET", path, data_type="metrics")
         return None if response is None else _json(response, f"GET {path}")
 
     async def get_recording(self, call_id: str) -> bytes | None:
-        response = await self._request("GET", f"/calls/{call_id}/recording")
+        response = await self._request(
+            "GET", f"/calls/{call_id}/recording", data_type="recording"
+        )
         return None if response is None else response.content
 
     def check_agent(self, agent: dict) -> None:

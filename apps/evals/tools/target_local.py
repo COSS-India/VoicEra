@@ -12,6 +12,7 @@ import dataclasses
 import getpass
 import os
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -58,6 +59,7 @@ async def login_and_store_token() -> tuple[str, list[dict], str]:
 
 async def main(call_id: str | None) -> None:
     from apps.evals.common.config import AllowEntry, AllowList, load_config
+    from apps.evals.common.storage import EXTCALLS, open_store
     from apps.evals.common.target_client import TargetClient, TargetRefusedError
     from apps.evals.contracts import Target
 
@@ -73,6 +75,12 @@ async def main(call_id: str | None) -> None:
         os.environ["API_BASE_URL"] = API + "/api/v1"
         os.environ["INTERNAL_API_KEY"] = env_value("INTERNAL_API_KEY")
         os.environ["EVAL_ORG_ID"] = org
+        for s in ("HOST", "PORT", "USER", "PASSWORD", "DATABASE"):
+            os.environ.setdefault(f"MONGODB_{s}", env_value(f"MONGODB_{s}"))
+        for s in ("AUTH_SOURCE", "AUTH_MECHANISM"):
+            os.environ.setdefault(f"MONGODB_{s}", env_value(f"MONGODB_{s}"))
+        started = datetime.now(timezone.utc)
+        store = open_store()
 
         target = Target(
             target_id="local-stack",
@@ -85,7 +93,7 @@ async def main(call_id: str | None) -> None:
         )
         cfg = load_config()
         try:
-            await TargetClient.open(target, cfg)
+            await TargetClient.open(target, cfg, store=store)
         except TargetRefusedError as exc:
             print("2. not on allow-list ->", type(exc).__name__, exc)
 
@@ -102,7 +110,7 @@ async def main(call_id: str | None) -> None:
                 ]
             ),
         )
-        async with await TargetClient.open(target, cfg) as client:
+        async with await TargetClient.open(target, cfg, store=store) as client:
             print("3. opened ->", client)
             agent = await client.get_agent()
             client.check_agent(agent)
@@ -129,6 +137,8 @@ async def main(call_id: str | None) -> None:
                 "7. missing call ->",
                 await client.get_transcript("000000000000000000000000"),
             )
+        count = store.db[EXTCALLS].count_documents({"started_at": {"$gte": started}})
+        print(f"call log: {count} entries")
     finally:
         async with httpx.AsyncClient(base_url=API + "/api/v1") as api:
             r = await api.delete(
