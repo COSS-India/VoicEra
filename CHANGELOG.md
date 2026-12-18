@@ -153,7 +153,7 @@ several subsystems are new.
   target allow-list from YAML files in `config/`, with a config version that
   changes with any edit and a code version from `GIT_SHA` or git. The allow-list
   starts empty, so nothing can be called until an entry is added.
-- **Evals storage** (FN-4) — run, call and finding records.
+- **Evals storage** (FN-4) — run, call and finding records and call files, with `python -m apps.evals purge` deleting runs past `retention_days`.
 
 ### Changed
 
