@@ -173,24 +173,20 @@ class LidGateProcessor(FrameProcessor):
                 self._active_language(),
             )
 
-        # Apply STT language before ASR so the buffered utterance is not raced
-        # against a queued LanguageSwitchFrame.
-        switched = False
+        # Switch STT/LLM/TTS before ASR. STT must be live for this utterance;
+        # LanguageSwitchFrame must reach the LLM (Bharat X-Language) before
+        # handle_stop can start the same-turn completion.
         if language and language in self._configured_set and language != self._active_language():
             logger.info("LID: switching pipeline language → {}", language)
             apply = getattr(self._stt_switcher, "apply_language", None)
             if apply is not None:
-                switched = bool(await apply(language))
-            else:
-                switched = True
-
-        await self._send_full_audio_to_stt(frames)
-
-        if switched and language:
+                await apply(language)
             await self.push_frame(
                 LanguageSwitchFrame(language=language),
                 FrameDirection.DOWNSTREAM,
             )
+
+        await self._send_full_audio_to_stt(frames)
 
     async def _identify_language(
         self,

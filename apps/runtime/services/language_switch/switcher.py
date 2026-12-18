@@ -140,6 +140,12 @@ class ModelLLMSwitcher(_LanguageRoutingMixin, LLMSwitcher):
     async def _after_language_applied(self, language: str) -> None:
         if self._context is not None:
             self._sync_registered_tool_handlers(self._context.tools)
+        # Marker DLS LLMs keep a local language; LID/tool switches never reach
+        # them as frames, so mirror the pipeline language onto every member.
+        for llm in self.llms:
+            sync = getattr(llm, "sync_external_language", None)
+            if callable(sync):
+                sync(language)
 
     async def process_frame(self, frame: Any, direction: FrameDirection) -> None:
         if isinstance(frame, LanguageSwitchFrame):

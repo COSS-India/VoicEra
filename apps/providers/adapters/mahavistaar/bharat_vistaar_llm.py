@@ -6,6 +6,7 @@ import json
 import time
 import uuid
 from collections.abc import AsyncIterator
+from dataclasses import dataclass
 from typing import Any, Optional
 
 import httpx
@@ -24,7 +25,6 @@ from pipecat.utils.tracing.service_decorators import traced_llm
 
 from apps.providers.adapters.mahavistaar_dls.language_markers import (
     canonical_to_wire,
-    extract_lang_marker,
     flush_speakable,
     strip_lang_marker_for_tts,
     wire_to_canonical,
@@ -50,27 +50,45 @@ def build_chat_messages(context: LLMContext) -> list[dict[str, str]]:
     return messages
 
 
-def parse_bharat_vistaar_voice_delta(content: str) -> tuple[str, bool]:
-    """Extract spoken text from Bharat Vistaar SSE delta.content.
+@dataclass(frozen=True)
+class BharatVoiceDelta:
+    """One decoded ``delta.content`` object from a Bharat Vistaar SSE chunk."""
 
-    Production returns JSON objects like
-    ``{"audio": "...", "end_interaction": false, "language": "en"}``.
-    The API may also send plain text deltas; accept both shapes.
+    audio: str = ""
+    end_interaction: bool = False
+    switch_language: str | None = None
+
+
+def parse_bharat_vistaar_voice_delta(content: str) -> BharatVoiceDelta:
+    """Decode a Bharat Vistaar ``delta.content`` value.
+
+    A language change arrives first as
+    ``{"type": "language_switch", "language": "kn"}``.
+    Spoken text follows as
+    ``{"type": "audio", "audio": "...", "end_interaction": false}``.
+    ``audio`` is cumulative. Plain text and the older audio object (no ``type``)
+    are still accepted.
     """
     text = (content or "").strip()
     if not text:
-        return "", False
+        return BharatVoiceDelta()
     if not text.startswith("{"):
-        return text, False
+        return BharatVoiceDelta(audio=text)
     try:
         payload = json.loads(text)
     except json.JSONDecodeError:
-        return text, False
+        return BharatVoiceDelta(audio=text)
     if not isinstance(payload, dict):
-        return text, False
+        return BharatVoiceDelta(audio=text)
+    event_type = str(payload.get("type") or "").strip().lower()
+    if event_type == "language_switch":
+        language = str(payload.get("language") or "").strip().lower()
+        return BharatVoiceDelta(switch_language=language or None)
     audio = str(payload.get("audio") or "").strip()
-    end_interaction = bool(payload.get("end_interaction"))
-    return audio, end_interaction
+    return BharatVoiceDelta(
+        audio=audio,
+        end_interaction=bool(payload.get("end_interaction")),
+    )
 
 
 def bharat_vistaar_audio_suffix(audio_text: str, last_audio: str) -> tuple[str, str]:
@@ -161,18 +179,31 @@ class BharatVistaarLLMService(MahaVistaarCallEndingMixin, LLMService):
     def can_generate_metrics(self) -> bool:
         return True
 
-    async def _emit_language_switch_if_needed(self, raw_text: str) -> None:
-        """Switch STT/TTS when the reply names a new voice. Same marker path as Vistaar DLS."""
-        wire = extract_lang_marker(raw_text)
-        if not wire:
-            return
-        self._source_lang = canonical_to_wire(wire)
-        canonical = wire_to_canonical(wire)
-        if self._active_lang == canonical:
+    def sync_external_language(self, language: str) -> None:
+        """Mirror LID/tool switches into marker state and the next X-Language header."""
+        canonical = (language or "").strip()
+        if not canonical:
             return
         self._active_lang = canonical
-        frame = LanguageSwitchFrame(language=canonical)
-        await self.pipeline_worker.queue_frame(frame, FrameDirection.DOWNSTREAM)
+        self._source_lang = canonical_to_wire(canonical)
+
+    async def _switch_language(self, wire: str) -> None:
+        """Follow a ``language_switch`` event. Next turn sends that wire code."""
+        wire = (wire or "").strip().lower()
+        if not wire:
+            return
+        canonical = wire_to_canonical(wire)
+        self._source_lang = canonical_to_wire(canonical)
+        if not canonical or self._active_lang == canonical:
+            return
+        self._active_lang = canonical
+        worker = getattr(self, "pipeline_worker", None)
+        if worker is None:
+            return
+        await worker.queue_frame(
+            LanguageSwitchFrame(language=canonical),
+            FrameDirection.DOWNSTREAM,
+        )
         logger.info(
             "Bharat Vistaar queued LanguageSwitchFrame language={} wire={}",
             canonical,
@@ -236,7 +267,6 @@ class BharatVistaarLLMService(MahaVistaarCallEndingMixin, LLMService):
                 first_chunk = False
                 await self.stop_ttfb_metrics()
             parts.append(chunk)
-            await self._emit_language_switch_if_needed("".join(parts))
             self._stream_hold += chunk
             speakable, self._stream_hold = flush_speakable(self._stream_hold)
             tts_text = strip_goodbye_for_tts(strip_lang_marker_for_tts(speakable))
@@ -342,18 +372,18 @@ class BharatVistaarLLMService(MahaVistaarCallEndingMixin, LLMService):
                     if not content:
                         continue
 
-                    audio_text, end_interaction = parse_bharat_vistaar_voice_delta(
-                        content
-                    )
-                    if end_interaction:
+                    delta = parse_bharat_vistaar_voice_delta(content)
+                    if delta.switch_language:
+                        await self._switch_language(delta.switch_language)
+                    if delta.end_interaction:
                         self._stream_end_interaction = True
                         logger.info("Bharat Vistaar end_interaction=true")
-                    if not audio_text:
+                    if not delta.audio:
                         continue
 
-                    final_audio = audio_text
+                    final_audio = delta.audio
                     new_spoken, last_audio = bharat_vistaar_audio_suffix(
-                        audio_text, last_audio
+                        delta.audio, last_audio
                     )
                     if not new_spoken:
                         continue

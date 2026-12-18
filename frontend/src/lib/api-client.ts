@@ -100,6 +100,10 @@ export async function listLlmProviders(): Promise<ProviderList> {
   return apiFetch<ProviderList>("/configuration/llm");
 }
 
+export async function getLidAvailability(): Promise<{ deployed: boolean }> {
+  return apiFetch<{ deployed: boolean }>("/configuration/lid");
+}
+
 export async function listTelephonyProviders(): Promise<ProviderList> {
   return apiFetch<ProviderList>("/configuration/telephony");
 }

@@ -34,7 +34,9 @@ from apps.runtime.services.lid import (
     HttpLidBackend,
     LidGateProcessor,
     agent_switch_mode,
+    apply_agent_lid_overrides,
     load_lid_settings,
+    uses_lid_gate,
 )
 from apps.runtime.services.pipecat.call_ending import configure_call_ending
 from apps.runtime.services.pipecat.config import PipelineConfig
@@ -170,17 +172,21 @@ def build_pipeline_components(
         vad_switcher,
     ]
 
-    # Optional audio LID gate before STT when agent asks for switch_mode=lid.
+    # Optional audio LID gate before STT for lid and hybrid agents.
     agent_langs = configured_languages(agent)
     switch_mode = agent_switch_mode(agent)
-    if switch_mode == "lid" and len(agent_langs) > 1:
+    if uses_lid_gate(switch_mode) and len(agent_langs) > 1:
         lid_settings = load_lid_settings()
         if lid_settings is None:
             logger.warning(
-                "switch_mode=lid but no LID slot is deployed on model-server; "
-                "continuing without audio LID"
+                "switch_mode={} but no LID slot is deployed on model-server; {}",
+                switch_mode,
+                "continuing with DLS"
+                if switch_mode == "hybrid"
+                else "continuing without audio LID",
             )
         else:
+            lid_settings = apply_agent_lid_overrides(lid_settings, agent)
             logger.info(
                 "LID gate url={}{} min_seconds={} languages={}",
                 lid_settings.url,

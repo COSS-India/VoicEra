@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Input } from "@/components/ui/Field";
 import { InfoTip } from "@/components/ui/Tooltip";
 import { LanguageAddSearch } from "@/components/wizard/LanguageAddSearch";
 import { LanguageCard } from "@/components/wizard/LanguageCard";
@@ -11,7 +12,17 @@ import { EMPTY_LANGUAGE_STACK, type LanguageStack } from "@/lib/language-stacks"
 import type { WizardCatalogs } from "@/lib/use-wizard-catalogs";
 import type { LanguagesMap } from "@/lib/catalog-types";
 
-export type LanguageSwitchMode = "lid" | "llm_tool";
+export type LanguageSwitchMode = "lid" | "dls" | "hybrid";
+
+const SWITCH_MODES: { id: LanguageSwitchMode; label: string; needsLid: boolean }[] = [
+  { id: "dls", label: "DLS", needsLid: false },
+  { id: "lid", label: "Audio LID", needsLid: true },
+  { id: "hybrid", label: "Hybrid", needsLid: true },
+];
+
+const LID_MIN_SECONDS_MIN = 0.5;
+const LID_MIN_SECONDS_MAX = 10;
+const LID_MIN_SECONDS_STEP = 0.1;
 
 export interface LanguageConfigListProps {
   langs: string[];
@@ -24,11 +35,15 @@ export interface LanguageConfigListProps {
   onStackChange: (lang: string, patch: Partial<LanguageStack>) => void;
   switchMode?: LanguageSwitchMode;
   onSwitchModeChange?: (mode: LanguageSwitchMode) => void;
+  lidMinSeconds?: number;
+  onLidMinSecondsChange?: (seconds: number) => void;
   catalogs: WizardCatalogs;
   selectableLanguages: LanguagesMap;
   stackSections?: StackEditorSection[];
   allowMultipleExpanded?: boolean;
   disabled?: boolean;
+  /** Show Audio LID and Hybrid only when the LID slot is deployed. */
+  lidDeployed?: boolean;
   /** The agent's greeting. When passed, each voice gets a play button that speaks it. */
   welcome?: string;
 }
@@ -46,14 +61,20 @@ export function LanguageConfigList({
   onPrimaryLangChange,
   onActiveLangChange,
   onStackChange,
-  switchMode = "llm_tool",
+  switchMode = "dls",
   onSwitchModeChange,
+  lidMinSeconds = 1.0,
+  onLidMinSecondsChange,
   catalogs,
   selectableLanguages,
   stackSections = ["stt", "llm", "tts"],
   disabled,
+  lidDeployed = false,
   welcome,
 }: LanguageConfigListProps) {
+  const switchOptions = SWITCH_MODES.filter((opt) => !opt.needsLid || lidDeployed);
+  const showLidMinSeconds =
+    (switchMode === "lid" || switchMode === "hybrid") && !!onLidMinSecondsChange;
   const resolvedPrimary = langs.includes(primaryLang) ? primaryLang : (langs[0] ?? "");
   const prevLangCountRef = useRef(langs.length);
   const cardsRef = useRef<HTMLDivElement>(null);
@@ -199,19 +220,14 @@ export function LanguageConfigList({
         <div className="flex flex-col gap-2" data-testid="language-switch-mode">
           <div className="flex items-center gap-2">
             <span className="text-[13px] font-medium text-v-ink">Language switching</span>
-            <InfoTip text="Audio LID detects the spoken language before STT. LLM tool lets the model call switch_language when the user asks to change language." />
+            <InfoTip text="DLS lets the model switch when the user asks. Audio LID switches from speech before STT. Hybrid runs both: LID can switch from speech, and a later DLS decision overrides to the language DLS names (no-op if already on it)." />
           </div>
           <div
             role="radiogroup"
             aria-label="Language switching"
             className="inline-flex w-fit rounded-v-sm border border-v-line bg-v-soft/40 p-0.5"
           >
-            {(
-              [
-                { id: "lid", label: "Audio LID" },
-                { id: "llm_tool", label: "LLM tool" },
-              ] as const
-            ).map((opt) => {
+            {switchOptions.map((opt) => {
               const selected = switchMode === opt.id;
               return (
                 <button
@@ -234,6 +250,40 @@ export function LanguageConfigList({
               );
             })}
           </div>
+          {showLidMinSeconds ? (
+            <label
+              className="flex max-w-xs flex-col gap-1.5"
+              data-testid="lid-min-seconds"
+            >
+              <span className="flex items-center gap-1.5 text-[13px] font-medium text-v-ink">
+                LID min speech
+                <InfoTip text="Audio LID only runs after the user speaks at least this many seconds. Shorter utterances keep the current language." />
+              </span>
+              <div className="flex items-center gap-2">
+                <Input
+                  type="number"
+                  min={LID_MIN_SECONDS_MIN}
+                  max={LID_MIN_SECONDS_MAX}
+                  step={LID_MIN_SECONDS_STEP}
+                  value={lidMinSeconds}
+                  disabled={disabled}
+                  aria-label="Minimum speech seconds for LID"
+                  className="w-24"
+                  onChange={(e) => {
+                    const next = Number(e.target.value);
+                    if (!Number.isFinite(next)) return;
+                    onLidMinSecondsChange(
+                      Math.min(
+                        LID_MIN_SECONDS_MAX,
+                        Math.max(LID_MIN_SECONDS_MIN, next),
+                      ),
+                    );
+                  }}
+                />
+                <span className="text-[12.5px] text-v-muted">seconds</span>
+              </div>
+            </label>
+          ) : null}
         </div>
       ) : null}
 

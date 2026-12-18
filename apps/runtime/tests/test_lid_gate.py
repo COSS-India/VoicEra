@@ -16,8 +16,12 @@ from apps.runtime.services.lid.backends.http import HttpLidBackend
 from apps.providers import availability
 from apps.runtime.services.lid.config import (
     LidSettings,
+    agent_lid_min_seconds,
     agent_switch_mode,
+    apply_agent_lid_overrides,
     load_lid_settings,
+    uses_dls,
+    uses_lid_gate,
 )
 from apps.runtime.services.lid.labels import resolve_configured_language
 from apps.runtime.services.lid.processor import LidGateProcessor
@@ -155,14 +159,55 @@ class TestConfig(unittest.TestCase):
         availability.clear_deployed_cache()
 
     def test_agent_switch_mode(self) -> None:
-        self.assertEqual(agent_switch_mode({}), "llm_tool")
+        self.assertEqual(agent_switch_mode({}), "dls")
         self.assertEqual(
             agent_switch_mode({"config": {"language": {"switch_mode": "lid"}}}),
             "lid",
         )
         self.assertEqual(
+            agent_switch_mode({"config": {"language": {"switch_mode": "hybrid"}}}),
+            "hybrid",
+        )
+        self.assertEqual(
             agent_switch_mode({"config": {"language": {"switch_mode": "nope"}}}),
-            "llm_tool",
+            "dls",
+        )
+        self.assertEqual(
+            agent_switch_mode({"config": {"language": {"switch_mode": "llm_tool"}}}),
+            "dls",
+        )
+
+    def test_mode_helpers(self) -> None:
+        self.assertTrue(uses_lid_gate("lid"))
+        self.assertTrue(uses_lid_gate("hybrid"))
+        self.assertFalse(uses_lid_gate("dls"))
+        self.assertTrue(uses_dls("dls"))
+        self.assertTrue(uses_dls("hybrid"))
+        self.assertFalse(uses_dls("lid"))
+
+    def test_agent_lid_min_seconds_override(self) -> None:
+        self.assertIsNone(agent_lid_min_seconds({}))
+        self.assertEqual(
+            agent_lid_min_seconds(
+                {"config": {"language": {"lid_min_seconds": 2.5}}}
+            ),
+            2.5,
+        )
+        self.assertEqual(
+            agent_lid_min_seconds(
+                {"config": {"language": {"lid_min_seconds": 0.1}}}
+            ),
+            0.5,
+        )
+        base = LidSettings(url="http://x/v1", min_seconds=1.0)
+        overridden = apply_agent_lid_overrides(
+            base,
+            {"config": {"language": {"lid_min_seconds": 3.0}}},
+        )
+        self.assertEqual(overridden.min_seconds, 3.0)
+        self.assertEqual(
+            apply_agent_lid_overrides(base, {}).min_seconds,
+            1.0,
         )
 
 
@@ -234,7 +279,8 @@ class TestProcessorGating(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(switches[0].language, "kn")
         audio_idxs = [i for i, f in enumerate(pushed) if isinstance(f, InputAudioRawFrame)]
         self.assertTrue(audio_idxs)
-        self.assertGreater(pushed.index(switches[0]), audio_idxs[0])
+        # Switch must precede audio so LLM/X-Language update before ASR/completion.
+        self.assertLess(pushed.index(switches[0]), audio_idxs[0])
 
     async def test_failure_passthrough_without_switch(self) -> None:
         switcher = _FakeSwitcher("hi")

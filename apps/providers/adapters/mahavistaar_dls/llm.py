@@ -95,6 +95,12 @@ class MahaVistaarDlsLLMService(MahaVistaarCallEndingMixin, LLMService):
     def can_generate_metrics(self) -> bool:
         return True
 
+    def sync_external_language(self, language: str) -> None:
+        """Mirror LID/tool switches so marker DLS does not suppress a needed emit."""
+        canonical = (language or "").strip()
+        if canonical:
+            self._active_lang = canonical
+
     async def _emit_language_switch_if_needed(self, raw_text: str) -> None:
         wire = extract_lang_marker(raw_text)
         if not wire:

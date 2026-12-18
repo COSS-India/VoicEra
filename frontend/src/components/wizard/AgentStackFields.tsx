@@ -24,6 +24,8 @@ interface AgentStackFieldsProps {
   onStackChange: (lang: string, patch: Partial<LanguageStack>) => void;
   switchMode?: LanguageSwitchMode;
   onSwitchModeChange?: (mode: LanguageSwitchMode) => void;
+  lidMinSeconds?: number;
+  onLidMinSecondsChange?: (seconds: number) => void;
   catalogs: WizardCatalogs;
   sections?: StackFieldsSection[];
   allowMultipleExpanded?: boolean;
@@ -54,6 +56,8 @@ export function AgentStackFields({
   onStackChange,
   switchMode,
   onSwitchModeChange,
+  lidMinSeconds,
+  onLidMinSecondsChange,
   catalogs,
   sections = ALL_SECTIONS,
   allowMultipleExpanded,
@@ -90,6 +94,9 @@ export function AgentStackFields({
             onStackChange={onStackChange}
             switchMode={switchMode}
             onSwitchModeChange={onSwitchModeChange}
+            lidMinSeconds={lidMinSeconds}
+            onLidMinSecondsChange={onLidMinSecondsChange}
+            lidDeployed={catalogs.lidDeployed}
             catalogs={catalogs}
             selectableLanguages={selectableLanguages}
             stackSections={stackSections}
