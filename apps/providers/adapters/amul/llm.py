@@ -20,7 +20,7 @@ from pipecat.processors.frame_processor import FrameDirection
 from pipecat.services.llm_service import LLMService
 from pipecat.utils.tracing.service_decorators import traced_llm
 
-from apps.providers.adapters.kenpath_dls.language_markers import (
+from apps.providers.adapters.mahavistaar_dls.language_markers import (
     extract_lang_marker,
     flush_speakable,
     strip_lang_marker_for_tts,
