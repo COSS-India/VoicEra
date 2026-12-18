@@ -179,6 +179,14 @@ class BharatVistaarLLMService(MahaVistaarCallEndingMixin, LLMService):
     def can_generate_metrics(self) -> bool:
         return True
 
+    def sync_external_language(self, language: str) -> None:
+        """Mirror LID/tool switches into marker state and the next X-Language header."""
+        canonical = (language or "").strip()
+        if not canonical:
+            return
+        self._active_lang = canonical
+        self._source_lang = canonical_to_wire(canonical)
+
     async def _switch_language(self, wire: str) -> None:
         """Follow a ``language_switch`` event. Next turn sends that wire code."""
         wire = (wire or "").strip().lower()

@@ -583,6 +583,70 @@ def _attach_bharat_stream(service: BharatVistaarLLMService, payload: bytes) -> N
     service._client = mock_client
 
 
+def test_bharat_sync_external_language_updates_source_and_active():
+    service = BharatVistaarLLMService(
+        private_key=_TEST_PRIVATE_KEY,
+        base_url=DEFAULT_BHARAT_VISTAAR_DEV_URL,
+        completions_path=BHARAT_VISTAAR_DEV_PATH,
+        model=BHARAT_VISTAAR_DEV_MODEL,
+        source_lang="or",
+    )
+    service.sync_external_language("hi")
+    assert service._active_lang == "hi"
+    assert service._source_lang == "hi"
+
+
+@pytest.mark.asyncio
+async def test_bharat_external_sync_skips_same_language_switch_event(monkeypatch):
+    """After LID switches to hi, a matching language_switch event is a no-op."""
+    monkeypatch.setattr(jwt, "encode", lambda *args, **kwargs: "bharat-token")
+    service = BharatVistaarLLMService(
+        private_key=_TEST_PRIVATE_KEY,
+        base_url=DEFAULT_BHARAT_VISTAAR_DEV_URL,
+        completions_path=BHARAT_VISTAAR_DEV_PATH,
+        model=BHARAT_VISTAAR_DEV_MODEL,
+        source_lang="or",
+    )
+    service.sync_external_language("hi")
+
+    worker = MagicMock()
+    worker.queue_frame = AsyncMock()
+    setup = MagicMock()
+    setup.pipeline_worker = worker
+    setup.observer = None
+    service._setup = setup
+    service.push_frame = AsyncMock()  # type: ignore[method-assign]
+    service._push_llm_text = AsyncMock()  # type: ignore[method-assign]
+    service.start_processing_metrics = AsyncMock()  # type: ignore[method-assign]
+    service.stop_processing_metrics = AsyncMock()  # type: ignore[method-assign]
+    service.start_ttfb_metrics = AsyncMock()  # type: ignore[method-assign]
+    service.stop_ttfb_metrics = AsyncMock()  # type: ignore[method-assign]
+
+    _attach_bharat_stream(
+        service,
+        _bharat_sse(
+            {"type": "language_switch", "language": "hi"},
+            {"type": "audio", "audio": "already hindi", "end_interaction": False},
+        ),
+    )
+    context = LLMContext(messages=[{"role": "user", "content": "hi"}])
+    await service.process_frame(LLMContextFrame(context=context), FrameDirection.DOWNSTREAM)
+    worker.queue_frame.assert_not_awaited()
+
+    _attach_bharat_stream(
+        service,
+        _bharat_sse(
+            {"type": "language_switch", "language": "od"},
+            {"type": "audio", "audio": "now odia", "end_interaction": False},
+        ),
+    )
+    worker.queue_frame.reset_mock()
+    await service.process_frame(LLMContextFrame(context=context), FrameDirection.DOWNSTREAM)
+    frame, _ = worker.queue_frame.await_args.args
+    assert isinstance(frame, LanguageSwitchFrame)
+    assert frame.language == "or"
+
+
 @pytest.mark.asyncio
 async def test_bharat_language_switch_event_switches_and_audio_is_spoken(monkeypatch):
     monkeypatch.setattr(jwt, "encode", lambda *args, **kwargs: "bharat-token")
