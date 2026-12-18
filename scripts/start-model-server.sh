@@ -19,6 +19,9 @@
 #   TTS_HF_TOKEN=xxx       Set these when access was granted to different
 #   LLM_HF_TOKEN=xxx       accounts, or for fine-grained per-repo tokens.
 #   LID_HF_TOKEN=xxx
+#   MODEL_SERVER_DEVICE=cpu|gpu
+#                          host compute (default: gpu if STT/TTS/LLM selected,
+#                          else cpu when only LID is selected)
 #   GPU_DEVICE_IDS=0       which GPU to attach (default: from .env or 0)
 #   USE_SHARED_HF_CACHE=1  reuse an existing HF cache via compose.shared-hf-cache.yml
 #   SKIP_BUILD=1           configure only; do not build images
@@ -39,6 +42,7 @@ STT_HF_TOKEN="${STT_HF_TOKEN:-}"
 TTS_HF_TOKEN="${TTS_HF_TOKEN:-}"
 LLM_HF_TOKEN="${LLM_HF_TOKEN:-}"
 LID_HF_TOKEN="${LID_HF_TOKEN:-}"
+MODEL_SERVER_DEVICE="${MODEL_SERVER_DEVICE:-}"
 USE_SHARED_HF_CACHE="${USE_SHARED_HF_CACHE:-}"
 SKIP_BUILD="${SKIP_BUILD:-}"
 SKIP_START="${SKIP_START:-}"
@@ -223,6 +227,35 @@ echo -e "  STT: ${STT_SEL:-none}  |  TTS: ${TTS_SEL:-none}  |  LLM: ${LLM_SEL:-n
 read -r -p "  Proceed? [Y/n]: " _ok
 [ "$_ok" = "n" ] && exit 0
 
+# STT/TTS/LLM reserve an NVIDIA GPU. LID is CPU by default (BhashaLID).
+# Ask once so a laptop without nvidia-smi can still host LID.
+if [ -n "$MODEL_PROFILES" ]; then
+  if [ -z "$MODEL_SERVER_DEVICE" ]; then
+    MODEL_SERVER_DEVICE=$(env_now MODEL_SERVER_DEVICE)
+  fi
+  if [ -z "$MODEL_SERVER_DEVICE" ] && [ -t 0 ]; then
+    _device_default=1
+    [ -z "$STT_SEL$TTS_SEL$LLM_SEL" ] && [ -n "$LID_SEL" ] && _device_default=2
+    echo ""
+    echo "  Host compute"
+    echo "    1) gpu  — required for STT / TTS / LLM"
+    echo "    2) cpu  — LID only (no NVIDIA)"
+    read -r -p "  Choose [$_device_default]: " _device_pick
+    case "${_device_pick:-$_device_default}" in
+      2|cpu|CPU) MODEL_SERVER_DEVICE=cpu ;;
+      *)         MODEL_SERVER_DEVICE=gpu ;;
+    esac
+  fi
+  MODEL_SERVER_DEVICE=${MODEL_SERVER_DEVICE:-gpu}
+  case "$MODEL_SERVER_DEVICE" in
+    cpu|gpu) ;;
+    *) err "MODEL_SERVER_DEVICE must be cpu or gpu (got: $MODEL_SERVER_DEVICE)" ;;
+  esac
+  if [ "$MODEL_SERVER_DEVICE" = "cpu" ] && [ -n "$STT_SEL$TTS_SEL$LLM_SEL" ]; then
+    err "STT/TTS/LLM need MODEL_SERVER_DEVICE=gpu (or leave those slots empty for CPU LID)"
+  fi
+fi
+
 # ── Prerequisites ────────────────────────────────────────────────────────────
 log "Checking prerequisites"
 
@@ -230,10 +263,10 @@ require_command docker
 docker compose version >/dev/null 2>&1 || err "docker compose plugin is required"
 ok "Docker ready"
 
-if [ -n "$MODEL_PROFILES" ]; then
+if [ -n "$MODEL_PROFILES" ] && [ "${MODEL_SERVER_DEVICE:-gpu}" = "gpu" ]; then
   if ! docker info 2>/dev/null | grep -q nvidia; then
     if ! command -v nvidia-smi >/dev/null 2>&1; then
-      err "GPU models selected but nvidia-smi is not available"
+      err "GPU selected but nvidia-smi is not available (use MODEL_SERVER_DEVICE=cpu for LID-only)"
     fi
     ok "WARNING: NVIDIA Container Toolkit may not be configured — GPU containers might fail"
   else
@@ -280,6 +313,8 @@ if [ -n "$MODEL_PROFILES" ]; then
       case "$_grpc_pick" in [Yy]*) USE_STT_GRPC=1 ;; *) USE_STT_GRPC="" ;; esac
     fi
   fi
+elif [ -n "$MODEL_PROFILES" ]; then
+  ok "CPU mode — skipping NVIDIA checks"
 fi
 
 # Same rule for the shared HuggingFace cache: unset on this run means "whatever
@@ -372,11 +407,15 @@ if [ -n "$LID_SEL" ]; then
   LID_DIR="$MS_DIR/lid/$LID_SEL"
   [ -d "$LID_DIR" ] || err "LID model folder not found: lid/$LID_SEL"
   [ -f "$LID_DIR/fetch.sh" ] && HF_TOKEN="$LID_TOKEN" bash "$LID_DIR/fetch.sh"
+  # BhashaLID's image is CPU torch; keep the utterance gate on CPU even when
+  # the host also runs GPU STT/TTS/LLM. CUDA needs a rebuilt image.
+  BHASHALID_DEVICE=cpu
   {
     echo "PORT=8004"
     echo "HF_TOKEN=$LID_TOKEN"
+    echo "BHASHALID_DEVICE=$BHASHALID_DEVICE"
   } > "$LID_DIR/.env"
-  ok "LID ready ($LID_SEL)"
+  ok "LID ready ($LID_SEL, device=$BHASHALID_DEVICE)"
 fi
 
 # ── Compose config ───────────────────────────────────────────────────────────
@@ -445,6 +484,8 @@ set_env STT_HF_TOKEN "$STT_HF_TOKEN"
 set_env TTS_HF_TOKEN "$TTS_HF_TOKEN"
 set_env LLM_HF_TOKEN "$LLM_HF_TOKEN"
 set_env LID_HF_TOKEN "$LID_HF_TOKEN"
+set_env MODEL_SERVER_DEVICE "${MODEL_SERVER_DEVICE:-}"
+set_env BHASHALID_DEVICE "${BHASHALID_DEVICE:-cpu}"
 set_env GPU_DEVICE_IDS "$GPU_IDS"
 set_env USE_STT_GRPC "${USE_STT_GRPC:-}"
 
@@ -483,19 +524,21 @@ set_env USE_SHARED_HF_CACHE "${USE_SHARED_HF_CACHE:-}"
 # the daemon publishes a `control` pipe, and that file existing is the fact.
 # Guessing wrong is silent either way -- attach with no daemon and the client
 # finds nothing; skip it on an Exclusive Process GPU and the container never
-# gets a CUDA context.
+# gets a CUDA context. CPU-only installs have no NVIDIA stack to attach.
 MPS_PIPE_DIR="${MPS_PIPE_DIR:-/tmp/nvidia-mps-gpu${GPU_IDS}}"
 MPS_LOG_DIR="${MPS_LOG_DIR:-/tmp/nvidia-mps-log-gpu${GPU_IDS}}"
 set_env MPS_PIPE_DIR "$MPS_PIPE_DIR"
 set_env MPS_LOG_DIR "$MPS_LOG_DIR"
 
-if [ -e "$MPS_PIPE_DIR/control" ] || pgrep -x nvidia-cuda-mps-control >/dev/null 2>&1; then
-  ok "MPS daemon found at $MPS_PIPE_DIR -- attaching as a client"
-else
-  warn "No MPS daemon at $MPS_PIPE_DIR -- running without it."
-  warn "  Correct on a GPU in Default mode. If this card is in Exclusive"
-  warn "  Process mode, start the daemon first or the containers get no"
-  warn "  CUDA context: nvidia-smi -q | grep -i 'compute mode'"
+if [ "${MODEL_SERVER_DEVICE:-gpu}" = "gpu" ]; then
+  if [ -e "$MPS_PIPE_DIR/control" ] || pgrep -x nvidia-cuda-mps-control >/dev/null 2>&1; then
+    ok "MPS daemon found at $MPS_PIPE_DIR -- attaching as a client"
+  else
+    warn "No MPS daemon at $MPS_PIPE_DIR -- running without it."
+    warn "  Correct on a GPU in Default mode. If this card is in Exclusive"
+    warn "  Process mode, start the daemon first or the containers get no"
+    warn "  CUDA context: nvidia-smi -q | grep -i 'compute mode'"
+  fi
 fi
 
 # Now .env is complete, so the shared script can answer what to run with.
