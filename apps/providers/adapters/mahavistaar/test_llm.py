@@ -166,12 +166,23 @@ def test_extract_last_user_message_joins_trailing_users():
 
 
 def test_parse_bharat_vistaar_voice_delta():
-    assert parse_bharat_vistaar_voice_delta("hello") == ("hello", False)
-    audio, end = parse_bharat_vistaar_voice_delta(
-        json.dumps({"audio": "namaste", "end_interaction": True, "language": "hi"})
+    plain = parse_bharat_vistaar_voice_delta("hello")
+    assert plain.audio == "hello"
+    assert plain.end_interaction is False
+    assert plain.switch_language is None
+
+    audio = parse_bharat_vistaar_voice_delta(
+        json.dumps({"type": "audio", "audio": "namaste", "end_interaction": True})
     )
-    assert audio == "namaste"
-    assert end is True
+    assert audio.audio == "namaste"
+    assert audio.end_interaction is True
+    assert audio.switch_language is None
+
+    switch = parse_bharat_vistaar_voice_delta(
+        json.dumps({"type": "language_switch", "language": "kn"})
+    )
+    assert switch.switch_language == "kn"
+    assert switch.audio == ""
 
 
 def test_bharat_vistaar_audio_suffix():
@@ -544,14 +555,15 @@ async def test_create_llm_bharat_vistaar_streams_sse(monkeypatch):
     assert call_args.kwargs["json"]["stream"] is True
 
 
-def _bharat_sse(audio: str, *, language: str, end_interaction: bool = False) -> bytes:
-    delta = json.dumps(
-        {"audio": audio, "end_interaction": end_interaction, "language": language}
-    )
-    return (
-        f'data: {{"choices":[{{"delta":{{"content":{json.dumps(delta)}}}}}]}}\n'
-        "data: [DONE]\n"
-    ).encode("utf-8")
+def _bharat_sse(*payloads: dict) -> bytes:
+    lines = []
+    for payload in payloads:
+        delta = json.dumps(payload)
+        lines.append(
+            f'data: {{"choices":[{{"delta":{{"content":{json.dumps(delta)}}}}}]}}\n'
+        )
+    lines.append("data: [DONE]\n")
+    return "".join(lines).encode("utf-8")
 
 
 def _attach_bharat_stream(service: BharatVistaarLLMService, payload: bytes) -> None:
@@ -572,7 +584,7 @@ def _attach_bharat_stream(service: BharatVistaarLLMService, payload: bytes) -> N
 
 
 @pytest.mark.asyncio
-async def test_bharat_lang_marker_switches_and_is_not_spoken(monkeypatch):
+async def test_bharat_language_switch_event_switches_and_audio_is_spoken(monkeypatch):
     monkeypatch.setattr(jwt, "encode", lambda *args, **kwargs: "bharat-token")
     service = BharatVistaarLLMService(
         private_key=_TEST_PRIVATE_KEY,
@@ -584,7 +596,13 @@ async def test_bharat_lang_marker_switches_and_is_not_spoken(monkeypatch):
     assert service._source_lang == "od"
     assert service._active_lang == "or"
 
-    _attach_bharat_stream(service, _bharat_sse("<lang:hi> नमस्ते किसान", language="hi"))
+    _attach_bharat_stream(
+        service,
+        _bharat_sse(
+            {"type": "language_switch", "language": "hi"},
+            {"type": "audio", "audio": "नमस्ते किसान", "end_interaction": False},
+        ),
+    )
     worker = MagicMock()
     worker.queue_frame = AsyncMock()
     setup = MagicMock()
@@ -611,7 +629,13 @@ async def test_bharat_lang_marker_switches_and_is_not_spoken(monkeypatch):
     assert service._source_lang == "hi"
     assert service._client.stream.call_args.kwargs["headers"]["X-Language"] == "od"
 
-    _attach_bharat_stream(service, _bharat_sse("<lang:od> ନମସ୍କାର", language="od"))
+    _attach_bharat_stream(
+        service,
+        _bharat_sse(
+            {"type": "language_switch", "language": "od"},
+            {"type": "audio", "audio": "ନମସ୍କାର", "end_interaction": False},
+        ),
+    )
     worker.queue_frame.reset_mock()
     service._push_llm_text.reset_mock()
     await service.process_frame(LLMContextFrame(context=context), FrameDirection.DOWNSTREAM)
@@ -624,7 +648,12 @@ async def test_bharat_lang_marker_switches_and_is_not_spoken(monkeypatch):
 
     assert service._client.stream.call_args.kwargs["headers"]["X-Language"] == "hi"
 
-    _attach_bharat_stream(service, _bharat_sse("<lang:od> ନମସ୍କାର", language="od"))
+    _attach_bharat_stream(
+        service,
+        _bharat_sse(
+            {"type": "audio", "audio": "ନମସ୍କାର", "end_interaction": False},
+        ),
+    )
     worker.queue_frame.reset_mock()
     await service.process_frame(LLMContextFrame(context=context), FrameDirection.DOWNSTREAM)
     worker.queue_frame.assert_not_awaited()
