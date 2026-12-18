@@ -29,12 +29,20 @@ PosFloats = Annotated[list[PosFloat], Field(min_length=1)]
 Host = Annotated[str, Field(pattern=r"^[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]{1,5})?$")]
 
 
+class TargetApi(ContractModel):
+    """Calls to a target VoicEra API."""
+
+    timeout_s: PosFloat
+    retry_delays_s: list[PosFloat]
+
+
 class Limits(ContractModel):
     """Hard limits on a run (limits.yaml)."""
 
     max_parallel_calls: PosInt
     max_calls_per_run: PosInt
     max_call_s: PosFloat
+    target_api: TargetApi
 
 
 class Calls(ContractModel):
