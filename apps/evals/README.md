@@ -38,6 +38,15 @@ Tests that call a real staging instance are marked `staging` and deselected by d
 
 `uvicorn` binds to 127.0.0.1 unless given `--host 0.0.0.0`, which the container needs.
 
+## Hands-on testing
+
+From the repo root:
+
+- `make evals-test` runs the evals and API tests and the schema check.
+- `make evals-smoke` runs smoke checks for contracts, config and the target client (no network).
+
+Use Python 3.11, as CI does: `make evals-test PYTHON=~/.venvs/evals/bin/python API_PYTHON=~/.venvs/api/bin/python`.
+
 ## Contracts
 
 The models in `contracts/` are the only formats shared between workstreams. They come from the Release 1 Technical Spec, Contracts tab. After changing one:
