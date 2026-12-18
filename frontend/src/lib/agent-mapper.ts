@@ -25,6 +25,48 @@ export function normalizeLidMinSeconds(value: unknown): number {
   return Math.min(10, Math.max(0.5, n));
 }
 
+const DEFAULT_HOLD = DEFAULT_FORM.holdPhrasesByLang.hi ?? ["Ek minute dekh raha hoon"];
+
+/** Keep hold-phrase keys aligned with configured languages. */
+export function syncHoldPhrasesByLang(
+  langs: string[],
+  existing: Record<string, string[]>,
+  primaryLang?: string,
+): Record<string, string[]> {
+  const primary = primaryLang && langs.includes(primaryLang) ? primaryLang : langs[0];
+  const out: Record<string, string[]> = {};
+  for (const lang of langs) {
+    const prev = existing[lang];
+    if (prev && prev.length > 0) {
+      out[lang] = prev;
+    } else if (lang === primary && existing[""]?.length) {
+      out[lang] = existing[""]!;
+    } else if (lang === primary) {
+      out[lang] = prev?.length ? prev : [...DEFAULT_HOLD];
+    } else {
+      out[lang] = prev ?? [""];
+    }
+  }
+  return out;
+}
+
+/** Accept legacy list or language-keyed map from the API. */
+export function holdPhrasesFromApi(
+  raw: unknown,
+  langs: string[],
+  primaryLang: string,
+): Record<string, string[]> {
+  const existing: Record<string, string[]> = {};
+  if (Array.isArray(raw)) {
+    existing[""] = raw.map(String);
+  } else if (raw && typeof raw === "object") {
+    for (const [lang, msgs] of Object.entries(raw as Record<string, unknown>)) {
+      if (Array.isArray(msgs)) existing[lang] = msgs.map(String);
+    }
+  }
+  return syncHoldPhrasesByLang(langs, existing, primaryLang);
+}
+
 export function isAgentModelStack(value: unknown): value is AgentModelStack {
   if (!value || typeof value !== "object") return false;
   const record = value as Record<string, unknown>;
@@ -116,7 +158,12 @@ export function formToAgentCreatePayload(
         user_silence_hangup_seconds: form.silenceTimeout,
         call_timeout_seconds: form.callLimit,
         ignore_user_speech_before_greeting: form.ignoreGreetingSpeech,
-        hold_messages: form.holdPhrases.filter(Boolean),
+        hold_messages: Object.fromEntries(
+          form.langs.map((lang) => [
+            lang,
+            (form.holdPhrasesByLang[lang] ?? []).map((m) => m.trim()).filter(Boolean),
+          ]),
+        ),
         hold_message_timeout_seconds: form.holdMessageTimeoutSeconds,
         user_online_detection_enabled: form.checkStillThere,
         user_online_detection_message: form.onlineDetectionMessage,
@@ -205,9 +252,11 @@ export function agentToForm(agent: AgentApiResponse): AgentForm {
     checkStillThere: Boolean(behaviour.user_online_detection_enabled),
     silenceTimeout: Number(behaviour.user_silence_hangup_seconds ?? DEFAULT_FORM.silenceTimeout),
     callLimit: Number(behaviour.call_timeout_seconds ?? DEFAULT_FORM.callLimit),
-    holdPhrases: (behaviour.hold_messages as string[] | undefined)?.length
-      ? (behaviour.hold_messages as string[])
-      : DEFAULT_FORM.holdPhrases,
+    holdPhrasesByLang: holdPhrasesFromApi(
+      behaviour.hold_messages,
+      langs,
+      synced.primaryLang,
+    ),
     holdMessageTimeoutSeconds: Number(
       behaviour.hold_message_timeout_seconds ?? DEFAULT_FORM.holdMessageTimeoutSeconds,
     ),

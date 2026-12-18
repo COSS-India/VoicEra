@@ -221,7 +221,7 @@ class AgentBehaviour(BaseModel):
                     "user_silence_hangup_seconds": 30,
                     "call_timeout_seconds": 600,
                     "ignore_user_speech_before_greeting": True,
-                    "hold_messages": ["One moment please."],
+                    "hold_messages": {"en": ["One moment please."]},
                     "hold_message_timeout_seconds": 0.6,
                     "user_online_detection_enabled": False,
                     "user_online_detection_message": "",
@@ -271,15 +271,34 @@ class AgentBehaviour(BaseModel):
         default=False,
         description="Ignore caller speech until the greeting has finished playing.",
     )
-    hold_messages: list[str] = Field(
-        default_factory=list,
-        description="Messages played while the agent is on hold / thinking.",
+    hold_messages: dict[str, list[str]] = Field(
+        default_factory=dict,
+        description=(
+            "Hold/thinking phrases keyed by language id. "
+            "A bare list is still accepted and treated as the default for every language."
+        ),
     )
     hold_message_timeout_seconds: float | None = Field(
         default=None,
         ge=0,
         description="Seconds to wait after LLM inference starts before playing a single hold message (null = disabled).",
     )
+
+    @field_validator("hold_messages", mode="before")
+    @classmethod
+    def _coerce_hold_messages(cls, value: object) -> object:
+        if value is None:
+            return {}
+        if isinstance(value, list):
+            # Legacy flat list → shared default bucket.
+            return {"": [str(m) for m in value]}
+        if isinstance(value, dict):
+            return {
+                str(lang): [str(m) for m in (msgs or [])]
+                for lang, msgs in value.items()
+                if isinstance(msgs, list)
+            }
+        return {}
     user_online_detection_enabled: bool = Field(
         default=False,
         description="Prompt the caller after silence following bot speech.",
@@ -518,7 +537,7 @@ class AgentCreateRequest(BaseModel):
                             "user_silence_hangup_seconds": 30,
                             "call_timeout_seconds": 600,
                             "ignore_user_speech_before_greeting": True,
-                            "hold_messages": ["One moment please."],
+                            "hold_messages": {"en": ["One moment please."]},
                             "hold_message_timeout_seconds": 0.6,
                             "user_online_detection_enabled": False,
                             "user_online_detection_message": "",

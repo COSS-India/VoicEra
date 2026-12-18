@@ -250,7 +250,8 @@ export interface AgentForm {
   checkStillThere: boolean;
   silenceTimeout: number;
   callLimit: number;
-  holdPhrases: string[];
+  /** Hold phrases keyed by language id (edited via dropdown in call details). */
+  holdPhrasesByLang: Record<string, string[]>;
   holdMessageTimeoutSeconds: number;
   onlineDetectionMessage: string;
   onlineDetectionSeconds: number;
@@ -290,7 +291,7 @@ export const DEFAULT_FORM: AgentForm = {
   checkStillThere: true,
   silenceTimeout: 30,
   callLimit: 600,
-  holdPhrases: ["Ek minute dekh raha hoon"],
+  holdPhrasesByLang: { hi: ["Ek minute dekh raha hoon"] },
   holdMessageTimeoutSeconds: 5,
   onlineDetectionMessage: "Are you still there?",
   onlineDetectionSeconds: 90,

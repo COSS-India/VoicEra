@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, type Dispatch, type SetStateAction } from "react";
-import { normalizeSwitchMode } from "@/lib/agent-mapper";
+import { normalizeSwitchMode, syncHoldPhrasesByLang } from "@/lib/agent-mapper";
 import { AgentStackFields } from "@/components/wizard/AgentStackFields";
 import { patchLanguageStack, syncLanguageStacks, type LanguageStack } from "@/lib/language-stacks";
 import type { AgentForm } from "@/lib/wizard-data";
@@ -37,6 +37,11 @@ export function LanguageProvidersStep({ form, setForm, catalogs }: LanguageProvi
         primaryLang: synced.primaryLang,
         languageStacks: synced.languageStacks,
         activeLang: synced.activeLang,
+        holdPhrasesByLang: syncHoldPhrasesByLang(
+          langs,
+          f.holdPhrasesByLang,
+          synced.primaryLang,
+        ),
       };
     });
   };
