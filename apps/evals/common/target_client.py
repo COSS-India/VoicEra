@@ -156,5 +156,39 @@ class TargetClient:
     async def get_agent(self) -> dict:
         return (await self._must(f"/agents/{self.target.agent_id}")).json()
 
+    async def register_web_call(self) -> str:
+        response = await self._request(
+            "POST",
+            "/calls/web",
+            json={"agent_id": self.target.agent_id},
+            retry_connect_only=True,
+        )
+        if response is None:
+            raise TargetApiError("POST /calls/web failed: 404")
+        try:
+            return response.json()["call_id"]
+        except (ValueError, KeyError, TypeError):
+            raise TargetApiError("POST /calls/web failed: no call_id") from None
+
     async def get_call(self, call_id: str) -> dict:
         return (await self._must(f"/calls/{call_id}")).json()
+
+    async def get_transcript(self, call_id: str) -> str | None:
+        response = await self._request("GET", f"/calls/{call_id}/transcript")
+        return None if response is None else response.text
+
+    async def get_metrics(self, call_id: str) -> dict | None:
+        response = await self._request("GET", f"/calls/{call_id}/metrics")
+        return None if response is None else response.json()
+
+    async def get_recording(self, call_id: str) -> bytes | None:
+        response = await self._request("GET", f"/calls/{call_id}/recording")
+        return None if response is None else response.content
+
+    def check_agent(self, agent: dict) -> None:
+        """S1-R1: only a websocket agent of the target's org may be called."""
+        category = agent.get("agent_category")
+        if category != "websocket":
+            raise TargetRefusedError(f"Agent category is {category!r}, not 'websocket'")
+        if agent.get("org_id") != self.target.org_id:
+            raise TargetRefusedError("Agent belongs to a different org than the target")

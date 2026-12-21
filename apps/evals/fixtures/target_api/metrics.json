@@ -1,0 +1,12 @@
+{
+  "call_id": "call_789",
+  "org_id": "org_123",
+  "recorded_at": "2026-01-01T10:01:00Z",
+  "summary": {"turns": 2, "duration_s": 56.0},
+  "transport": {"type": "websocket"},
+  "turns": [
+    {"turn": 1, "stt_s": 0.4, "llm_s": 0.9, "tts_s": 0.5},
+    {"turn": 2, "stt_s": 0.3, "llm_s": 1.1, "tts_s": 0.6}
+  ],
+  "latencies": {"reply_p50_s": 1.8, "reply_p90_s": 2.2}
+}
