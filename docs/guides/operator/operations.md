@@ -193,6 +193,8 @@ Infrastructure passwords — `MONGODB_PASSWORD`, `S3_SECRET_KEY`, `REDIS_PASSWOR
 
 Redaction is on by default. To turn it off, set `PII_REDACTION_ENABLED=false` in `.env`, then recreate the runtime with `docker compose up -d runtime`. `docker compose restart runtime` does not re-read `.env`, so the old setting would stay in effect. Check it took with `docker compose exec runtime printenv PII_REDACTION_ENABLED`.
 
+With redaction on, tracebacks are written without local variable values. To see them while debugging, turn redaction off on a non-production runtime.
+
 With it on, redaction applies in three places:
 
 | Where | What is redacted |

@@ -144,6 +144,10 @@ several subsystems are new.
 ### Changed
 
 - **PII redaction on by default.** `INFO` logs no longer include transcript text.
+  With redaction on, carrier recordings are not started or stored, and
+  tracebacks are logged without local variable values. **Upgrade:** a `.env`
+  from an earlier `.env.example` still sets `PII_REDACTION_ENABLED=false`;
+  remove the line or set it to `true`, then run `docker compose up -d runtime`.
 - **Data store: MongoDB replaced by FerretDB 2.7** on PostgreSQL with the
   DocumentDB extension. The MongoDB wire protocol is unchanged, so `pymongo`
   still works, but the host port is now `27018` (`27017` inside the container)

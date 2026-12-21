@@ -14,7 +14,10 @@ from apps.runtime.services.pipecat.events.logging import register_turn_logging_h
 
 APPS = Path(__file__).resolve().parents[2]
 # Identifiers that hold what the caller or the agent said.
-TRANSCRIPT_NAME = re.compile(r"^(text|transcript|content|user_message|query)$|_text$|_transcript$")
+TRANSCRIPT_NAME = re.compile(
+    r"^(text|transcript|content|user_message|query|params|final_audio|custom_variables)$"
+    r"|_text$|_transcript$"
+)
 
 
 class _FakeAggregator:
@@ -51,12 +54,18 @@ async def test_turn_text_is_not_logged_at_info(monkeypatch: pytest.MonkeyPatch) 
 
 
 def _names(node: ast.AST) -> list[str]:
-    """Identifiers in ``node``, skipping ``len(...)`` and HTTP ``response.*`` bodies."""
+    """Identifiers and string keys in ``node``, skipping ``len(...)`` and HTTP ``response.*``."""
     if isinstance(node, ast.Call) and getattr(node.func, "id", None) == "len":
         return []
     if isinstance(node, ast.Attribute) and getattr(node.value, "id", None) in {"response", "resp"}:
         return []
-    found = [node.id] if isinstance(node, ast.Name) else [node.attr] if isinstance(node, ast.Attribute) else []
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return [node.value]  # dict keys, as in call_log.get("custom_variables")
+    found: list[str] = []
+    if isinstance(node, ast.Name):
+        found.append(node.id)
+    elif isinstance(node, ast.Attribute):
+        found.append(node.attr)
     for child in ast.iter_child_nodes(node):
         found.extend(_names(child))
     return found
@@ -81,6 +90,6 @@ def test_no_transcript_text_in_info_log_calls() -> None:
                     args.append(node.args[0])
                 if any(TRANSCRIPT_NAME.search(name) for arg in args for name in _names(arg)):
                     offenders.append(f"{path.relative_to(APPS.parent)}:{node.lineno}")
-    assert not offenders, "Transcript text logged at INFO or above; log its length instead:\n" + "\n".join(
-        sorted(offenders)
+    assert not offenders, "Transcript text logged at INFO or above; log its length instead:\n" + (
+        "\n".join(sorted(offenders))
     )

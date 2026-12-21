@@ -223,8 +223,12 @@ class MahaVistaarDlsLLMService(MahaVistaarCallEndingMixin, LLMService):
             if response.status_code != 200:
                 error_text = await response.aread()
                 logger.error(
-                    "MahaVISTAAR DLS API error {}: {}",
+                    "MahaVISTAAR DLS API error {} ({} bytes)",
                     response.status_code,
+                    len(error_text),
+                )
+                logger.debug(
+                    "MahaVISTAAR DLS API error body: {}",
                     error_text.decode("utf-8", errors="replace"),
                 )
                 raise RuntimeError(f"MahaVISTAAR DLS API Error {response.status_code}")
