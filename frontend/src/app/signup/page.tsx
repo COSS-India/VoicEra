@@ -23,7 +23,9 @@ import { passwordRulesMet } from "@/lib/password-rules";
 import { saveResetEmail } from "@/lib/reset-email";
 
 const authInputClass =
-  "w-full box-border rounded-v-sm border border-v-line-strong bg-white px-3.5 py-3.5 text-[15.5px] text-v-fg focus:border-v-accent";
+  "w-full box-border rounded-v-sm border border-v-line-strong bg-white px-3.5 py-3.5 text-[15.5px] text-v-fg focus:border-v-accent aria-[invalid=true]:border-v-danger";
+
+const EMAIL_PATTERN = /\S+@\S+\.\S+/;
 
 type SignupStep = "details" | "code" | "organisation" | "done";
 
@@ -50,6 +52,19 @@ function ErrorLine({ message }: { message: string }) {
       {message}
     </span>
   ) : null;
+}
+
+/** A problem with one field, shown under it once the form has been submitted. */
+function FieldError({ id, message }: { id: string; message: string }) {
+  return message ? (
+    <span id={id} className="text-[12.5px] text-v-danger">
+      {message}
+    </span>
+  ) : null;
+}
+
+function describedBy(...ids: (string | false)[]): string | undefined {
+  return ids.filter(Boolean).join(" ") || undefined;
 }
 
 function isExistingAccountPasswordError(message: string): boolean {
@@ -193,6 +208,8 @@ function InviteJoin({ token, emailEnabled }: { token: string; emailEnabled: bool
   const [confirmPassword, setConfirmPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+  const [attempted, setAttempted] = useState(false);
+  const [passwordLeft, setPasswordLeft] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -215,9 +232,30 @@ function InviteJoin({ token, emailEnabled }: { token: string; emailEnabled: bool
   const canSubmit = existingAccount
     ? password.length > 0
     : fullName.trim().length > 0 && passwordRulesMet(password) && password === confirmPassword;
+  const nameError = attempted && !existingAccount && !fullName.trim() ? "Enter your full name" : "";
+  const existingPasswordError = attempted && existingAccount && !password ? "Enter your password" : "";
+  const passwordInvalid = !existingAccount && (attempted || passwordLeft) && !passwordRulesMet(password);
+  const confirmError = existingAccount
+    ? ""
+    : confirmPassword && password !== confirmPassword
+      ? "Passwords don't match"
+      : attempted && !confirmPassword
+        ? "Type your password again"
+        : "";
 
   async function handleJoin() {
-    if (!invite || !canSubmit || submitting) return;
+    if (!invite || submitting) return;
+    if (!canSubmit) {
+      setAttempted(true);
+      const firstInvalid =
+        !existingAccount && !fullName.trim()
+          ? "inv-name"
+          : existingAccount || !passwordRulesMet(password)
+            ? "inv-password"
+            : "inv-confirm";
+      document.getElementById(firstInvalid)?.focus();
+      return;
+    }
     setSubmitting(true);
     setError("");
     try {
@@ -345,8 +383,11 @@ function InviteJoin({ token, emailEnabled }: { token: string; emailEnabled: bool
               value={fullName}
               onChange={(e) => setFullName(e.target.value)}
               placeholder="Jane Doe"
+              aria-invalid={Boolean(nameError) || undefined}
+              aria-describedby={describedBy(Boolean(nameError) && "inv-name-error")}
               className={authInputClass}
             />
+            <FieldError id="inv-name-error" message={nameError} />
           </div>
         ) : null}
 
@@ -373,15 +414,23 @@ function InviteJoin({ token, emailEnabled }: { token: string; emailEnabled: bool
             autoComplete={existingAccount ? "current-password" : "new-password"}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
+            onBlur={() => setPasswordLeft(password.length > 0)}
             placeholder={existingAccount ? "Enter your password" : "Create a password"}
+            aria-invalid={passwordInvalid || Boolean(existingPasswordError) || undefined}
+            aria-describedby={describedBy(
+              existingAccount ? Boolean(existingPasswordError) && "inv-password-error" : "inv-password-rules",
+            )}
             className={authInputClass}
           />
           {existingAccount ? (
-            <p className="m-0 text-[12px] font-light leading-relaxed text-v-muted">
-              You already have a VoicEra account with this email. Use its password to add {invite.org_name}.
-            </p>
+            <>
+              <FieldError id="inv-password-error" message={existingPasswordError} />
+              <p className="m-0 text-[12px] font-light leading-relaxed text-v-muted">
+                You already have a VoicEra account with this email. Use its password to add {invite.org_name}.
+              </p>
+            </>
           ) : (
-            <PasswordRulesList password={password} />
+            <PasswordRulesList id="inv-password-rules" password={password} showErrors={passwordInvalid} />
           )}
         </div>
 
@@ -396,17 +445,17 @@ function InviteJoin({ token, emailEnabled }: { token: string; emailEnabled: bool
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
               placeholder="Type it again"
+              aria-invalid={Boolean(confirmError) || undefined}
+              aria-describedby={describedBy(Boolean(confirmError) && "inv-confirm-error")}
               className={authInputClass}
             />
-            {confirmPassword && password !== confirmPassword ? (
-              <span className="text-[12.5px] text-v-danger">Passwords don&apos;t match</span>
-            ) : null}
+            <FieldError id="inv-confirm-error" message={confirmError} />
           </div>
         ) : null}
 
         <ErrorLine message={error} />
 
-        <button type="submit" disabled={!canSubmit || submitting} className={primaryButtonClass}>
+        <button type="submit" disabled={submitting} className={primaryButtonClass}>
           {submitting ? <Spinner /> : null}
           {submitting ? "Joining…" : `Join ${invite.org_name}`}
         </button>
@@ -444,13 +493,26 @@ function CreateOrganisationSignup({ verificationRequired }: { verificationRequir
   const [createdOrg, setCreatedOrg] = useState<{ orgName: string; next: string } | null>(null);
   const [error, setError] = useState("");
 
+  // Field errors show once Continue is pressed; the password rules also turn red
+  // when the field is left with a password that doesn't meet them.
+  const [attempted, setAttempted] = useState(false);
+  const [passwordLeft, setPasswordLeft] = useState(false);
+
   const target = email.trim().toLowerCase();
   const mismatch = confirmPassword.length > 0 && password !== confirmPassword;
   const detailsValid =
     fullName.trim().length > 0 &&
-    /\S+@\S+\.\S+/.test(email) &&
+    EMAIL_PATTERN.test(email) &&
     passwordRulesMet(password) &&
     password === confirmPassword;
+  const nameError = attempted && !fullName.trim() ? "Enter your full name" : "";
+  const emailError = attempted && !EMAIL_PATTERN.test(email) ? "Enter a valid email address" : "";
+  const passwordInvalid = (attempted || passwordLeft) && !passwordRulesMet(password);
+  const confirmError = mismatch
+    ? "Passwords don't match"
+    : attempted && !confirmPassword
+      ? "Type your password again"
+      : "";
   const canCreate = organisationName.trim().length > 0;
   const accountExists = verification?.accountExists ?? false;
 
@@ -495,7 +557,19 @@ function CreateOrganisationSignup({ verificationRequired }: { verificationRequir
   }
 
   function continueFromDetails() {
-    if (!detailsValid || sendingCode) return;
+    if (sendingCode) return;
+    if (!detailsValid) {
+      setAttempted(true);
+      const firstInvalid = !fullName.trim()
+        ? "su-name"
+        : !EMAIL_PATTERN.test(email)
+          ? "su-email"
+          : !passwordRulesMet(password)
+            ? "su-password"
+            : "confirm-password";
+      document.getElementById(firstInvalid)?.focus();
+      return;
+    }
     setError("");
     if (verificationRequired && !verification) {
       void sendCode();
@@ -588,8 +662,11 @@ function CreateOrganisationSignup({ verificationRequired }: { verificationRequir
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
                 placeholder="Jane Doe"
+                aria-invalid={Boolean(nameError) || undefined}
+                aria-describedby={describedBy(Boolean(nameError) && "su-name-error")}
                 className={authInputClass}
               />
+              <FieldError id="su-name-error" message={nameError} />
             </div>
 
             <div className="flex flex-col gap-2.5">
@@ -607,9 +684,14 @@ function CreateOrganisationSignup({ verificationRequired }: { verificationRequir
                 }}
                 placeholder="you@organisation.org"
                 disabled={sendingCode}
-                aria-describedby={verificationRequired ? "su-email-hint" : undefined}
+                aria-invalid={Boolean(emailError) || undefined}
+                aria-describedby={describedBy(
+                  Boolean(emailError) && "su-email-error",
+                  verificationRequired && "su-email-hint",
+                )}
                 className={authInputClass}
               />
+              <FieldError id="su-email-error" message={emailError} />
               {verificationRequired ? (
                 <p id="su-email-hint" className="m-0 text-[12px] font-light text-v-muted">
                   We&apos;ll email a 6-digit code to confirm this address.
@@ -626,10 +708,13 @@ function CreateOrganisationSignup({ verificationRequired }: { verificationRequir
                 autoComplete="new-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
+                onBlur={() => setPasswordLeft(password.length > 0)}
                 placeholder="Create a password"
+                aria-invalid={passwordInvalid || undefined}
+                aria-describedby="su-password-rules"
                 className={authInputClass}
               />
-              <PasswordRulesList password={password} />
+              <PasswordRulesList id="su-password-rules" password={password} showErrors={passwordInvalid} />
             </div>
 
             <div className="flex flex-col gap-2.5">
@@ -642,15 +727,16 @@ function CreateOrganisationSignup({ verificationRequired }: { verificationRequir
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 placeholder="Type it again"
-                aria-invalid={mismatch || undefined}
+                aria-invalid={Boolean(confirmError) || undefined}
+                aria-describedby={describedBy(Boolean(confirmError) && "confirm-password-error")}
                 className={authInputClass}
               />
-              {mismatch ? <span className="text-[12.5px] text-v-danger">Passwords don&apos;t match</span> : null}
+              <FieldError id="confirm-password-error" message={confirmError} />
             </div>
 
             <ErrorLine message={error} />
 
-            <button type="submit" disabled={!detailsValid || sendingCode} className={primaryButtonClass}>
+            <button type="submit" disabled={sendingCode} className={primaryButtonClass}>
               {sendingCode ? <Spinner /> : null}
               {sendingCode ? "Sending code" : "Continue"}
             </button>
