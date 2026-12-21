@@ -184,6 +184,8 @@ The catalog models **one speaking style axis independent of voice** (`TTS_STYLES
 
 `local/indic_nemotron/` hand-rolls a `websockets` client (`stt.py`) against the gateway's raw `/v1/asr/ws`, since there's no OpenAI-shaped STT endpoint to wrap. `resolve_ws_url()` reads `MODEL_SERVER_WS_URL`, same required-env-var pattern. `resolve_wire_language(model, canonical)` translates VoicEra's canonical language id to Nemotron's wire code per model, covering 27 languages including three (`bho`, `hne`, `bgc`) that only exist on this vendor's roster.
 
+A final transcript is requested only when Silero VAD reports the caller stopped (`flush_eos`). While the caller is muted during the greeting, VAD is muted too, but the server still hears the line (the greeting's echo, or the caller talking over it), so that text was never committed and kept coming back as a partial after unmute. When the user aggregator unmutes the caller (`UserMuteStoppedFrame`), the client sends `{"action": "reset"}` and drops whatever the server sends until it answers `session_reset` (or 2 s pass).
+
 ### What makes `local` different from `cloud`/`adapter`
 
 Registration still goes through the ordinary `@register_stt`/`@register_tts` decorators, but both `service.py` modules make one extra call first:

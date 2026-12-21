@@ -17,6 +17,7 @@ from pipecat.frames.frames import (
     InterimTranscriptionFrame,
     StartFrame,
     TranscriptionFrame,
+    UserMuteStoppedFrame,
     VADUserStartedSpeakingFrame,
     VADUserStoppedSpeakingFrame,
 )
@@ -36,6 +37,10 @@ except ModuleNotFoundError as e:
 
 from .catalog import SAMPLE_RATE
 
+# How long to drop the server's transcripts after asking it to reset, if its
+# ``session_reset`` answer never comes (an older model server, say).
+RESET_ACK_TIMEOUT_SECONDS = 2.0
+
 
 class IndicNemotronSTTService(STTService):
     """Stream PCM to model-server ``/v1/asr/ws``; Silero commits turns via ``flush_eos``.
@@ -44,6 +49,15 @@ class IndicNemotronSTTService(STTService):
     user speaks; a final transcript is requested only on
     ``VADUserStoppedSpeakingFrame`` — matching Deepgram ``Finalize`` and
     ``OpenAIRealtimeSTTService(turn_detection=False)`` buffer commit.
+
+    While the caller is muted (the greeting), the server still hears the line:
+    our own greeting echoing back, or the caller talking over it. Voice
+    activity is muted too, so no flush ever commits that text, and the server
+    kept re-sending it as a partial after the caller was unmuted. That started
+    a caller turn that never ended on a silent line (2-minute calls, campaign
+    2, 9 Dec) and put stale words in front of real first answers. So when the
+    caller is unmuted (``UserMuteStoppedFrame``), the server is told to reset,
+    and anything it sends before confirming (``session_reset``) is dropped.
     """
 
     def __init__(
@@ -69,6 +83,8 @@ class IndicNemotronSTTService(STTService):
         self._ready = asyncio.Event()
         self._flush_event: Optional[asyncio.Event] = None
         self._pending_final: str = ""
+        # Loop time until which transcripts are dropped (pending reset); 0 = none.
+        self._discard_until: float = 0.0
 
         logger.info(
             "Indic Nemotron STT initialized | ws_url={} language={}",
@@ -145,6 +161,9 @@ class IndicNemotronSTTService(STTService):
                     continue
 
                 status = data.get("status")
+                if status == "session_reset":
+                    self._discard_until = 0.0
+                    continue
                 if status == "ready":
                     self._ready.set()
                     continue
@@ -153,7 +172,6 @@ class IndicNemotronSTTService(STTService):
                     "sample_rate_mismatch",
                     "language_updated",
                     "language_rejected",
-                    "session_reset",
                     "audio_rate_warning",
                     "language_detected",
                 ):
@@ -174,6 +192,11 @@ class IndicNemotronSTTService(STTService):
                 text = str(data.get("text") or "").strip()
                 if not text and "is_final" not in data:
                     continue
+                if self._discard_until and asyncio.get_running_loop().time() < self._discard_until:
+                    # Heard before the reset: the greeting period. The server
+                    # answers in order, so nothing said after it lands here.
+                    continue
+                self._discard_until = 0.0
 
                 is_final = bool(data.get("is_final", False))
                 if is_final:
@@ -230,10 +253,27 @@ class IndicNemotronSTTService(STTService):
             finally:
                 self._flush_event = None
 
+    async def _reset_session(self) -> None:
+        """Drop what the server heard so far (the greeting period) and start clean."""
+        if not self._websocket or self._closed:
+            return
+        self._discard_until = asyncio.get_running_loop().time() + RESET_ACK_TIMEOUT_SECONDS
+        try:
+            await self._send_json({"action": "reset"})
+        except Exception:
+            self._discard_until = 0.0  # not reset: keep what comes next
+            raise
+        logger.info("Caller unmuted: Nemotron reset, dropping what it heard during the greeting")
+
     async def process_frame(self, frame: Frame, direction: FrameDirection):
         await super().process_frame(frame, direction)
 
-        if isinstance(frame, VADUserStartedSpeakingFrame):
+        if isinstance(frame, UserMuteStoppedFrame):
+            try:
+                await self._reset_session()
+            except Exception as e:
+                logger.error("Nemotron reset on unmute failed: {}", e)
+        elif isinstance(frame, VADUserStartedSpeakingFrame):
             await self.start_ttfb_metrics()
             await self.start_processing_metrics()
         elif isinstance(frame, VADUserStoppedSpeakingFrame):
