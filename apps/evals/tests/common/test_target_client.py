@@ -516,3 +516,18 @@ async def test_require_call_401_unchanged() -> None:
     async with await open_client(rec) as client:
         with pytest.raises(TargetAuthError):
             await client.require_call(CALL_ID)
+
+
+async def test_register_404_is_an_api_error() -> None:
+    rec = Recorder(httpx.Response(404))
+    async with await open_client(rec) as client:
+        with pytest.raises(TargetApiError, match="404"):
+            await client.register_web_call()
+
+
+async def test_require_call_passes_through_non_404_errors() -> None:
+    rec = Recorder(httpx.Response(403))
+    async with await open_client(rec) as client:
+        with pytest.raises(TargetApiError, match="403") as exc:
+            await client.require_call(CALL_ID)
+    assert "not found" not in str(exc.value)

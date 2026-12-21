@@ -145,3 +145,91 @@ async def test_resolve_rejects_non_uuid_call_id_before_any_request(bad) -> None:
         with pytest.raises(ValueError, match="UUID"):
             await resolve_agent_and_call(api, ORG, bad, None)
     assert seen == []
+
+
+# --- store_target_token: the stored token must never be left behind ---------
+
+from apps.evals.tools._pick import TokenAlreadyStored, store_target_token  # noqa: E402
+
+
+def token_api(existing=False, post_error=None):
+    seen: list[tuple[str, str]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append((request.method, request.url.path))
+        if request.url.path == "/api/v1/auth/voicera_target":
+            if request.method == "GET":
+                return httpx.Response(200 if existing else 404)
+            return httpx.Response(204)
+        if request.method == "POST" and request.url.path == "/api/v1/auth":
+            if post_error:
+                raise post_error
+            return httpx.Response(201)
+        return httpx.Response(404)
+
+    return (
+        httpx.AsyncClient(
+            base_url="http://x/api/v1", transport=httpx.MockTransport(handler)
+        ),
+        seen,
+    )
+
+
+@pytest.mark.asyncio
+async def test_store_token_posts_when_none_exists() -> None:
+    api, seen = token_api()
+    async with api:
+        await store_target_token(api, "tok")
+    assert ("POST", "/api/v1/auth") in seen and ("DELETE", "/api/v1/auth/voicera_target") not in seen
+
+
+@pytest.mark.asyncio
+async def test_store_token_refuses_to_overwrite() -> None:
+    api, seen = token_api(existing=True)
+    async with api:
+        with pytest.raises(TokenAlreadyStored):
+            await store_target_token(api, "tok")
+    assert ("POST", "/api/v1/auth") not in seen
+
+
+@pytest.mark.asyncio
+async def test_store_token_removed_if_the_post_times_out() -> None:
+    api, seen = token_api(post_error=httpx.ReadTimeout("slow"))
+    async with api:
+        with pytest.raises(httpx.ReadTimeout):
+            await store_target_token(api, "tok")
+    assert ("DELETE", "/api/v1/auth/voicera_target") in seen
+
+
+@pytest.mark.asyncio
+async def test_store_token_failed_cleanup_does_not_hide_the_real_error() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            return httpx.Response(404)
+        if request.method == "DELETE":
+            raise httpx.ConnectError("down")
+        raise httpx.ReadTimeout("slow")
+
+    api = httpx.AsyncClient(
+        base_url="http://x/api/v1", transport=httpx.MockTransport(handler)
+    )
+    async with api:
+        with pytest.raises(httpx.ReadTimeout):
+            await store_target_token(api, "tok")
+
+
+@pytest.mark.asyncio
+async def test_store_token_unexpected_check_status_stops_before_post() -> None:
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.method)
+        return httpx.Response(500)
+
+    api = httpx.AsyncClient(
+        base_url="http://x/api/v1", transport=httpx.MockTransport(handler)
+    )
+    async with api:
+        with pytest.raises(httpx.HTTPStatusError):
+            await store_target_token(api, "tok")
+    assert seen == ["GET"]

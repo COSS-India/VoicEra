@@ -125,7 +125,15 @@ class EvalStore:
     def get_run(self, run_id: str) -> Run | None:
         return self._get(RUNS, run_id, Run)
 
+    def _require_open_run(self, run_id: str) -> None:
+        """Refuse writes for a run that is missing or being purged (no orphans)."""
+        _check(run_id)
+        run = self.db[RUNS].find_one({"_id": run_id})
+        if run is None or run.get("purging"):
+            raise StatusConflict(f"run {run_id!r} is not open for writes")
+
     def save_call(self, call: TestCall) -> None:
+        self._require_open_run(call.run_id)
         self._save(CALLS, call.call_ref, call.run_id, call)
 
     def get_call(self, call_ref: str) -> TestCall | None:
@@ -135,6 +143,7 @@ class EvalStore:
         return self._list(CALLS, run_id, TestCall)
 
     def save_finding(self, finding: Finding) -> None:
+        self._require_open_run(finding.run_id)
         self._save(FINDINGS, finding.finding_id, finding.run_id, finding)
 
     def list_findings(self, run_id: str) -> list[Finding]:
@@ -183,6 +192,7 @@ class EvalStore:
         self, run_id: str, call_ref: str, name: str, data: bytes, content_type: str
     ) -> str:
         _check(run_id, call_ref, name)
+        self._require_open_run(run_id)
         key = f"{PREFIX}{run_id}/{call_ref}/{name}"
         self.s3.put_object(
             Bucket=self.bucket, Key=key, Body=data, ContentType=content_type, **sse_put_args()
@@ -245,7 +255,12 @@ class EvalStore:
             ],
         }
         purged = failed = files = 0
-        for run_id in [r["_id"] for r in self.db[RUNS].find(eligible)]:
+        try:
+            run_ids = [r["_id"] for r in self.db[RUNS].find(eligible)]
+        except PyMongoError as exc:
+            logger.error("Listing runs to purge failed: %s", type(exc).__name__)
+            return PurgeResult(0, 1, 0, 0)
+        for run_id in run_ids:
             try:
                 _check(run_id)
                 if not dry_run:
