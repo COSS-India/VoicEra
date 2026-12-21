@@ -278,6 +278,14 @@ class VadSettings(BaseModel):
     min_volume: float = Field(default=0.6, ge=0, le=1)
 
 
+class LanguageMessages(BaseModel):
+    """The spoken lines below, in one language."""
+
+    hold_messages: list[str] = Field(default_factory=list)
+    user_online_detection_message: str = ""
+    user_online_detection_closing_message: str = ""
+
+
 class AgentBehaviour(BaseModel):
     """Call / turn behaviour settings (aligned with mono voice-server knobs)."""
 
@@ -369,6 +377,13 @@ class AgentBehaviour(BaseModel):
     user_online_detection_closing_message: str = Field(
         default="",
         description="Spoken after the last online-detection prompt, before hangup.",
+    )
+    messages_by_language: dict[str, LanguageMessages] = Field(
+        default_factory=dict,
+        description=(
+            "The three lines above per language, for agents that switch language mid-call. "
+            "A language not listed uses the lines above."
+        ),
     )
     automatic_call_ending: AutomaticCallEnding = AutomaticCallEnding()
     vad: VadSettings = VadSettings()

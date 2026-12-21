@@ -24,6 +24,8 @@ class Answers(BaseModel):
     template_id: str = Field(min_length=1, max_length=40)
     sector_id: str = Field(min_length=1, max_length=40)
     language: str = Field(min_length=1, max_length=8)
+    # Languages it also follows the caller into, after the one it opens in.
+    extra_languages: list[str] = Field(default_factory=list, max_length=2)
     topic: Optional[str] = Field(default=None, max_length=400)
     sample_knowledge: bool = True
     excluded_cards: list[str] = Field(default_factory=list, max_length=200)

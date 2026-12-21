@@ -18,10 +18,13 @@ class HoldMessageHandler:
         messages: list[str],
         timeout_seconds: float,
         tts: Any,
+        by_language: dict[str, list[str]] | None = None,
     ) -> None:
         self._messages = messages
         self._timeout_seconds = timeout_seconds
         self._tts = tts
+        # An agent that switches language says the message in the one it speaks now.
+        self._by_language = by_language or {}
         self._task: asyncio.Task[None] | None = None
         self._cancelled = False
 
@@ -45,9 +48,10 @@ class HoldMessageHandler:
             await asyncio.sleep(self._timeout_seconds)
         except asyncio.CancelledError:
             return
-        if self._cancelled or not self._messages:
+        messages = self._by_language.get(getattr(self._tts, "active_language", None)) or self._messages
+        if self._cancelled or not messages:
             return
-        message = random.choice(self._messages)
+        message = random.choice(messages)
         logger.info("Playing hold message after {:.2f}s wait", self._timeout_seconds)
         await self._tts.queue_frame(
             TTSSpeakFrame(message, append_to_context=False),
@@ -72,6 +76,10 @@ def hold_from_behaviour(
         messages=messages,
         timeout_seconds=timeout_seconds,
         tts=tts,
+        by_language={
+            lang: [str(m).strip() for m in lines.get("hold_messages") or [] if str(m).strip()]
+            for lang, lines in (behaviour.get("messages_by_language") or {}).items()
+        },
     )
 
 

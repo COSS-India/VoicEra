@@ -110,7 +110,10 @@ export interface DemoSources {
 export interface DemoAnswers {
   template_id: string;
   sector_id: string;
+  /** The language it opens the call in. */
   language: string;
+  /** Up to two more it follows the caller into. */
+  extra_languages?: string[];
   topic?: string;
   sample_knowledge?: boolean;
   /** Sample cards the visitor unticked. */

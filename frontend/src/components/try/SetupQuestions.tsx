@@ -22,6 +22,7 @@ import { COPY, jobOf } from "@/lib/demo-copy";
 import { UsageMeter } from "@/components/try/TrialUsage";
 
 const FIRST_LANGUAGES = 6;
+const MAX_LANGUAGES = 3;
 const MAX_SURVEY_QUESTIONS = 8;
 
 /** Everything the visitor has answered so far. */
@@ -29,7 +30,10 @@ export interface Setup {
   templateId: string;
   sectorId: string | null;
   topic: string;
+  /** The language it opens the call in. */
   language: string | null;
+  /** More languages it follows the caller into. */
+  extraLanguages: string[];
   sampleKnowledge: boolean;
   /** Sample cards the visitor unticked. */
   excludedCards: string[];
@@ -52,6 +56,7 @@ export function newSetup(templateId: string): Setup {
     sectorId: null,
     topic: "",
     language: null,
+    extraLanguages: [],
     sampleKnowledge: true,
     excludedCards: [],
     added: [],
@@ -85,6 +90,7 @@ export function toAnswers(s: Setup): DemoAnswers | null {
     template_id: s.templateId,
     sector_id: s.sectorId,
     language: s.language,
+    ...(s.extraLanguages.length ? { extra_languages: s.extraLanguages } : {}),
     ...(s.topic.trim() ? { topic: s.topic.trim() } : {}),
     sample_knowledge: s.sampleKnowledge,
     ...(s.sampleKnowledge && s.excludedCards.length ? { excluded_cards: s.excludedCards } : {}),
@@ -923,14 +929,21 @@ export function LanguageQuestion({
 }: {
   template: DemoTemplate;
   catalogue: TryCatalogue;
-  selected: string | null;
-  onChange: (code: string) => void;
+  /** The picked languages, the one it opens the call in first. */
+  selected: string[];
+  onChange: (codes: string[]) => void;
   onBack: () => void;
   onNext: () => void;
 }) {
-  const [showAll, setShowAll] = useState(() => catalogue.languages.findIndex((l) => l.code === selected) >= FIRST_LANGUAGES);
+  const ready = (code: string) => canCall(catalogue.languages.find((l) => l.code === code));
+  const [showAll, setShowAll] = useState(() =>
+    selected.some((code) => catalogue.languages.findIndex((l) => l.code === code) >= FIRST_LANGUAGES),
+  );
   const shown = showAll ? catalogue.languages : catalogue.languages.slice(0, FIRST_LANGUAGES);
-  const selectedReady = canCall(catalogue.languages.find((l) => l.code === selected));
+  // A pinned language that can't take test calls yet is dropped on the next pick.
+  const picked = selected.filter(ready);
+  const selectedReady = picked.length > 0 && picked.length === selected.length;
+  const full = picked.length >= MAX_LANGUAGES;
   const noneReady = !catalogue.languages.some(canCall);
   const allReady = catalogue.languages.every(canCall);
 
@@ -938,23 +951,24 @@ export function LanguageQuestion({
     <QuestionFrame
       index={3}
       template={template}
-      title="Which language should it speak?"
-      note={`You'll talk to it in this language on the test call.${allReady ? ` All ${catalogue.languages.length} languages are supported by the fixed voice stack.` : ""}`}
+      title="Which languages should it speak?"
+      note={`Pick up to ${MAX_LANGUAGES}. It opens the call in the first and follows callers who switch to another.${allReady ? ` All ${catalogue.languages.length} languages are supported by the fixed voice stack.` : ""}`}
       onBack={onBack}
       action={<NextButton disabled={!selectedReady} onClick={onNext} />}
     >
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
         {shown.map((l) => {
-          const ready = canCall(l);
-          const on = ready && selected === l.code;
+          const callable = canCall(l);
+          const on = picked.includes(l.code);
+          const opens = on && picked.length > 1 && picked[0] === l.code;
           return (
             <button
               key={l.code}
               type="button"
               lang={l.code}
               aria-pressed={on}
-              disabled={!ready}
-              onClick={() => onChange(l.code)}
+              disabled={!callable || (full && !on)}
+              onClick={() => onChange(on ? picked.filter((code) => code !== l.code) : [...picked, l.code])}
               className={`${choiceClass(on)} disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:border-v-line`}
             >
               <span className="flex items-center gap-1.5 text-[19px] font-semibold leading-snug">
@@ -964,7 +978,8 @@ export function LanguageQuestion({
               <span className="text-[14px] text-v-muted-2">
                 {l.name}
                 {l.beta ? " · beta" : ""}
-                {ready ? "" : " · not available yet"}
+                {callable ? "" : " · not available yet"}
+                {opens ? " · opens the call" : ""}
               </span>
             </button>
           );

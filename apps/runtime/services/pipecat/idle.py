@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 from pipecat.frames.frames import EndWorkerFrame, TTSSpeakFrame
@@ -16,24 +17,32 @@ class UserOnlineDetectionHandler:
         max_repeats: int,
         idle_message: str,
         closing_message: str,
+        by_language: dict[str, dict[str, Any]] | None = None,
+        active_language: Callable[[], str | None] = lambda: None,
     ) -> None:
         self._max_repeats = max(1, max_repeats)
         self._idle_message = idle_message
         self._closing_message = closing_message
+        # An agent that switches language says these in the one it speaks now.
+        self._by_language = by_language or {}
+        self._active_language = active_language
         self._attempt = 0
 
     def reset(self) -> None:
         self._attempt = 0
 
     async def handle_idle(self, aggregator: Any) -> None:
+        lines = self._by_language.get(self._active_language()) or {}
         self._attempt += 1
         if self._attempt <= self._max_repeats:
-            if self._idle_message:
-                await aggregator.push_frame(TTSSpeakFrame(self._idle_message))
+            idle_message = str(lines.get("user_online_detection_message") or "").strip() or self._idle_message
+            if idle_message:
+                await aggregator.push_frame(TTSSpeakFrame(idle_message))
             return
 
-        if self._closing_message:
-            await aggregator.push_frame(TTSSpeakFrame(self._closing_message))
+        closing_message = str(lines.get("user_online_detection_closing_message") or "").strip() or self._closing_message
+        if closing_message:
+            await aggregator.push_frame(TTSSpeakFrame(closing_message))
         await aggregator.push_frame(EndWorkerFrame(), FrameDirection.UPSTREAM)
 
 

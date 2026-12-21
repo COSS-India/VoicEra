@@ -71,6 +71,8 @@ async def run_pipeline(
             max_repeats=config.online_detection_repeats,
             idle_message=config.online_detection_message,
             closing_message=config.online_detection_closing_message,
+            by_language=behaviour.get("messages_by_language") or {},
+            active_language=lambda: getattr(tts, "active_language", None),
         )
 
     components = build_pipeline_components(

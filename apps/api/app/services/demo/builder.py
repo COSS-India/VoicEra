@@ -117,6 +117,12 @@ def language_name(code: str) -> str:
     return name
 
 
+def languages(config: dict[str, Any]) -> list[str]:
+    """The agent's languages: the one it opens the call in, then any others it
+    follows the caller into."""
+    return [config["language"], *(config.get("extra_languages") or [])]
+
+
 def organisations_for(snap: dict[str, Any], sector_id: str) -> list[str]:
     return [oid for oid, o in (snap.get("organisations") or {}).items() if sector_id in o.get("sector_ids", [])]
 
@@ -383,6 +389,12 @@ def assemble(snap: dict[str, Any], answers: dict[str, Any], session_cards: list[
     s = sector(snap, sector_id)
     language = str(answers.get("language") or "")
     language_name(language)
+    extra_languages: list[str] = []
+    for code in answers.get("extra_languages") or []:
+        code = str(code)
+        language_name(code)
+        if code != language and code not in extra_languages:
+            extra_languages.append(code)
     topic = _clean(answers.get("topic"), MAX_TOPIC)
     sample = answers.get("sample_knowledge", True) is not False
     session_cards = list(session_cards or [])
@@ -404,6 +416,7 @@ def assemble(snap: dict[str, Any], answers: dict[str, Any], session_cards: list[
         "template_id": template_id,
         "sector_id": sector_id,
         "language": language,
+        "extra_languages": extra_languages,
         "topic": topic,
         "sample_knowledge": sample,
         "card_ids": kept_cards,
@@ -522,7 +535,7 @@ def fill_values(snap: dict[str, Any], config: dict[str, Any]) -> dict[str, str]:
         service = name if name.endswith("services") else f"{name} services"
     person = record["person"] if record else (FALLBACK_PERSON if config["template_id"] in ("T-REMIND", "T-COLLECT") else "")
     values = {
-        "language": LANGUAGE_NAMES.get(config.get("language") or "", ""),
+        "language": " or ".join(LANGUAGE_NAMES.get(code, "") for code in languages(config)),
         "sector": s["name"].lower(),
         "helpline": helpline,
         "service": service or config.get("topic") or f"a service from the {s['name'].lower()} department",
@@ -611,7 +624,7 @@ def system_prompt(snap: dict[str, Any], config: dict[str, Any], opening: str, st
     t = template(snap, config["template_id"])
     s = sector(snap, config["sector_id"])
     values = config.get("values") or fill_values(snap, config)
-    language = language_name(config["language"])
+    names = [language_name(code) for code in languages(config)]
     states = has_states(snap)
     caller_state = config.get("caller_state") if states else None
     # Until the caller's state is known the prompt carries national cards
@@ -660,6 +673,11 @@ def system_prompt(snap: dict[str, Any], config: dict[str, Any], opening: str, st
         block += _guide_services_line(snap, config)
     if config.get("topic"):
         block += f"\n\nWhat the builder said this agent is for: {config['topic']}"
+    if len(names) > 1:
+        block += (
+            f"\n\n# Languages\nOpen the call in {names[0]}. When the caller speaks {' or '.join(names[1:])}, "
+            "call switch_language with that language first, then carry on in it for the rest of the call."
+        )
 
     filled = {
         "agent_name": f"{s['name']} helpline assistant",
@@ -668,8 +686,10 @@ def system_prompt(snap: dict[str, Any], config: dict[str, Any], opening: str, st
         "caller_state": state_display(snap, caller_state) if states else state_name(snap, "KA"),
         "states": ", ".join(f"{c} {state_name(snap, c)}" for c in state_codes(snap)) + f", {NATIONAL} national" if states else f"{NATIONAL} national",
         "organisations": "\n".join(organisations) or "none",
-        "gender_examples": gender_examples(language),
-        "language_name": language,
+        "gender_examples": "\n".join(
+            gender_examples(name) if len(names) == 1 else f"{name}:\n{gender_examples(name)}" for name in names
+        ),
+        "language_name": " or ".join(names),
         "template_job": _sentence_case_name(t["description"]).rstrip("."),
         "greeting": opening,
         "knowledge_cards": "\n".join(cards) or "none",
