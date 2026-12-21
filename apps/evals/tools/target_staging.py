@@ -7,7 +7,7 @@ Run from the voicERA repo root:
     make evals-target-staging CALL_ID=... [AGENT_ID=...]
 
 CALL_ID   a past staging call; its transcript, metrics and recording are read.
-AGENT_ID  optional: the agent to test. Default: the agent of CALL_ID.
+AGENT_ID  optional: the agent to test. Default: the agent of CALL_ID, or the newest websocket agent if that agent is gone.
 Registers one web call on staging (FN-3 scope); it stays in_progress there.
 Never prints a token.
 """
@@ -50,13 +50,31 @@ async def store_staging_token(
     """Staging login gives the target token; local login stores it as voicera_target."""
     s_token, s_org = await login(STAGING, "STAGING")
     if not agent_id:
+        sh = {"Authorization": f"Bearer {s_token}"}
         async with httpx.AsyncClient(base_url=STAGING + "/api/v1", timeout=20) as api:
-            r = await api.get(
-                f"/calls/{call_id}", headers={"Authorization": f"Bearer {s_token}"}
-            )
-        r.raise_for_status()
-        agent_id = r.json()["agent_id"]
-        print("0. agent of call", call_id, "->", agent_id)
+            r = await api.get(f"/calls/{call_id}", headers=sh)
+            r.raise_for_status()
+            agent_id = r.json()["agent_id"]
+            print("0. agent of call", call_id, "->", agent_id)
+            a = await api.get(f"/agents/{agent_id}", headers=sh)
+            if a.status_code == 404:
+                r = await api.get("/agents", headers=sh)
+                r.raise_for_status()
+                ws = next(
+                    (x for x in r.json() if x.get("agent_category") == "websocket"),
+                    None,
+                )
+                if ws is None:
+                    sys.exit(
+                        "No websocket agent in this staging org; create one or pass AGENT_ID="
+                    )
+                old_id, agent_id = agent_id, ws["agent_id"]
+                print(
+                    f"0b. agent {old_id} not found on staging; "
+                    f"using newest websocket agent {agent_id} ({ws.get('name', '')})"
+                )
+            elif a.status_code != 200:
+                a.raise_for_status()
     l_token, l_org = await login(LOCAL, "LOCAL (eval instance)")
     h = {"Authorization": f"Bearer {l_token}"}
     async with httpx.AsyncClient(base_url=LOCAL + "/api/v1") as api:
