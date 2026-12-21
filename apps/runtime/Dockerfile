@@ -7,8 +7,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     g++ \
     && rm -rf /var/lib/apt/lists/*
 
-COPY apps/runtime/requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+COPY apps/runtime/requirements.txt apps/runtime/constraints.txt ./
+# constraints.txt pins every package to what is running; see that file.
+RUN pip install --no-cache-dir -r requirements.txt -c constraints.txt
 
 COPY apps/__init__.py apps/__init__.py
 COPY apps/runtime apps/runtime
