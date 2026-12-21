@@ -154,6 +154,9 @@ several subsystems are new.
   changes with any edit and a code version from `GIT_SHA` or git. The allow-list
   starts empty, so nothing can be called until an entry is added.
 - **Evals storage** (FN-4) — run, call and finding records and call files, with `python -m apps.evals purge` deleting runs past `retention_days`.
+- **Evals target client** (FN-3) — adds `target_api` timeouts and retries in
+  `config/limits.yaml` and a new `voicera_target` provider-auth entry, which
+  `/auth/catalog` does not list.
 
 ### Changed
 
