@@ -34,6 +34,8 @@ class SessionContext:
     closing_message: str = ""
     # The call-ending gate, closed at the limit so no new model reply starts.
     call_ending_gate: Any | None = None
+    # The worker's pipeline, for cutting a call stuck while ending.
+    pipeline: Any | None = None
 
 
 async def finalize_call(org_id: str, call_id: str) -> None:
@@ -72,6 +74,7 @@ async def run_with_lifecycle(worker: PipelineWorker, ctx: SessionContext) -> Non
                 ctx.max_call_seconds,
                 closing_message=ctx.closing_message,
                 gate=ctx.call_ending_gate,
+                pipeline=ctx.pipeline,
                 label=ctx.session_label,
             )
         )

@@ -13,10 +13,13 @@ import asyncio
 from typing import Any
 
 from loguru import logger
-from pipecat.frames.frames import EndFrame, TTSSpeakFrame
+from pipecat.frames.frames import CancelFrame, EndFrame, TTSSpeakFrame
 
-# After the graceful end starts, how long before the worker is cancelled outright.
-FORCE_AFTER_SECONDS = 20.0
+# After the graceful end starts, how long before the call is cut outright. A
+# graceful end first finishes the reply already being spoken, then says the
+# closing line: on 21 Dec that took 35 s (a job list started 1 s before the
+# limit). So this only catches a call stuck while ending.
+FORCE_AFTER_SECONDS = 60.0
 
 
 def call_time_limit(behaviour: dict[str, Any] | None) -> float | None:
@@ -36,8 +39,9 @@ async def end_call_after(
     *,
     closing_message: str = "",
     gate: Any | None = None,
+    pipeline: Any | None = None,
     label: str = "session",
-    force_after: float = FORCE_AFTER_SECONDS,
+    force_after: float | None = None,
 ) -> None:
     """Sleep ``seconds``, then end the call. Cancel this task when the call ends first."""
     await asyncio.sleep(seconds)
@@ -46,7 +50,16 @@ async def end_call_after(
         gate.close("call time limit")
     frames: list[Any] = [TTSSpeakFrame(closing_message)] if closing_message else []
     await worker.queue_frames([*frames, EndFrame()])
+    if force_after is None:
+        force_after = FORCE_AFTER_SECONDS
     await asyncio.sleep(force_after)
     if not worker.has_finished():
         logger.warning("Call didn't end {:.0f}s after its limit; cancelling {}", force_after, label)
+        # worker.cancel() alone does nothing here: in pipecat 1.8.1 it queues the
+        # CancelFrame behind the EndFrame the worker is still waiting on (21 Dec:
+        # logged "cancelling", ended 15 s later on its own). Push it into the
+        # pipeline directly, as pipecat does for interruptions; reaching the end
+        # of the pipeline it releases that wait.
+        if pipeline is not None:
+            await pipeline.queue_frame(CancelFrame(reason="call time limit"))
         await worker.cancel(reason="call time limit")

@@ -6,7 +6,7 @@ import asyncio
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from pipecat.frames.frames import EndFrame, Frame, LLMContextFrame, TTSSpeakFrame
+from pipecat.frames.frames import CancelFrame, EndFrame, Frame, LLMContextFrame, TTSSpeakFrame
 from pipecat.pipeline.pipeline import Pipeline
 from pipecat.pipeline.worker import PipelineWorker
 from pipecat.processors.aggregators.llm_context import LLMContext
@@ -139,9 +139,14 @@ async def test_cancelled_if_it_does_not_end_after_the_limit() -> None:
     worker.cancel = AsyncMock()
     worker.has_finished = MagicMock(return_value=False)
 
-    await end_call_after(worker, 0.01, closing_message="bye", force_after=0.01)
+    pipeline = MagicMock()
+    pipeline.queue_frame = AsyncMock()
+
+    await end_call_after(worker, 0.01, closing_message="bye", pipeline=pipeline, force_after=0.01)
 
     worker.cancel.assert_awaited_once()
+    (frame,), _ = pipeline.queue_frame.await_args
+    assert isinstance(frame, CancelFrame)  # straight into the pipeline, not behind the EndFrame
 
 
 @pytest.mark.asyncio
@@ -154,4 +159,41 @@ async def test_not_cancelled_once_it_has_ended() -> None:
     await end_call_after(worker, 0.01, force_after=0.01)
 
     worker.cancel.assert_not_awaited()
-    assert duration.FORCE_AFTER_SECONDS == 20.0
+    assert duration.FORCE_AFTER_SECONDS == 60.0
+
+
+class HoldsTheEnd(FrameProcessor):
+    """Holds the EndFrame, as an output still playing (or stuck) does."""
+
+    def __init__(self, hold: float) -> None:
+        super().__init__()
+        self._hold = hold
+
+    async def process_frame(self, frame: Frame, direction: FrameDirection) -> None:
+        await super().process_frame(frame, direction)
+        if isinstance(frame, EndFrame):
+            await asyncio.sleep(self._hold)
+        await self.push_frame(frame, direction)
+
+
+async def _stuck_call_seconds(monkeypatch, *, with_pipeline: bool) -> float:
+    monkeypatch.setattr(duration, "FORCE_AFTER_SECONDS", 0.2)
+    pipeline = Pipeline([Recorder(), HoldsTheEnd(hold=3.0)])
+    worker = PipelineWorker(pipeline, idle_timeout_secs=None)
+    ctx = _ctx(max_call_seconds=0.1, pipeline=pipeline if with_pipeline else None)
+    loop = asyncio.get_running_loop()
+    started = loop.time()
+    await asyncio.wait_for(run_with_lifecycle(worker, ctx), timeout=10)
+    return loop.time() - started
+
+
+@pytest.mark.asyncio
+async def test_a_call_stuck_while_ending_is_cut(monkeypatch) -> None:
+    # limit 0.1 s + cut 0.2 s, though the end is held for 3 s
+    assert await _stuck_call_seconds(monkeypatch, with_pipeline=True) < 1.5
+
+
+@pytest.mark.asyncio
+async def test_without_the_direct_cancel_the_cut_waits_for_the_end(monkeypatch) -> None:
+    """What 21 Dec showed: worker.cancel() alone only lands once the end is through."""
+    assert await _stuck_call_seconds(monkeypatch, with_pipeline=False) >= 3.0

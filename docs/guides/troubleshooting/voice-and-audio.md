@@ -84,7 +84,7 @@ See [Agent configuration](../../developer/reference/agent-configuration) for the
 | `user_online_detection_*` | Prompts the caller, then closes after `user_online_detection_repeats` unanswered prompts |
 
 <Note>
-`call_timeout_seconds` caps call length: the runtime ends the call this many seconds after it starts (for phone calls, from when the media stream opens, so ringing doesn't count). At the limit no new model reply starts, the agent's `user_online_detection_closing_message` is said if set, and the call ends gracefully; if it hasn't ended 20 seconds later it is cancelled. `null` or `0` = no limit.
+`call_timeout_seconds` caps call length: the runtime ends the call this many seconds after it starts (for phone calls, from when the media stream opens, so ringing doesn't count). At the limit no new model reply starts and the caller is muted; the reply already being spoken finishes, then the agent's `user_online_detection_closing_message` is said if set, and the call ends. So a call can run past the limit by the length of that reply (35 s once, for a job list). If it hasn't ended 60 seconds after the limit, it is cut. `null` or `0` = no limit.
 </Note>
 
 ## Latency

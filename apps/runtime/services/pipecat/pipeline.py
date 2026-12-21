@@ -113,5 +113,6 @@ async def run_pipeline(
         max_call_seconds=call_time_limit(behaviour),
         closing_message=config.online_detection_closing_message,
         call_ending_gate=components.call_ending_gate,
+        pipeline=components.pipeline,
     )
     await run_with_lifecycle(components.worker, ctx)
