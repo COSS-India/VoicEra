@@ -146,6 +146,7 @@ async def test_after_end_conversation_a_late_turn_never_reaches_the_model() -> N
     await tool.function(params)
 
     assert seen_closing == [True]  # closed before the end of the call starts
+    assert gate.reason == "end_conversation"
     assert params.result_callback.await_args.kwargs["properties"].run_llm is False
 
     await run_test(
@@ -175,3 +176,90 @@ async def test_the_blue_dots_model_service_runs_the_gated_end_conversation() -> 
     params.llm.push_frame = AsyncMock()
     await handler.invoke({}, params)  # as the model service invokes it
     assert gate.closing
+
+
+def test_gate_keeps_the_first_reason_it_was_closed_for() -> None:
+    from apps.runtime.services.pipecat.call_ending import CallEndingGate
+
+    gate = CallEndingGate()
+    assert gate.reason == ""
+    gate.close("call time limit")
+    gate.close("end_conversation")  # the model asking to end after the limit hit
+    assert gate.closing and gate.reason == "call time limit"
+
+
+@pytest.mark.asyncio
+async def test_gate_log_names_what_closed_it() -> None:
+    from loguru import logger
+    from pipecat.frames.frames import LLMContextFrame
+    from pipecat.processors.aggregators.llm_context import LLMContext
+    from pipecat.tests.utils import run_test
+
+    from apps.runtime.services.pipecat.call_ending import CallEndingGate
+
+    lines: list[str] = []
+    sink = logger.add(lambda m: lines.append(m.record["message"]), level="INFO")
+    try:
+        gate = CallEndingGate()
+        gate.close("call time limit")
+        await run_test(gate, frames_to_send=[LLMContextFrame(context=LLMContext())], expected_down_frames=[])
+    finally:
+        logger.remove(sink)
+    assert "Call ending (call time limit): dropped a model request" in lines
+
+
+async def _caller_speaks_while(gate) -> list:
+    """Caller words reach the user aggregator (muted by the call-ending rule, as in calls);
+    return the frames sent on downstream."""
+    from pipecat.frames.frames import TranscriptionFrame
+    from pipecat.processors.aggregators.llm_response_universal import (
+        LLMUserAggregator,
+        LLMUserAggregatorParams,
+    )
+    from pipecat.tests.utils import SleepFrame, run_test
+    from pipecat.turns.user_start import MinWordsUserTurnStartStrategy
+    from pipecat.turns.user_turn_strategies import UserTurnStrategies
+
+    from apps.runtime.services.pipecat.call_ending import CallEndingUserMuteStrategy
+
+    aggregator = LLMUserAggregator(
+        LLMContext([]),
+        params=LLMUserAggregatorParams(
+            user_mute_strategies=[CallEndingUserMuteStrategy(gate)],
+            user_turn_strategies=UserTurnStrategies(start=[MinWordsUserTurnStartStrategy(min_words=1)]),
+        ),
+    )
+    down, _ = await run_test(
+        aggregator,
+        frames_to_send=[
+            SleepFrame(sleep=0.05),
+            TranscriptionFrame(text="ಸರಿ", user_id="", timestamp="t"),
+            SleepFrame(sleep=0.1),
+        ],
+    )
+    return down
+
+
+@pytest.mark.asyncio
+async def test_caller_speech_interrupts_the_bot_while_the_call_is_open() -> None:
+    from pipecat.frames.frames import InterruptionFrame
+
+    from apps.runtime.services.pipecat.call_ending import CallEndingGate
+
+    down = await _caller_speaks_while(CallEndingGate())
+    assert any(isinstance(f, InterruptionFrame) for f in down)
+
+
+@pytest.mark.asyncio
+async def test_once_the_call_is_ending_caller_speech_cannot_cancel_the_goodbye() -> None:
+    """Replays 17 Dec: the caller said "ok" as the 5-minute limit hit, the interruption
+    dropped the closing line, and the call ended without a goodbye."""
+    from pipecat.frames.frames import InterruptionFrame
+
+    from apps.runtime.services.pipecat.call_ending import CallEndingGate
+
+    gate = CallEndingGate()
+    gate.close("call time limit")
+    down = await _caller_speaks_while(gate)
+    assert not any(isinstance(f, InterruptionFrame) for f in down)
+

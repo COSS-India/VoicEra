@@ -11,6 +11,7 @@ from pipecat.frames.frames import EndWorkerFrame, Frame, FunctionCallResultPrope
 from pipecat.processors.aggregators.llm_context import LLMContext, NOT_GIVEN
 from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
 from pipecat.services.llm_service import FunctionCallParams
+from pipecat.turns.user_mute.base_user_mute_strategy import BaseUserMuteStrategy
 
 
 class CallEndingGate(FrameProcessor):
@@ -26,20 +27,46 @@ class CallEndingGate(FrameProcessor):
     def __init__(self) -> None:
         super().__init__()
         self._closing = False
+        self._reason = ""
 
     @property
     def closing(self) -> bool:
         return self._closing
 
-    def close(self) -> None:
+    @property
+    def reason(self) -> str:
+        return self._reason
+
+    def close(self, reason: str = "end_conversation") -> None:
+        """Stop model requests; ``reason`` says what is ending the call, for the log."""
+        if not self._closing:
+            self._reason = reason
         self._closing = True
 
     async def process_frame(self, frame: Frame, direction: FrameDirection) -> None:
         await super().process_frame(frame, direction)
         if self._closing and direction == FrameDirection.DOWNSTREAM and isinstance(frame, LLMContextFrame):
-            logger.info("Call ending: dropped a model request made after end_conversation")
+            logger.info("Call ending ({}): dropped a model request", self._reason)
             return
         await self.push_frame(frame, direction)
+
+
+class CallEndingUserMuteStrategy(BaseUserMuteStrategy):
+    """Mutes the caller once the call is ending (end_conversation or the time limit).
+
+    Caller speech starts a turn, and a turn interrupts the bot, which throws away
+    what it was about to say: on 17 Dec a caller said "ok" as the 5-minute limit
+    hit and the closing line was dropped, so the call ended with no goodbye.
+    Muted, the caller can't cancel the goodbye; the call is ending anyway.
+    """
+
+    def __init__(self, gate: CallEndingGate) -> None:
+        super().__init__()
+        self._gate = gate
+
+    async def process_frame(self, frame: Frame) -> bool:
+        await super().process_frame(frame)
+        return self._gate.closing
 
 
 def _make_end_conversation(gate: CallEndingGate | None):
@@ -50,7 +77,7 @@ def _make_end_conversation(gate: CallEndingGate | None):
         Call this when the user says goodbye or the task is complete.
         """
         if gate is not None:
-            gate.close()
+            gate.close("end_conversation")
         # No model run after this result: the call is ending, and a follow-up
         # request was answered as a fresh turn and spoken before the line
         # closed (Blue Dots bridge, 2026-12-07).

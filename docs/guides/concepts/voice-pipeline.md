@@ -128,7 +128,7 @@ Interruption is controlled by two independent settings on the user aggregator.
 
 ## Automatic call ending
 
-Set both `automatic_call_ending.enabled` and `automatic_call_ending.graceful_llm_call_ending` to `true` and `configure_call_ending()` (`call_ending.py`) registers an `end_conversation` tool on the LLM context. Either flag alone does nothing.
+Set both `automatic_call_ending.enabled` and `automatic_call_ending.graceful_llm_call_ending` to `true` and `configure_call_ending()` (`call_ending.py`) registers an `end_conversation` tool on the LLM context. Either flag alone does nothing. Once the call is ending (the model called `end_conversation`, or `call_timeout_seconds` was reached), no new model request goes out and the caller is muted, so speech at that moment can't cut off the goodbye. The log says which one ended it: `Call ending (end_conversation)` or `Call ending (call time limit)`.
 
 The tool's docstring is what the LLM sees: *"End the conversation and shut down the bot. Call this when the user says goodbye or the task is complete."* When the model calls it, the function returns `{"status": "ended"}` and pushes an `EndWorkerFrame` downstream.
 

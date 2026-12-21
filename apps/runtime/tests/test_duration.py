@@ -68,6 +68,7 @@ async def test_call_ends_at_the_limit_after_the_closing_line() -> None:
 
     assert worker.has_finished()
     assert gate.closing
+    assert gate.reason == "call time limit"
     kinds = [type(f) for f in recorder.seen if isinstance(f, (TTSSpeakFrame, EndFrame))]
     assert kinds == [TTSSpeakFrame, EndFrame]
     assert [f.text for f in recorder.seen if isinstance(f, TTSSpeakFrame)] == ["ಧನ್ಯವಾದಗಳು"]

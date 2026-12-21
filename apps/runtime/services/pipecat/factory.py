@@ -28,7 +28,7 @@ from pipecat.turns.user_turn_strategies import UserTurnStrategies
 from starlette.websockets import WebSocket
 
 from apps.runtime.services.knowledge.setup import configure_knowledge_base
-from apps.runtime.services.pipecat.call_ending import configure_call_ending
+from apps.runtime.services.pipecat.call_ending import CallEndingUserMuteStrategy, configure_call_ending
 from apps.runtime.services.language_switch.tools import configure_language_switching
 from apps.runtime.services.pipecat.config import PipelineConfig
 from apps.runtime.services.pipecat.metrics.writer import CallMetricsWriter
@@ -143,6 +143,9 @@ def build_pipeline_components(
         context=context,
         agent_id=agent.get("agent_id"),
     )
+    if call_ending_gate is not None:
+        # The aggregator reads this same list, so the rule applies from the start.
+        user_params.user_mute_strategies.append(CallEndingUserMuteStrategy(call_ending_gate))
     configure_language_switching(
         agent,
         context=context,

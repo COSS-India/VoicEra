@@ -86,7 +86,7 @@ Hold messages need **both** halves: `hold_from_behaviour()` returns nothing unle
 
 Online detection speaks `user_online_detection_message` up to `user_online_detection_repeats` times; on the next idle it speaks `user_online_detection_closing_message` and ends the call. With detection disabled, a single idle timeout speaks the closing message and ends the call directly.
 
-`automatic_call_ending` registers an `end_conversation` function tool on the LLM context, but only when **both** `enabled` and `graceful_llm_call_ending` are true — `_call_ending_enabled()` in `apps/runtime/services/pipecat/call_ending.py` requires the pair. The tool ends the call when the model calls it.
+`automatic_call_ending` registers an `end_conversation` function tool on the LLM context, but only when **both** `enabled` and `graceful_llm_call_ending` are true — `_call_ending_enabled()` in `apps/runtime/services/pipecat/call_ending.py` requires the pair. The tool ends the call when the model calls it. Once the call is ending (the model called `end_conversation`, or `call_timeout_seconds` was reached), no new model request goes out and the caller is muted, so speech at that moment can't cut off the goodbye. The log says which one ended it: `Call ending (end_conversation)` or `Call ending (call time limit)`.
 
 `vad` is read by `vad_params_from_behaviour()` in `apps/runtime/services/pipecat/vad.py` and passed into Pipecat's `SileroVADAnalyzer`. Missing or partial objects fall back to the VoicEra defaults above so existing agents without a `vad` block keep the previous hardcoded behaviour.
 

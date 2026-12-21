@@ -43,7 +43,7 @@ async def end_call_after(
     await asyncio.sleep(seconds)
     logger.info("Call reached its {:.0f}s limit; ending {}", seconds, label)
     if gate is not None:
-        gate.close()
+        gate.close("call time limit")
     frames: list[Any] = [TTSSpeakFrame(closing_message)] if closing_message else []
     await worker.queue_frames([*frames, EndFrame()])
     await asyncio.sleep(force_after)
