@@ -199,3 +199,37 @@ async def test_store_token_removed_if_the_post_times_out() -> None:
         with pytest.raises(httpx.ReadTimeout):
             await store_target_token(api, "tok")
     assert ("DELETE", "/api/v1/auth/voicera_target") in seen
+
+
+@pytest.mark.asyncio
+async def test_store_token_failed_cleanup_does_not_hide_the_real_error() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            return httpx.Response(404)
+        if request.method == "DELETE":
+            raise httpx.ConnectError("down")
+        raise httpx.ReadTimeout("slow")
+
+    api = httpx.AsyncClient(
+        base_url="http://x/api/v1", transport=httpx.MockTransport(handler)
+    )
+    async with api:
+        with pytest.raises(httpx.ReadTimeout):
+            await store_target_token(api, "tok")
+
+
+@pytest.mark.asyncio
+async def test_store_token_unexpected_check_status_stops_before_post() -> None:
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.method)
+        return httpx.Response(500)
+
+    api = httpx.AsyncClient(
+        base_url="http://x/api/v1", transport=httpx.MockTransport(handler)
+    )
+    async with api:
+        with pytest.raises(httpx.HTTPStatusError):
+            await store_target_token(api, "tok")
+    assert seen == ["GET"]

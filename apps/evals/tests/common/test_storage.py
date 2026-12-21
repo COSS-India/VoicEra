@@ -479,3 +479,27 @@ def test_purge_run_listing_error_is_a_failure_not_a_crash(store, monkeypatch):
 
     monkeypatch.setattr(store.db[st.RUNS], "find", boom)
     assert purge(store) == PurgeResult(0, 1, 0, 0)
+
+
+def test_mongodb_uri_quotes_credentials_and_adds_auth_params(monkeypatch):
+    for k in ("HOST", "PORT", "USER", "PASSWORD", "DATABASE", "AUTH_SOURCE", "AUTH_MECHANISM"):
+        monkeypatch.delenv(f"MONGODB_{k}", raising=False)
+    monkeypatch.setenv("MONGODB_PASSWORD", "p@ss/w:rd")
+    assert st.mongodb_uri() == "mongodb://admin:p%40ss%2Fw%3Ard@localhost:27017/voicera"
+    monkeypatch.setenv("MONGODB_USER", "u@x")
+    monkeypatch.setenv("MONGODB_AUTH_SOURCE", "admin")
+    monkeypatch.setenv("MONGODB_AUTH_MECHANISM", "SCRAM-SHA-256")
+    assert st.mongodb_uri() == (
+        "mongodb://u%40x:p%40ss%2Fw%3Ard@localhost:27017/voicera"
+        "?authSource=admin&authMechanism=SCRAM-SHA-256"
+    )
+
+
+def test_purge_call_log_error_does_not_fail_the_runs(store, monkeypatch):
+    add_run(store, "old", 100)
+
+    def boom(flt):
+        raise PyMongoError("down")
+
+    monkeypatch.setattr(store.db[st.EXTCALLS], "delete_many", boom)
+    assert purge(store) == PurgeResult(1, 0, 3, 0)
