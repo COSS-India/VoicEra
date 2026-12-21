@@ -19,7 +19,12 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from apps.evals.tools._pick import NoWebsocketAgent, resolve_agent_and_call
+from apps.evals.tools._pick import (
+    NoWebsocketAgent,
+    TokenAlreadyStored,
+    resolve_agent_and_call,
+    store_target_token,
+)
 
 API = os.environ.get("LOCAL_API_URL", "http://localhost:8000")
 
@@ -37,39 +42,14 @@ async def login_and_store_token(
     """Step 1: log in, save the token as provider auth `voicera_target`."""
     email = input("Dashboard email: ")
     password = getpass.getpass("Password: ")
-    async with httpx.AsyncClient(base_url=API + "/api/v1") as api:
+    async with httpx.AsyncClient(base_url=API + "/api/v1", timeout=20) as api:
         r = await api.post("/users/login", json={"email": email, "password": password})
         r.raise_for_status()
         token, org = r.json()["access_token"], r.json()["org_id"]
-        h = {"Authorization": f"Bearer {token}"}
-        check = await api.get("/auth/voicera_target", headers=h)
-        print("1a. existing voicera_target ->", check.status_code)
-        if check.status_code == 200:
-            sys.exit(
-                "voicera_target is already saved in this org; these tools would overwrite it. "
-                "Remove it in the dashboard or use another org."
-            )
-        if check.status_code != 404:
-            check.raise_for_status()
-        r = await api.post(
-            "/auth",
-            json={"provider": "voicera_target", "auth": {"token": token}},
-            headers=h,
-        )
-        print("1. store voicera_target ->", r.status_code)
-        r.raise_for_status()
-    async with httpx.AsyncClient(
-        base_url=API + "/api/v1", headers=h, timeout=20
-    ) as api:
-        try:
-            agent_id, call_id = await resolve_agent_and_call(
-                api, org, call_id, agent_id
-            )
-        except Exception:
-            # Do not leave the token stored if no agent can be found.
-            await api.delete("/auth/voicera_target")
-            raise
-    print("1b. agent ->", agent_id, "| call ->", call_id or "none (new web call)")
+        api.headers["Authorization"] = f"Bearer {token}"
+        agent_id, call_id = await resolve_agent_and_call(api, org, call_id, agent_id)
+        print("1b. agent ->", agent_id, "| call ->", call_id or "none (new web call)")
+        await store_target_token(api, token)
     return org, agent_id, call_id, token
 
 
@@ -181,6 +161,7 @@ if __name__ == "__main__":
         )
     except (
         NoWebsocketAgent,
+        TokenAlreadyStored,
         TargetRefusedError,
         TargetAuthError,
         TargetApiError,
