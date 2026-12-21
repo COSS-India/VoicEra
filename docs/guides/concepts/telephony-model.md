@@ -5,7 +5,7 @@ description: How VoicEra stays provider-agnostic across Vobiz, Plivo, Vodafone I
 
 VoicEra speaks to phone networks through `apps/telephony`, a package with no database access, no environment reading, and no vendor `if` statements outside the vendor directories. This page explains how one answer route serves every provider, and where the shipped providers actually differ.
 
-Four providers ship today: **Vobiz**, **Plivo**, **Vodafone Idea (VI)**, and **Go To Market (Go2Market)**. All four are supported. Vobiz and Plivo share the answer-XML + Stream model below. VI and Go2Market dial through carrier OBD APIs and open media WebSockets without that XML handshake — see [Vodafone Idea](../../developer/guides/adding-a-telephony-provider.md#vodafone-idea-vi-exception) and [Go To Market](../../developer/services/go2market.md).
+Five providers ship today: **Vobiz**, **Plivo**, **Vodafone Idea (VI)**, **Go To Market (Go2Market)**, and **xlogix**. All five are supported; xlogix takes inbound calls only and streams over its own signed WebSocket, see [xlogix](../../developer/services/xlogix.md). Vobiz and Plivo share the answer-XML + Stream model below. VI and Go2Market dial through carrier OBD APIs and open media WebSockets without that XML handshake — see [Vodafone Idea](../../developer/guides/adding-a-telephony-provider.md#vodafone-idea-vi-exception) and [Go To Market](../../developer/services/go2market.md).
 
 <Note>
 Credentials are always injected by the caller. `apps/telephony` never looks up [`ProviderAuth`](../../developer/reference/provider-auth.md), FerretDB, or environment variables — `apps/api` resolves the organisation's credentials and hands them in.
@@ -87,6 +87,7 @@ Once the provider opens the WebSocket, raw media frames have to be translated in
 | `plivo` | `PlivoFrameSerializer` | Re-exported from `pipecat.serializers.plivo` |
 | `vi` | `ViFrameSerializer` | `apps/telephony/providers/vi/serializers.py` |
 | `go2market` | `Go2MarketFrameSerializer` | `apps/telephony/providers/go2market/serializers.py` |
+| `xlogix` | `XlogixFrameSerializer` | `apps/telephony/providers/xlogix/serializers.py` |
 
 Serializers are registered in an optional `serializer_service.py` per provider and loaded **lazily**, by `load_frame_serializers()` rather than `load_providers()`. That separation is deliberate: `apps/api` imports `apps/telephony` for provisioning but has no Pipecat dependency, so serializer modules must never load on the API side.
 
@@ -176,7 +177,7 @@ flowchart TB
   RT --> V
 ```
 
-Every one of the four maps is keyed by provider id. Registered vendors today include `vobiz`, `plivo`, `vi`, and `go2market`. Adding a provider means registering in each map that vendor uses.
+Every one of the four maps is keyed by provider id. Registered vendors today include `vobiz`, `plivo`, `vi`, `go2market`, and `xlogix`. Adding a provider means registering in each map that vendor uses.
 
 `load_providers()` imports `config` and `service` from every package under `providers/`, using `pkgutil`. `load_frame_serializers()` additionally imports `serializer_service`. A missing submodule is skipped, not an error. Duplicate registrations for the same provider id raise at import time, so two providers cannot silently claim the same name.
 
@@ -201,4 +202,5 @@ Adding a provider means adding a directory. Nothing in `xml.py`, `calls.py`, or 
 * [Provider registry](../../developer/reference/provider-registry.md) — the same pattern for STT, TTS, and LLM
 * [Telephony (apps/telephony)](../../developer/services/telephony.md) — the package as a service
 * [Go To Market](../../developer/services/go2market.md) — OBD, DID-WebSocket, µ-law streaming
+* [xlogix](../../developer/services/xlogix.md) — PBX tenants, numbers and extensions
 * [Public voice URLs](../deployment/public-voice-urls.md) — making `/answer` reachable

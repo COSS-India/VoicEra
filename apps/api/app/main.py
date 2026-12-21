@@ -28,6 +28,7 @@ from app.routers import (
     sla,
     tts_preview,
     users,
+    xlogix,
 )
 
 logging.basicConfig(
@@ -122,6 +123,10 @@ app = FastAPI(
             "description": "Phone-number inventory and attachment to agents.",
         },
         {
+            "name": "xlogix",
+            "description": "xlogix tenants, their numbers, and extensions.",
+        },
+        {
             "name": "calls",
             "description": "Outbound, inbound, and browser calls, plus artifacts and metrics.",
         },
@@ -170,6 +175,7 @@ app.include_router(knowledge.router, prefix=settings.API_V1_PREFIX)
 app.include_router(rag.router, prefix=settings.API_V1_PREFIX)
 app.include_router(events.router, prefix=settings.API_V1_PREFIX)
 app.include_router(tts_preview.router, prefix=settings.API_V1_PREFIX)
+app.include_router(xlogix.router, prefix=settings.API_V1_PREFIX)
 
 
 @app.get("/", tags=["system"])

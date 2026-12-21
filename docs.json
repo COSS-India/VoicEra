@@ -137,6 +137,7 @@
               "docs/developer/services/providers",
               "docs/developer/services/telephony",
               "docs/developer/services/go2market",
+              "docs/developer/services/xlogix",
               "docs/developer/services/workers"
             ]
           },

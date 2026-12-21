@@ -91,6 +91,12 @@ class Settings(BaseSettings):
         ),
     )
 
+    XLOGIX_DISTRIBUTOR_ID: str = Field(
+        default="",
+        description="xlogix distributor ID that owns this deployment's tenants; empty = off",
+    )
+    XLOGIX_DISTRIBUTOR_TOKEN: str = Field(default="", description="xlogix distributor token")
+
     REDIS_URL: str = Field(
         default="redis://localhost:6379",
         description="Redis URL for ARQ job queue and campaign pub/sub",

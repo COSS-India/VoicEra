@@ -18,6 +18,12 @@ several subsystems are new.
 
 ### Added
 
+- **xlogix telephony provider** (`apps/telephony/providers/xlogix`,
+  `/api/v1/xlogix`) — inbound calls from the xlogix cloud PBX over a signed
+  WebSocket with 16 kHz audio. A deployment with an xlogix distributor account
+  can create a tenant for each organisation and give it numbers; organisation
+  admins manage its extensions. Off until `XLOGIX_BASE_URL` is set. Outbound
+  calls are not supported.
 - **Access audit log** (`apps/api/app/services/eventlog`, `GET /api/v1/events`) —
   records each view and download of call recordings and transcripts, including
   those bundled in the OBD report ZIP. Admins can filter and export events from
