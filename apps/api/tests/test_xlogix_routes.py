@@ -61,7 +61,7 @@ class FakeXlogix:
 
     async def add_number(self, account_id: str, number: str, name: str | None) -> dict[str, Any]:
         self.numbers.append(number)
-        return {"number": number, "name": name, "stream_url": None}
+        return {"number": number, "name": name, "answer_url": None}
 
     async def remove_number(self, account_id: str, number: str) -> None:
         self.numbers.remove(number)

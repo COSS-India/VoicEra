@@ -6,6 +6,7 @@ import base64
 import json
 import time
 from typing import Any
+from xml.etree import ElementTree
 
 import httpx
 import pytest
@@ -28,9 +29,11 @@ from apps.telephony.providers.xlogix.stream_session import (
     run_xlogix_stream_session,
     sign,
 )
+from apps.telephony.providers.xlogix.xml import build_answer_stream_xml
 
 BASE = "https://pbx.example.com/partner/v1"
 NUMBER = "+918012345678"
+ANSWER = "https://voice.example.com/answer?agent_id=agent-1&org_id=org1"
 STREAM = "wss://voice.example.com/xlogix/stream/org1/agent-1"
 
 
@@ -69,19 +72,23 @@ def _basic(user: str, password: str) -> str:
 
 
 @pytest.mark.asyncio
-async def test_application_stub_returns_the_agent_stream() -> None:
-    result = await _client().create_application(
-        "agent-1", "https://voice.example.com/answer?agent_id=agent-1&org_id=org1"
-    )
-    assert result["status"] == "success"
-    assert result["answer_url"] == STREAM
-    assert result["hangup_url"] == ""
-    assert (await _client().create_application("a", "https://x/answer"))["status"] == "fail"
+async def test_application_stub_keeps_the_answer_webhook() -> None:
+    result = await _client().create_application("agent-1", ANSWER)
+    assert result["status"] == "success" and result["app_id"]
+    assert "answer_url" not in result and "hangup_url" not in result
+
+
+@pytest.mark.parametrize("query", ["", "?call_id=log-1"])
+def test_answer_xml_points_at_the_signed_stream(query: str) -> None:
+    xml = build_answer_stream_xml(f"wss://voice.example.com/agent/org1/agent-1{query}")
+    assert ElementTree.fromstring(xml).findtext("Stream") == STREAM
+    with pytest.raises(ValueError):
+        build_answer_stream_xml("wss://voice.example.com/other")
 
 
 @pytest.mark.asyncio
 async def test_link_and_unlink_set_the_number_route(server) -> None:
-    linked = await _client().link_number(NUMBER, "xlogix-app", stream_url=STREAM)
+    linked = await _client().link_number(NUMBER, "xlogix-app", stream_url=ANSWER)
     assert linked["status"] == "success"
     request = server.requests[0]
     assert (request.method, str(request.url)) == (
@@ -89,7 +96,7 @@ async def test_link_and_unlink_set_the_number_route(server) -> None:
         f"{BASE}/accounts/XA1/numbers/{NUMBER}/route",
     )
     assert request.headers["Authorization"] == _basic("XA1", "tok")
-    assert json.loads(request.content) == {"stream_url": STREAM}
+    assert json.loads(request.content) == {"answer_url": ANSWER}
 
     server.reply = httpx.Response(204)
     assert (await _client().unlink_number(NUMBER))["status"] == "success"
@@ -105,7 +112,7 @@ async def test_link_needs_a_stream_url(server) -> None:
 @pytest.mark.asyncio
 async def test_refusals_carry_the_reason(server) -> None:
     server.reply = httpx.Response(409, json={"detail": "calls_ready is false"})
-    result = await _client().link_number(NUMBER, "xlogix-app", stream_url=STREAM)
+    result = await _client().link_number(NUMBER, "xlogix-app", stream_url=ANSWER)
     assert result["status"] == "fail" and "calls_ready is false" in result["message"]
 
     server.reply = httpx.Response(422, json={"detail": [{"msg": "bad extension"}]})
@@ -124,7 +131,7 @@ async def test_unlink_of_a_deleted_number_succeeds(server) -> None:
 
 @pytest.mark.asyncio
 async def test_list_numbers(server) -> None:
-    server.reply = httpx.Response(200, json=[{"number": NUMBER, "stream_url": None}])
+    server.reply = httpx.Response(200, json=[{"number": NUMBER, "answer_url": None}])
     assert (await _client().list_numbers())["numbers"] == [NUMBER]
 
 

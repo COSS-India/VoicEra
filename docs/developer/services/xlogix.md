@@ -35,14 +35,14 @@ Tenants and numbers belong to the deployment's distributor account, so these rou
      -d '{"org_id": "a1b2c3", "name": "City Clinic", "email": "admin@clinic.example", "timezone": "Asia/Kolkata"}'
    ```
 
-2. Wait until `GET /api/v1/xlogix/tenants/{org_id}` shows `"calls_ready": true`. xlogix switches on voice agents for each new tenant; until then a number cannot be attached to an agent.
-3. Add a number. It also appears in the organisation's phone-number inventory.
+2. Add a number. It also appears in the organisation's phone-number inventory.
 
    ```bash
    curl -X POST "$API/api/v1/xlogix/tenants/a1b2c3/numbers" -H "X-API-Key: $INTERNAL_API_KEY" \
      -H "Content-Type: application/json" -d '{"number": "+918012345678"}'
    ```
 
+3. Wait until `GET /api/v1/xlogix/tenants/{org_id}/numbers` shows `"calls_ready": true` for the number. xlogix sets up a voice extension for each number; until then it cannot be attached to an agent.
 4. The organisation creates a telephony agent with provider `xlogix` and attaches the number to it on the Phone numbers page, as with any provider.
 
 ## Routes
@@ -55,7 +55,7 @@ Tenants and numbers belong to the deployment's distributor account, so these rou
 | `PATCH` | `/tenants/{org_id}` | `X-API-Key` | Change `timezone`, or stop and start it with `active`. |
 | `DELETE` | `/tenants/{org_id}` | `X-API-Key` | Delete the tenant and its extensions for good. Refused while it has numbers. |
 | `POST` | `/tenants/{org_id}/token` | `X-API-Key` | Replace the tenant's token here and at xlogix. |
-| `GET`, `POST` | `/tenants/{org_id}/numbers` | `X-API-Key` | List or add numbers. |
+| `GET`, `POST` | `/tenants/{org_id}/numbers` | `X-API-Key` | List numbers with `calls_ready` and `answer_url`, or add one. |
 | `DELETE` | `/tenants/{org_id}/numbers/{number}` | `X-API-Key` | Detach the number from its agent and remove it. |
 | `GET`, `POST` | `/extensions` | Bearer (admin) | List or add phones of the caller's organisation. |
 | `PATCH`, `DELETE` | `/extensions/{extension}` | Bearer (admin) | Rename or delete a phone. |
@@ -66,17 +66,27 @@ Deleting a VoicEra organisation does not delete its xlogix tenant. Delete the te
 
 ## Number routing
 
-There is no carrier application, so the application methods are stubs. The agent's `telephony.answer_url` is its media WebSocket:
-
-`wss://{VOICE_SERVER_HOST}/xlogix/stream/{org_id}/{agent_id}`
+A tenant can have any number of numbers, each routed to its own agent. There is no carrier application, so the application methods are stubs: the number is routed to the agent's normal answer URL.
 
 | Action in VoicEra | Call to xlogix |
 | --- | --- |
-| Attach a number | `PUT /accounts/{auth_id}/numbers/{number}/route` with `{"stream_url": "wss://…"}` |
+| Attach a number | `PUT /accounts/{auth_id}/numbers/{number}/route` with `{"answer_url": "https://…"}` |
 | Detach a number | `DELETE /accounts/{auth_id}/numbers/{number}/route` |
 | List numbers | `GET /accounts/{auth_id}/numbers` |
 
-Requests use HTTP Basic with `auth_id` and `auth_token`. xlogix only accepts `wss://` URLs on a public address.
+Requests use HTTP Basic with `auth_id` and `auth_token`. xlogix only accepts `https://` URLs on a public address, so `VOICE_SERVER_BASE_URL` must be one.
+
+## Answer webhook
+
+When a call is answered, xlogix posts `Event=StartApp`, `CallUUID`, `From`, `To` and `Direction` to the agent's `/answer` URL. VoicEra registers the inbound call and replies with the media WebSocket:
+
+```xml
+<Response>
+    <Stream bidirectional="true" contentType="audio/x-l16;rate=16000">wss://{VOICE_SERVER_HOST}/xlogix/stream/{org_id}/{agent_id}</Stream>
+</Response>
+```
+
+After the call it posts `Event=Hangup` to the same URL, which closes the `CallLog` even if the WebSocket never opened. `/answer` itself is not authenticated, as for every provider; the media WebSocket is.
 
 ## Media WebSocket
 
@@ -92,7 +102,7 @@ The runtime checks the signature with the organisation's stored token before it 
 
 | Direction | Message | Meaning |
 | --- | --- | --- |
-| In | `{"type": "start", "call_id", "caller", "destination", …}` | First message. The runtime registers the inbound call from it. |
+| In | `{"type": "start", "call_id", "caller", "destination", …}` | First message, with the same call id as `CallUUID`. |
 | In | Binary | Caller audio: PCM16 mono, 16 kHz. |
 | In | `{"type": "stop", "reason"}` | The caller hung up. |
 | In | `{"type": "error", "code", "message"}` | xlogix refused a message. Logged. |

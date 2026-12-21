@@ -1,13 +1,12 @@
 """xlogix number routing.
 
 xlogix has no carrier application: a number is routed straight to the agent's
-WebSocket. The application methods are stubs, as for VI and Go To Market.
+answer URL. The application methods are stubs, as for VI and Go To Market.
 """
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Dict, Optional
-from urllib.parse import parse_qs, quote, urlsplit
 
 from apps.telephony.base import fail, success
 
@@ -19,35 +18,11 @@ if TYPE_CHECKING:
 XLOGIX_STUB_APP_ID = "xlogix-app"
 
 
-def answer_url_to_stream(answer_url: str) -> str:
-    """Rewrite ``https://host/answer?org_id=..&agent_id=..`` to the agent's stream WSS."""
-    parts = urlsplit(answer_url)
-    query = parse_qs(parts.query)
-    org_id = (query.get("org_id") or [""])[0]
-    agent_id = (query.get("agent_id") or [""])[0]
-    if not parts.netloc or not org_id or not agent_id:
-        return ""
-    scheme = "ws" if parts.scheme in ("http", "ws") else "wss"
-    prefix = parts.path.rstrip("/").removesuffix("/answer")
-    return (
-        f"{scheme}://{parts.netloc}{prefix}/xlogix/stream/"
-        f"{quote(org_id, safe='')}/{quote(agent_id, safe='')}"
-    )
-
-
 async def create_application(
     client: "XlogixClient", app_name: str, answer_url: str
 ) -> Dict[str, Any]:
-    del client, app_name
-    stream_url = answer_url_to_stream(answer_url)
-    if not stream_url:
-        return fail("xlogix needs an answer URL with org_id and agent_id")
-    return success(
-        "xlogix application stub created",
-        app_id=XLOGIX_STUB_APP_ID,
-        answer_url=stream_url,
-        hangup_url="",
-    )
+    del client, app_name, answer_url
+    return success("xlogix application stub created", app_id=XLOGIX_STUB_APP_ID)
 
 
 async def delete_application(client: "XlogixClient", application_id: str) -> Dict[str, Any]:
@@ -69,13 +44,13 @@ async def link_number(
     *,
     stream_url: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Send the number's calls to the agent's WebSocket."""
+    """Send the number's calls to the agent's answer URL, passed as ``stream_url``."""
     del application_id
     if not stream_url:
-        return fail("xlogix attach requires agent telephony.answer_url (WSS)")
+        return fail("xlogix attach requires agent telephony.answer_url")
     try:
         await client.request(
-            "PUT", "numbers", phone_number, "route", json={"stream_url": stream_url}
+            "PUT", "numbers", phone_number, "route", json={"answer_url": stream_url}
         )
     except XlogixApiError as exc:
         return fail(exc.message, phone_number=phone_number)

@@ -118,7 +118,7 @@ async def delete_tenant(org_id: str) -> None:
 
 @router.get("/tenants/{org_id}/numbers", dependencies=_operator)
 async def list_numbers(org_id: str) -> list[dict[str, Any]]:
-    """The tenant's numbers, and the stream each one is routed to."""
+    """The tenant's numbers, whether they are ready, and the answer URL of each."""
     with _http_errors():
         return await xlogix_service.list_numbers(org_id)
 

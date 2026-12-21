@@ -130,6 +130,7 @@ async def run_xlogix_stream_session(
         await websocket.close(code=1008, reason="No valid start message")
         return
 
+    # /answer registered this call already; the same xlogix call id returns that CallLog.
     call_id: str | None = None
     try:
         created = await deps.create_inbound_call(
