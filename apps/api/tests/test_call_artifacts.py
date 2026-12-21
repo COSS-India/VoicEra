@@ -224,13 +224,72 @@ def test_patch_call_by_provider_sid(_calls_db: MagicMock) -> None:
 
 
 @_patch_db("app.services.call_log_service.get_database")
+def test_patch_call_that_only_rang_has_no_duration(_calls_db: MagicMock) -> None:
+    _CALL_STORE["call-abc-123"] = _sample_call_doc(call_response="pending")
+
+    body = _make_client().patch(
+        "/api/v1/calls/call-abc-123",
+        json={"end_time_utc": "2026-01-01T00:01:00+00:00", "status": "completed", "call_response": "no_answer"},
+    ).json()
+
+    assert body["call_response"] == "no_answer" and body["duration"] is None
+
+
+@_patch_db("app.services.call_log_service.get_database")
+def test_patch_call_duration_counts_from_pick_up(_calls_db: MagicMock) -> None:
+    _CALL_STORE["call-abc-123"] = _sample_call_doc(answered_at_utc="2026-01-01T00:00:20+00:00")
+
+    body = _make_client().patch(
+        "/api/v1/calls/call-abc-123",
+        json={"end_time_utc": "2026-01-01T00:01:00+00:00", "status": "completed"},
+    ).json()
+
+    assert body["duration"] == 40.0
+
+
+@_patch_db("app.services.call_log_service.get_database")
+def test_patch_call_answered_after_the_hangup_gets_its_duration(_calls_db: MagicMock) -> None:
+    """The carrier's hangup (outcome unknown) can land before the runtime reports the call answered."""
+    _CALL_STORE["call-abc-123"] = _sample_call_doc(call_response="pending")
+    client = _make_client()
+
+    hangup = client.patch(
+        "/api/v1/calls/call-abc-123", json={"end_time_utc": "2026-01-01T00:01:00+00:00", "status": "completed"}
+    ).json()
+    assert hangup["duration"] is None
+
+    answered = client.patch(
+        "/api/v1/calls/call-abc-123",
+        json={"end_time_utc": "2026-01-01T00:01:05+00:00", "status": "completed", "call_response": "answered"},
+    ).json()
+    assert answered["call_response"] == "answered"
+    assert answered["end_time_utc"] == "2026-01-01T00:01:00+00:00" and answered["duration"] == 60.0
+
+
+@_patch_db("app.services.call_log_service.get_database")
+def test_patch_call_keeps_the_carriers_duration(_calls_db: MagicMock) -> None:
+    """The Secure gateway passes the carrier's talk time for an answered call."""
+    from app.services.call_log_service import patch_call_log
+
+    _CALL_STORE["call-abc-123"] = _sample_call_doc()
+
+    doc = patch_call_log(
+        "org-1",
+        "call-abc-123",
+        {"end_time_utc": "2026-01-01T00:01:00+00:00", "call_response": "answered", "duration": 42.0},
+    )
+
+    assert doc["duration"] == 42.0
+
+
+@_patch_db("app.services.call_log_service.get_database")
 def test_patch_call_end_time_idempotent(_calls_db: MagicMock) -> None:
     _CALL_STORE["call-abc-123"] = _sample_call_doc()
     client = _make_client()
 
     first = client.patch(
         "/api/v1/calls/call-abc-123",
-        json={"end_time_utc": "2026-01-01T00:01:00+00:00"},
+        json={"end_time_utc": "2026-01-01T00:01:00+00:00", "call_response": "answered"},
     )
     assert first.status_code == 200
     body = first.json()

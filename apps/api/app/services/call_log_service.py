@@ -109,16 +109,21 @@ def patch_call_log(org_id: str, call_id: str, patch: dict[str, Any]) -> dict[str
         patch.pop("call_response", None)
         patch.pop("status", None)
 
-    end_time_utc = patch.get("end_time_utc")
-    if end_time_utc is not None:
-        if _has_end_time(doc):
-            logger.debug("CallLog end_time already set call_id=%s", call_id)
-            patch.pop("end_time_utc", None)
-            patch.pop("duration", None)
-        elif patch.get("duration") is None:
-            computed = _compute_duration_seconds(doc.get("start_time_utc"), str(end_time_utc))
-            if computed is not None:
-                patch["duration"] = computed
+    if patch.get("end_time_utc") is not None and _has_end_time(doc):
+        logger.debug("CallLog end_time already set call_id=%s", call_id)
+        patch.pop("end_time_utc", None)
+        patch.pop("duration", None)
+
+    # Duration is talk time, from pick-up to hang-up: a call that only rang has
+    # none. "Answered" can arrive after the hangup, so check the merged state.
+    call = {**doc, **patch}
+    answered = call.get("call_response") == "answered" or bool(call.get("answered_at_utc"))
+    if call.get("duration") is None and answered and _has_end_time(call):
+        computed = _compute_duration_seconds(
+            call.get("answered_at_utc") or call.get("start_time_utc"), str(call["end_time_utc"])
+        )
+        if computed is not None:
+            patch["duration"] = computed
 
     if not patch:
         return _to_response(doc) or {}
