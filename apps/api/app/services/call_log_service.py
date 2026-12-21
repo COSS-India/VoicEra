@@ -193,12 +193,26 @@ def _org_calls(org_id: str) -> dict[str, Any]:
 
 
 def get_call_log(org_id: str, call_id: str) -> dict[str, Any]:
-    """Fetch one call log made by ``org_id``."""
+    """Fetch one call log scoped to ``org_id``."""
+    doc = get_database()[COLLECTION].find_one(
+        {"org_id": org_id, "call_id": call_id}
+    )
+    if not doc:
+        raise CallLogNotFoundError(call_id)
+    result = _to_response(doc) or {}
+    enriched = _enrich_with_campaign_names(org_id, [result])
+    return enriched[0] if enriched else result
+
+
+def get_visible_call_log(org_id: str, call_id: str) -> dict[str, Any]:
+    """Fetch one call log ``org_id`` may read: its own, or a Package Builder test
+    call billed to it. For reads only; anything that acts on a call uses
+    ``get_call_log``, so only the owning organisation can."""
     doc = get_database()[COLLECTION].find_one({"call_id": call_id})
     if not doc or org_id not in (doc.get("org_id"), doc.get("billed_org_id")):
         raise CallLogNotFoundError(call_id)
     result = _to_response(doc) or {}
-    enriched = _enrich_with_campaign_names(org_id, [result])
+    enriched = _enrich_with_campaign_names(str(doc.get("org_id") or ""), [result])
     return enriched[0] if enriched else result
 
 

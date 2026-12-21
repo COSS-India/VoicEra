@@ -632,6 +632,12 @@ def test_signed_in_builder_calls_show_in_the_workspace_call_history(client, secu
     assert client.get("/api/v1/calls/org/ws04", headers=other).json()["total"] == 0
     assert client.get(f"/api/v1/calls/{call_id}", headers=other).status_code == 404
 
+    # Its metrics (kept under the preview workspace) can be read, but the call can't be acted on.
+    secure_db["CallMetrics"].insert_one({"call_id": call_id, "org_id": try_agent.PREVIEW_ORG_ID, "recorded_at": "2026-12-21T10:00:00+00:00"})
+    assert client.get(f"/api/v1/calls/{call_id}/metrics", headers=mine).status_code == 200
+    assert client.put(f"/api/v1/calls/{call_id}/metrics", json={}, headers=mine).status_code == 404
+    assert client.post(f"/api/v1/calls/{call_id}/analyze", headers=mine).status_code == 404
+
 
 def test_preview_calls_can_run_on_an_openai_compatible_server(monkeypatch):
     """TRY_LLM_PROVIDER=openai_compatible,openai: the call's AI model is the team's own

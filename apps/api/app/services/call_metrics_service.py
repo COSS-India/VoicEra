@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from app.database import get_database
-from app.services.call_log_service import get_call_log
+from app.services.call_log_service import get_call_log, get_visible_call_log
 from app.utils.mongo_utils import prepare_mongo_response
 
 logger = logging.getLogger(__name__)
@@ -140,10 +140,10 @@ def _with_avg_latency(doc: dict[str, Any]) -> dict[str, Any]:
 
 
 def get_call_metrics(org_id: str, call_id: str) -> dict[str, Any]:
-    """Fetch metrics for one call scoped to ``org_id``."""
-    get_call_log(org_id, call_id)
+    """Fetch metrics for one call ``org_id`` may read (they are stored under the call's own organisation)."""
+    call = get_visible_call_log(org_id, call_id)
 
-    doc = get_database()[COLLECTION].find_one({"org_id": org_id, "call_id": call_id})
+    doc = get_database()[COLLECTION].find_one({"org_id": call["org_id"], "call_id": call_id})
     if not doc:
         raise CallMetricsNotFoundError(call_id)
     return _with_avg_latency(_to_response(doc) or {})
