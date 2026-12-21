@@ -172,7 +172,7 @@ export function PhoneLive({
           const fallback = answeredRef.current ? Math.round((Date.now() - answeredRef.current) / 1000) : 0;
           onEnded(s.seconds ?? fallback, {
             answered: answeredRef.current !== null || s.answered,
-            status: s.status,
+            status: s.response || s.status,
             counted: Boolean(s.counted),
             transcript: s.transcript ?? [],
             allowance: s.allowance ?? null,

@@ -555,6 +555,10 @@ def test_phone_call_needs_the_preview_token_and_a_real_number(client, secure_db,
     assert bad.status_code == 404
     r = _phone(client, prep, number="call me maybe")
     assert r.status_code == 400 and "country code" in r.json()["detail"] and "maybe" not in r.json()["detail"]
+    # A wrong number is refused before it is dialled (it would only come back as "no answer").
+    for wrong in ("987654321", "+91 98765 4321"):
+        r = _phone(client, prep, number=wrong)
+        assert r.status_code == 400 and "country code" in r.json()["detail"], wrong
     assert phone.await_count == 0
 
 
@@ -574,6 +578,19 @@ def test_phone_status_follows_the_call_log(client, secure_db, fake_llm, stack, p
     }
     assert done["allowance"]["phone"] == {"limit": 1, "used": 1, "left": 0, "retries_left": 3}
     assert client.post("/api/v1/try/phone/status", json={**ref, "preview_token": "wrong"}).status_code == 404
+
+
+def test_phone_status_says_how_an_unanswered_call_ended(client, secure_db, fake_llm, stack, phone):
+    prep = _prepare(client, EN)
+    call_id = _phone(client, prep).json()["call_id"]
+    ref = {"agent_id": prep["agent_id"], "preview_token": prep["preview_token"], "call_id": call_id}
+    assert client.post("/api/v1/try/phone/status", json=ref).json()["response"] == "pending"
+    secure_db["CallLogs"].update_one(
+        {"call_id": call_id},
+        {"$set": {"status": "completed", "call_response": "failed", "end_time_utc": "2026-11-30T10:00:00+00:00"}},
+    )
+    done = client.post("/api/v1/try/phone/status", json=ref).json()
+    assert done["ended"] and not done["answered"] and done["response"] == "failed"
 
 
 def test_signed_in_phone_calls_use_the_sandbox_number_and_its_minutes(client, secure_db, fake_llm, stack, phone):

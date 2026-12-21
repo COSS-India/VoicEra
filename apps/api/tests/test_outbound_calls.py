@@ -418,6 +418,58 @@ def test_non_telephony_agent_returns_422(
 @_patch_db("app.services.agent_service.get_database")
 @_patch_db("app.services.phone_number_service.get_database")
 @patch(
+    "app.services.outbound_call_service.get_provider_dial_credentials",
+    return_value={"auth_id": "auth-id", "auth_token": "auth-token", "base_url": "https://api.vobiz.example.com"},
+)
+@patch(
+    "app.services.outbound_call_service.initiate_outbound",
+    new_callable=AsyncMock,
+    return_value={"status": "success", "call_uuid": "provider-sid-123"},
+)
+def test_international_number_without_plus_is_still_dialled(
+    _dial: AsyncMock,
+    _creds: MagicMock,
+    _numbers_db: MagicMock,
+    _agents_db: MagicMock,
+    _calls_db: MagicMock,
+) -> None:
+    _AGENT_STORE[("org-1", "agent-1")] = _telephony_agent()
+    response = _make_client().post(
+        "/api/v1/calls/outbound",
+        json={"agent_id": "agent-1", "to_number": "14155552671"},
+    )
+    assert response.status_code == 201, response.text
+    assert _dial.await_args.kwargs["to_number"] == "+14155552671"
+
+
+@_patch_db("app.services.call_log_service.get_database")
+@_patch_db("app.services.agent_service.get_database")
+@patch(
+    "app.services.outbound_call_service.initiate_outbound",
+    new_callable=AsyncMock,
+)
+@pytest.mark.parametrize("to_number", ["987654321", "+91987654321", "+9198765"])
+def test_wrong_number_is_refused_before_dialling(
+    _dial: AsyncMock,
+    _agents_db: MagicMock,
+    _calls_db: MagicMock,
+    to_number: str,
+) -> None:
+    _AGENT_STORE[("org-1", "agent-1")] = _telephony_agent()
+    response = _make_client().post(
+        "/api/v1/calls/outbound",
+        json={"agent_id": "agent-1", "to_number": to_number},
+    )
+    assert response.status_code == 422
+    detail = response.json()["detail"]
+    assert "valid phone number" in detail and to_number not in detail
+    _dial.assert_not_awaited()
+
+
+@_patch_db("app.services.call_log_service.get_database")
+@_patch_db("app.services.agent_service.get_database")
+@_patch_db("app.services.phone_number_service.get_database")
+@patch(
     "app.services.outbound_call_service.load_telephony_client",
     side_effect=AgentTelephonyError("no auth fallback"),
 )

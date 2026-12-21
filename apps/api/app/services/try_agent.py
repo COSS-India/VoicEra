@@ -940,7 +940,7 @@ async def phone_call(
     if not phone_ready(signed_in):
         raise TryError("Phone test calls aren't set up on this server yet. Test it in the browser.", status_code=503)
     try:
-        number = outbound_call_service._normalize_phone(phone, field="phone number")
+        number = outbound_call_service._normalize_destination(phone, field="phone number")
     except outbound_call_service.OutboundCallError as exc:
         raise TryError("Enter your mobile number with the country code, like +91 98765 43210.") from exc
     number_key = _keyed("phone", number)
@@ -1030,6 +1030,8 @@ def phone_status(agent_id: str, preview_token: str, call_id: str, visitor: Any =
     )
     return {
         "status": status,
+        # How it ended (busy, no_answer, failed...), so the screen can say why it wasn't answered.
+        "response": response or None,
         "answered": answered,
         "ended": ended,
         "seconds": int(duration) if isinstance(duration, (int, float)) else None,

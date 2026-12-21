@@ -27,7 +27,7 @@ import {
 } from "@/components/try/SetupQuestions";
 import { SignUpMenu } from "@/components/try/SignUpMenu";
 import { TrialChip } from "@/components/try/TrialChip";
-import { BrowserTriesUsed, PhoneNotAnswered } from "@/components/try/TryLimits";
+import { BrowserTriesUsed, PhoneNotAnswered, endReason } from "@/components/try/TryLimits";
 import { TrialEnded, type TrialEndedKind } from "@/components/try/TrialEnded";
 import { TryHeader, type TryStep } from "@/components/try/TryHeader";
 import { BrandPreloader } from "@/components/ui/BrandPreloader";
@@ -498,7 +498,15 @@ export function TryFlow({ mode = "public" }: { mode?: "public" | "workspace" }) 
       if (!outcome.answered) {
         // Not answered: nothing was used. Workspace calls just go back to the number.
         setStage(workspace ? "ready" : "phone-failed");
-        if (workspace) setStartError("The call wasn't answered. Try again when you're ready to pick up.");
+        if (workspace) {
+          setStartError(
+            {
+              busy: "The line was busy. Try again in a moment.",
+              failed: "The call didn't go through. Check the number and try again.",
+              no_answer: "The call wasn't answered. Try again when you're ready to pick up.",
+            }[endReason(outcome.status)],
+          );
+        }
         return;
       }
       if (counted) {

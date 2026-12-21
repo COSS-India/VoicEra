@@ -111,7 +111,7 @@ def create(
     masked = phone_hash = None
     if contact_phone and contact_phone.strip():
         try:
-            number = outbound_call_service._normalize_phone(contact_phone, field="contact phone")
+            number = outbound_call_service._normalize_destination(contact_phone, field="contact phone")
         except outbound_call_service.OutboundCallError as exc:
             raise CallbackRequestError("Enter the phone number with the country code, like +91 98765 43210.", 422) from exc
         masked, phone_hash = mask_phone(number), _phone_hash(number)

@@ -24,6 +24,7 @@ from app.services.agent_telephony_service import (
     load_telephony_client,
 )
 from app.services.phone_number_service import PhoneNumberNotFoundError
+from app.services.secure.phone import InvalidPhoneNumberError, normalize_phone
 from apps.pii import mask_phone, redact_text, scrub_mapping
 from apps.telephony import initiate_outbound
 from apps.telephony.phone_format import format_e164_for_call_log
@@ -57,6 +58,22 @@ def _normalize_phone(number: str, *, field: str) -> str:
             status_code=422,
         )
     return cleaned
+
+
+def _normalize_destination(number: str, *, field: str) -> str:
+    """The number to dial, in E.164, if it is a real number (libphonenumber). A
+    number without "+" is read as Indian, else as an international number with
+    its country code. A wrong one is refused here instead of reaching the
+    carrier and coming back as "no answer"."""
+    value = (number or "").strip()
+    readings = [value] if value.startswith("+") else [value, f"+{re.sub(r'[^0-9]', '', value)}"]
+    for reading in readings:
+        try:
+            return normalize_phone(reading).e164
+        except InvalidPhoneNumberError:
+            continue
+    # Never echo the rejected value: it may be a real contact number.
+    raise OutboundCallError(f"Invalid {field}. Enter a valid phone number.", status_code=422)
 
 
 def _require_telephony_agent(agent: dict[str, Any]) -> str:
@@ -250,7 +267,7 @@ async def _place_call(
             sandbox_limits.check_call_start(org_id, concurrency=enforce_concurrency, phone=True)
         except sandbox_limits.SandboxLimitError as exc:
             raise OutboundCallError(str(exc), status_code=exc.status_code) from exc
-    normalized_to = _normalize_phone(to_number, field="to_number")
+    normalized_to = _normalize_destination(to_number, field="to_number")
     if shared:
         normalized_from = _normalize_phone(shared_telephony.caller_id(), field="from_number")
     else:

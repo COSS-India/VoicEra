@@ -345,6 +345,8 @@ export interface PhoneCallStarted {
 
 export interface PhoneCallStatus {
   status: string;
+  /** How it ended: answered, busy, no_answer, failed or cancelled. */
+  response?: string | null;
   answered: boolean;
   ended: boolean;
   seconds: number | null;

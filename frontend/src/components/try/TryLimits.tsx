@@ -76,6 +76,11 @@ export function BrowserTriesUsed({
 }
 
 /** The phone call wasn't answered (or didn't go through): nothing was used. */
+/** Why a phone test call wasn't answered, from how it ended. */
+export function endReason(status: string): "busy" | "failed" | "no_answer" {
+  return /busy/.test(status) ? "busy" : /fail|reject|cancel/.test(status) ? "failed" : "no_answer";
+}
+
 export function PhoneNotAnswered({
   to,
   status,
@@ -95,7 +100,7 @@ export function PhoneNotAnswered({
   onEditNumber: () => void;
   onNewAgent: () => void;
 }) {
-  const reason = /busy/.test(status) ? `${to} was busy` : /fail|reject|cancel/.test(status) ? `The call to ${to} didn't go through` : `No answer on ${to}`;
+  const reason = { busy: `${to} was busy`, failed: `The call to ${to} didn't go through`, no_answer: `No answer on ${to}` }[endReason(status)];
   const outOfRetries = retriesLeft !== null && retriesLeft <= 0;
   return (
     <section className="mx-auto flex w-full max-w-[640px] flex-1 flex-col px-4 pb-16 pt-12 sm:px-6 sm:pt-16">
