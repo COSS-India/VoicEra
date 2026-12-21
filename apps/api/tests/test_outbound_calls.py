@@ -108,6 +108,16 @@ class _FakeCursor:
         return iter(self._docs)
 
 
+def _matches(doc: dict[str, Any], query: dict[str, Any]) -> bool:
+    """Equality plus the ``$and`` / ``$or`` the call-log queries use."""
+    return all(
+        any(_matches(doc, q) for q in v) if k == "$or"
+        else all(_matches(doc, q) for q in v) if k == "$and"
+        else doc.get(k) == v
+        for k, v in query.items()
+    )
+
+
 class _FakeCollection:
     def __init__(self, store: dict[Any, dict[str, Any]], key_fn) -> None:
         self._store = store
@@ -115,7 +125,7 @@ class _FakeCollection:
 
     def find_one(self, query: dict[str, Any]) -> dict[str, Any] | None:
         for doc in self._store.values():
-            if all(doc.get(k) == v for k, v in query.items()):
+            if _matches(doc, query):
                 return dict(doc)
         return None
 
@@ -123,7 +133,7 @@ class _FakeCollection:
         docs = [
             dict(doc)
             for doc in self._store.values()
-            if all(doc.get(k) == v for k, v in query.items())
+            if _matches(doc, query)
         ]
         return _FakeCursor(docs)
 
@@ -131,7 +141,7 @@ class _FakeCollection:
         return sum(
             1
             for doc in self._store.values()
-            if all(doc.get(k) == v for k, v in query.items())
+            if _matches(doc, query)
         )
 
     def insert_one(self, doc: dict[str, Any]) -> None:

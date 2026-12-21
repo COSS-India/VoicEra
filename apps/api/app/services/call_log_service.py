@@ -181,12 +181,16 @@ def transform_call_log_urls(
     return result
 
 
+def _org_calls(org_id: str) -> dict[str, Any]:
+    # Package Builder test calls run in the preview workspace and are billed to
+    # the caller's organisation through billed_org_id (see sandbox_limits).
+    return {"$or": [{"org_id": org_id}, {"billed_org_id": org_id}]}
+
+
 def get_call_log(org_id: str, call_id: str) -> dict[str, Any]:
-    """Fetch one call log scoped to ``org_id``."""
-    doc = get_database()[COLLECTION].find_one(
-        {"org_id": org_id, "call_id": call_id}
-    )
-    if not doc:
+    """Fetch one call log made by ``org_id``."""
+    doc = get_database()[COLLECTION].find_one({"call_id": call_id})
+    if not doc or org_id not in (doc.get("org_id"), doc.get("billed_org_id")):
         raise CallLogNotFoundError(call_id)
     result = _to_response(doc) or {}
     enriched = _enrich_with_campaign_names(org_id, [result])
@@ -224,7 +228,7 @@ def build_call_log_query(
     extra: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Build a Mongo query for CallLogs list/count/analytics match stages."""
-    query: dict[str, Any] = {"org_id": org_id}
+    query: dict[str, Any] = {"$and": [_org_calls(org_id)]}
     if extra:
         query.update(extra)
 

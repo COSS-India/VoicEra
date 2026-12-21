@@ -247,6 +247,12 @@ def _ensure_call_logs(db: Database, existing: set[str]) -> None:
     )
     _ensure_index(
         call_logs,
+        [("billed_org_id", 1), ("created_at", -1)],
+        name="billed_org_created_at_index",
+        sparse=True,
+    )
+    _ensure_index(
+        call_logs,
         "provider_call_sid",
         name="provider_call_sid_index",
         sparse=True,

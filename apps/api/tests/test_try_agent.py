@@ -541,6 +541,27 @@ def test_signed_in_phone_calls_use_the_sandbox_number_and_its_minutes(client, se
     assert secure_db["CallLogs"].count_documents({"billed_org_id": "ws02"}) == 2
 
 
+def test_signed_in_builder_calls_show_in_the_workspace_call_history(client, secure_db, fake_llm, stack):
+    for org_id in ("ws03", "ws04"):
+        secure_db["Organizations"].insert_one({"org_id": org_id, "name": org_id, "status": "active"})
+        secure_db["Memberships"].insert_one({"email": f"o@{org_id}.example", "org_id": org_id, "role": "super_admin"})
+    mine, other = (
+        {"Authorization": f"Bearer {create_access_token({'sub': f'o@{o}.example', 'org_id': o, 'role': 'super_admin'})}"}
+        for o in ("ws03", "ws04")
+    )
+    prep = _prepare(client, EN)
+    ref = {"agent_id": prep["agent_id"], "preview_token": prep["preview_token"]}
+    call_id = client.post("/api/v1/try/call", json=ref, headers=mine).json()["call_id"]
+    client.post("/api/v1/try/call", json=ref)  # signed out: billed to nobody
+
+    for query in ("", "?exclude_campaign=true&call_type=web"):
+        listed = client.get(f"/api/v1/calls/org/ws03{query}", headers=mine).json()
+        assert [c["call_id"] for c in listed["calls"]] == [call_id] and listed["total"] == 1
+    assert client.get(f"/api/v1/calls/{call_id}", headers=mine).json()["call_id"] == call_id
+    assert client.get("/api/v1/calls/org/ws04", headers=other).json()["total"] == 0
+    assert client.get(f"/api/v1/calls/{call_id}", headers=other).status_code == 404
+
+
 def test_preview_calls_can_run_on_an_openai_compatible_server(monkeypatch):
     """TRY_LLM_PROVIDER=openai_compatible,openai: the call's AI model is the team's own
     server (e.g. Gemma) when it's set up, and OpenAI when it isn't."""
