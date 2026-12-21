@@ -95,14 +95,13 @@ evals-smoke:  ## Evals smoke checks: contracts, config, target client (no networ
 	$(EVALS_CHECK)
 	$(EVALS_RUN) apps/evals/tools/smoke.py
 
-evals-target-local:  ## TargetClient against the local stack (CALL_ID= optional)
+evals-target-local:  ## TargetClient against the local stack (CALL_ID=, AGENT_ID= optional)
 	$(EVALS_CHECK)
-	$(EVALS_RUN) apps/evals/tools/target_local.py $(CALL_ID)
+	$(EVALS_RUN) apps/evals/tools/target_local.py "$(CALL_ID)" "$(AGENT_ID)"
 
-evals-target-staging:  ## TargetClient against staging; registers 1 web call (CALL_ID= required)
+evals-target-staging:  ## TargetClient against staging; registers 1 web call (CALL_ID=, AGENT_ID= optional)
 	$(EVALS_CHECK)
-	@test -n "$(CALL_ID)" || { echo "Usage: make evals-target-staging CALL_ID=<staging call id> [AGENT_ID=...]"; exit 1; }
-	STAGING_URL=$(STAGING_URL) $(EVALS_RUN) apps/evals/tools/target_staging.py $(CALL_ID) $(AGENT_ID)
+	STAGING_URL=$(STAGING_URL) $(EVALS_RUN) apps/evals/tools/target_staging.py "$(CALL_ID)" "$(AGENT_ID)"
 
 down-all: ## Stop both stacks
 	-$(MAKE) application-down

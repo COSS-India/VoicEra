@@ -103,3 +103,14 @@ async def test_known_call_checked_first_then_web_call(
         r.method == "POST" and r.url.path == "/api/v1/calls/web" for r in requests[1:]
     )
     assert "3b. call found" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("tool", [target_local, target_staging])
+async def test_no_call_id_still_registers_web_call(tool) -> None:
+    client, requests = await make_client()
+    async with client:
+        await tool.exercise(client, None)
+    assert any(
+        r.method == "POST" and r.url.path == "/api/v1/calls/web" for r in requests
+    )
+    assert not any(r.url.path == f"/api/v1/calls/{CALL_ID}" for r in requests)

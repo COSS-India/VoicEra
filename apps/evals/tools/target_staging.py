@@ -4,10 +4,11 @@ The local stack (`make application-up`) holds the staging token as provider auth
 `voicera_target`, the way the real eval instance will. Staging is only the target.
 
 Run from the voicERA repo root:
-    make evals-target-staging CALL_ID=... [AGENT_ID=...]
+    make evals-target-staging [CALL_ID=...] [AGENT_ID=...]
 
-CALL_ID   a past staging call; its transcript, metrics and recording are read.
-AGENT_ID  optional: the agent to test. Default: the agent of CALL_ID, or the newest websocket agent if that agent is gone.
+Both are optional; you never need to look up an ID.
+CALL_ID   a past staging call; its transcript, metrics and recording are read. Default: the latest completed call of the agent.
+AGENT_ID  the agent to test. Default: the agent of CALL_ID, or the newest websocket agent if that agent is gone.
 Registers one web call on staging (FN-3 scope); it stays in_progress there.
 Never prints a token.
 """
@@ -22,6 +23,8 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import httpx
+
+from apps.evals.tools._pick import NoWebsocketAgent, resolve_agent_and_call
 
 LOCAL = os.environ.get("LOCAL_API_URL", "http://localhost:8000")
 STAGING = os.environ.get("STAGING_URL", "https://staging.voicera.world").rstrip("/")
@@ -45,36 +48,17 @@ async def login(base: str, who: str) -> tuple[str, str]:
 
 
 async def store_staging_token(
-    call_id: str, agent_id: str | None
-) -> tuple[str, str, str, str]:
+    call_id: str | None, agent_id: str | None
+) -> tuple[str, str, str, str | None, str]:
     """Staging login gives the target token; local login stores it as voicera_target."""
     s_token, s_org = await login(STAGING, "STAGING")
-    if not agent_id:
-        sh = {"Authorization": f"Bearer {s_token}"}
-        async with httpx.AsyncClient(base_url=STAGING + "/api/v1", timeout=20) as api:
-            r = await api.get(f"/calls/{call_id}", headers=sh)
-            r.raise_for_status()
-            agent_id = r.json()["agent_id"]
-            print("0. agent of call", call_id, "->", agent_id)
-            a = await api.get(f"/agents/{agent_id}", headers=sh)
-            if a.status_code == 404:
-                r = await api.get("/agents", headers=sh)
-                r.raise_for_status()
-                ws = next(
-                    (x for x in r.json() if x.get("agent_category") == "websocket"),
-                    None,
-                )
-                if ws is None:
-                    sys.exit(
-                        "No websocket agent in this staging org; create one or pass AGENT_ID="
-                    )
-                old_id, agent_id = agent_id, ws["agent_id"]
-                print(
-                    f"0b. agent {old_id} not found on staging; "
-                    f"using newest websocket agent {agent_id} ({ws.get('name', '')})"
-                )
-            elif a.status_code != 200:
-                a.raise_for_status()
+    async with httpx.AsyncClient(
+        base_url=STAGING + "/api/v1",
+        timeout=20,
+        headers={"Authorization": f"Bearer {s_token}"},
+    ) as api:
+        agent_id, call_id = await resolve_agent_and_call(api, s_org, call_id, agent_id)
+    print("0. agent ->", agent_id, "| call ->", call_id or "none (will skip reads)")
     l_token, l_org = await login(LOCAL, "LOCAL (eval instance)")
     h = {"Authorization": f"Bearer {l_token}"}
     async with httpx.AsyncClient(base_url=LOCAL + "/api/v1") as api:
@@ -94,7 +78,7 @@ async def store_staging_token(
         )
     print("1. staging token stored in LOCAL provider auth ->", r.status_code)
     r.raise_for_status()
-    return s_org, l_org, agent_id, l_token
+    return s_org, l_org, agent_id, call_id, l_token
 
 
 async def read_call(client, call_id: str) -> None:
@@ -112,9 +96,10 @@ async def read_call(client, call_id: str) -> None:
     )
 
 
-async def exercise(client, call_id: str) -> None:
-    await client.require_call(call_id)
-    print("3b. call found ->", call_id)
+async def exercise(client, call_id: str | None) -> None:
+    if call_id is not None:
+        await client.require_call(call_id)
+        print("3b. call found ->", call_id)
     agent = await client.get_agent()
     client.check_agent(agent)
     print("4. staging agent ->", agent["agent_id"], agent["agent_category"])
@@ -124,20 +109,21 @@ async def exercise(client, call_id: str) -> None:
         new_id,
         (await client.get_call(new_id))["status"],
     )
-    await read_call(client, call_id)
+    if call_id is not None:
+        await read_call(client, call_id)
     print(
         "7. missing call ->",
         await client.get_transcript("00000000-0000-0000-0000-000000000000"),
     )
 
 
-async def main(call_id: str, agent_id: str | None) -> None:
+async def main(call_id: str | None, agent_id: str | None) -> None:
     from apps.evals.common.config import AllowEntry, AllowList, load_config
     from apps.evals.common.storage import EXTCALLS, open_store
     from apps.evals.common.target_client import TargetClient, TargetRefusedError
     from apps.evals.contracts import Target
 
-    s_org, l_org, agent_id, l_token = await store_staging_token(call_id, agent_id)
+    s_org, l_org, agent_id, call_id, l_token = await store_staging_token(call_id, agent_id)
     try:
         os.environ["API_BASE_URL"] = LOCAL + "/api/v1"  # eval instance = local stack
         os.environ["INTERNAL_API_KEY"] = env_value("INTERNAL_API_KEY")
@@ -192,7 +178,7 @@ async def main(call_id: str, agent_id: str | None) -> None:
 
 
 if __name__ == "__main__":
-    if not 2 <= len(sys.argv) <= 3:
+    if len(sys.argv) > 3:
         sys.exit(__doc__)
     from apps.evals.common.target_client import (
         TargetApiError,
@@ -201,8 +187,14 @@ if __name__ == "__main__":
     )
 
     try:
-        asyncio.run(main(sys.argv[1], sys.argv[2] if len(sys.argv) == 3 else None))
+        asyncio.run(
+            main(
+                sys.argv[1] if len(sys.argv) > 1 and sys.argv[1] else None,
+                sys.argv[2] if len(sys.argv) > 2 and sys.argv[2] else None,
+            )
+        )
     except (
+        NoWebsocketAgent,
         TargetRefusedError,
         TargetAuthError,
         TargetApiError,
