@@ -198,7 +198,7 @@ class TargetClient:
         if response is None:
             raise TargetApiError("POST /calls/web failed: 404")
         try:
-            return response.json()["call_id"]
+            return _check_call_id(response.json()["call_id"])
         except (ValueError, KeyError, TypeError):
             raise TargetApiError("POST /calls/web failed: no call_id") from None
 
