@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import re
 from typing import Any, Self
 
 import httpx
@@ -21,6 +22,16 @@ from apps.evals.contracts import Target
 from apps.runtime.services.backend import BackendError, backend_client
 
 _RETRY = object()  # sentinel: this attempt failed in a retryable way
+_UUID_RE = re.compile(
+    r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\Z"
+)
+
+
+def _check_call_id(call_id: str) -> str:
+    # ponytail: validated UUID needs no URL-escaping
+    if not isinstance(call_id, str) or not _UUID_RE.match(call_id):
+        raise ValueError("invalid call_id: must be a UUID")
+    return call_id
 
 
 def _retry_error(exc: httpx.TransportError, connect_only: bool) -> bool:
@@ -192,23 +203,36 @@ class TargetClient:
             raise TargetApiError("POST /calls/web failed: no call_id") from None
 
     async def get_call(self, call_id: str) -> dict:
-        path = f"/calls/{call_id}"
+        path = f"/calls/{_check_call_id(call_id)}"
         return _json(await self._must(path, data_type="call_record"), f"GET {path}")
+
+    async def require_call(self, call_id: str) -> dict:
+        try:
+            return await self.get_call(call_id)
+        except TargetApiError as exc:
+            if str(exc).endswith(": 404"):
+                raise TargetApiError(
+                    f"Call {call_id} not found on {self.target.target_id}; "
+                    "use a call made in that stack's dashboard"
+                ) from None
+            raise
 
     async def get_transcript(self, call_id: str) -> str | None:
         response = await self._request(
-            "GET", f"/calls/{call_id}/transcript", data_type="transcript"
+            "GET",
+            f"/calls/{_check_call_id(call_id)}/transcript",
+            data_type="transcript",
         )
         return None if response is None else response.text
 
     async def get_metrics(self, call_id: str) -> dict | None:
-        path = f"/calls/{call_id}/metrics"
+        path = f"/calls/{_check_call_id(call_id)}/metrics"
         response = await self._request("GET", path, data_type="metrics")
         return None if response is None else _json(response, f"GET {path}")
 
     async def get_recording(self, call_id: str) -> bytes | None:
         response = await self._request(
-            "GET", f"/calls/{call_id}/recording", data_type="recording"
+            "GET", f"/calls/{_check_call_id(call_id)}/recording", data_type="recording"
         )
         return None if response is None else response.content
 
