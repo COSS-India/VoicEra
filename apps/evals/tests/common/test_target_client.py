@@ -145,13 +145,21 @@ async def test_get_agent_and_check_agent() -> None:
 
 
 async def test_register_web_call() -> None:
-    rec = Recorder(httpx.Response(201, json={"call_id": "call_789"}))
+    rec = Recorder(httpx.Response(201, json={"call_id": CALL_ID}))
     async with await open_client(rec) as client:
-        assert await client.register_web_call() == "call_789"
+        assert await client.register_web_call() == CALL_ID
     req = rec.requests[0]
     assert (req.method, req.url.path) == ("POST", "/api/v1/calls/web")
     assert json.loads(req.content) == {"agent_id": "agent_456"}
     assert req.headers["Authorization"] == f"Bearer {TOKEN}"
+
+
+@pytest.mark.parametrize("bad", ["call_789", "../x", 7, None, ["a"]])
+async def test_register_rejects_non_uuid_call_id(bad) -> None:
+    rec = Recorder(httpx.Response(201, json={"call_id": bad}))
+    async with await open_client(rec) as client:
+        with pytest.raises(TargetApiError, match="no call_id"):
+            await client.register_web_call()
 
 
 async def test_get_call() -> None:
@@ -270,10 +278,10 @@ async def test_register_read_timeout_not_retried() -> None:
 
 async def test_register_connect_error_retried() -> None:
     rec = Recorder(
-        httpx.ConnectError("refused"), httpx.Response(201, json={"call_id": "c1"})
+        httpx.ConnectError("refused"), httpx.Response(201, json={"call_id": CALL_ID})
     )
     async with await open_client(rec) as client:
-        assert await client.register_web_call() == "c1"
+        assert await client.register_web_call() == CALL_ID
     assert len(rec.requests) == 2
 
 
@@ -406,7 +414,7 @@ async def test_extcall_log_per_method_sizes_and_no_leak() -> None:
     transcript = "PLANTED_TRANSCRIPT_BODY_XYZ"
     resps = [
         json_response("agent.json"),
-        httpx.Response(201, json={"call_id": "c1"}),
+        httpx.Response(201, json={"call_id": CALL_ID}),
         json_response("call.json"),
         httpx.Response(200, text=transcript),
         json_response("metrics.json"),
