@@ -36,6 +36,15 @@ async def login_and_store_token() -> tuple[str, list[dict], str]:
         r.raise_for_status()
         token, org = r.json()["access_token"], r.json()["org_id"]
         h = {"Authorization": f"Bearer {token}"}
+        check = await api.get("/auth/voicera_target", headers=h)
+        print("1a. existing voicera_target ->", check.status_code)
+        if check.status_code == 200:
+            sys.exit(
+                "voicera_target is already saved in this org; these tools would overwrite it. "
+                "Remove it in the dashboard or use another org."
+            )
+        if check.status_code != 404:
+            check.raise_for_status()
         r = await api.post(
             "/auth",
             json={"provider": "voicera_target", "auth": {"token": token}},
