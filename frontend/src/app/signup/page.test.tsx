@@ -43,6 +43,8 @@ describe("sign-up details", () => {
 
     const submit = await screen.findByRole("button", { name: "Continue" });
     expect(submit).toBeEnabled();
+    // The browser's own checks would show before ours.
+    expect(submit.closest("form")).toHaveAttribute("novalidate");
     await user.click(submit);
 
     expect(screen.getByText("Enter your full name")).toBeInTheDocument();

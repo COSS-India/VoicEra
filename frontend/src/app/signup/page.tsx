@@ -646,6 +646,8 @@ function CreateOrganisationSignup({ verificationRequired }: { verificationRequir
 
           <form
             className="flex flex-col gap-4"
+            // Our own field errors replace the browser's (its email check would fire first).
+            noValidate
             onSubmit={(e) => {
               e.preventDefault();
               continueFromDetails();
