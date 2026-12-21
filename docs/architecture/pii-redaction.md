@@ -2,7 +2,7 @@
 
 How the runtime keeps personal details (phone, Aadhaar, card, PAN, email, date of birth, OTP, long numbers) out of what it shows, logs and stores. For the settings and what is detected, see [Redacting PII in transcripts](../guides/operator/operations.md#redacting-pii-in-transcripts) and [Call recordings](../guides/operator/operations.md#call-recordings).
 
-Everything here applies only with `PII_REDACTION_ENABLED=true`. With it off, nothing is redacted and recording works as before.
+Redaction is on by default. Everything here applies unless `PII_REDACTION_ENABLED=false`. With it off, nothing is redacted and carrier recordings are stored.
 
 ## Where redaction happens
 
@@ -147,8 +147,8 @@ The recording keeps its full length, so transcript timestamps still line up with
 
 | `CALL_RECORDING_ENABLED` | `PII_REDACTION_ENABLED` | Test panel, logs, transcript | System recording | Carrier recording |
 | --- | --- | --- | --- | --- |
-| `true` (default) | `false` (default) | Not redacted | Stored as recorded | Stored |
-| `true` | `true` | Redacted | Stored with PII muted | Not started or stored |
+| `true` (default) | `true` (default) | Redacted | Stored with PII muted | Not started or stored |
+| `true` | `false` | Not redacted | Stored as recorded | Stored |
 | `false` | any | As per `PII_REDACTION_ENABLED` | Not recorded | Not started or stored |
 
 ## Limits

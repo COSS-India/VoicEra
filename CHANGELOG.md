@@ -27,7 +27,8 @@ several subsystems are new.
   `?mode=view|download`. Events are retained for at least 365 days
   (`EVENTLOG_RETENTION_DAYS`).
 - **PII redaction for transcripts, logs and the test panel**
-  (`apps/runtime/services/privacy`) — opt-in with `PII_REDACTION_ENABLED`.
+  (`apps/runtime/services/privacy`) — on by default; `PII_REDACTION_ENABLED=false`
+  turns it off.
   Replaces phone, Aadhaar, PAN, card, email, date of birth, OTP and long
   account numbers with one generic placeholder, `[REDACTED_TEXT]` (so redacted
   text does not reveal what kind of detail was removed), before a transcript is
@@ -142,6 +143,7 @@ several subsystems are new.
 
 ### Changed
 
+- **PII redaction on by default.** `INFO` logs no longer include transcript text.
 - **Data store: MongoDB replaced by FerretDB 2.7** on PostgreSQL with the
   DocumentDB extension. The MongoDB wire protocol is unchanged, so `pymongo`
   still works, but the host port is now `27018` (`27017` inside the container)

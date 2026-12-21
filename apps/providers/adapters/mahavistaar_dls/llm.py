@@ -161,7 +161,7 @@ class MahaVistaarDlsLLMService(MahaVistaarCallEndingMixin, LLMService):
             logger.warning("MahaVISTAAR DLS: no user message found in context")
             return ""
 
-        logger.info("MahaVISTAAR DLS processing: '{}...'", user_message[:50])
+        logger.info("MahaVISTAAR DLS processing ({} chars)", len(user_message))
         await self.start_ttfb_metrics()
 
         first_chunk = True
@@ -211,9 +211,9 @@ class MahaVistaarDlsLLMService(MahaVistaarCallEndingMixin, LLMService):
         headers = {"Authorization": f"Bearer {self._generate_jwt()}"}
 
         logger.info(
-            "MahaVISTAAR DLS API request | session_id={} | query={}...",
+            "MahaVISTAAR DLS API request | session_id={} | chars={}",
             session_id,
-            query[:50],
+            len(query),
         )
 
         client = await self._get_client()

@@ -254,7 +254,7 @@ class BharatVistaarLLMService(MahaVistaarCallEndingMixin, LLMService):
             logger.warning("Bharat Vistaar: no user message found in context")
             return "", False
 
-        logger.info("Bharat Vistaar processing: '{}...'", user_message[:50])
+        logger.info("Bharat Vistaar processing ({} chars)", len(user_message))
         await self.start_ttfb_metrics()
 
         first_chunk = True

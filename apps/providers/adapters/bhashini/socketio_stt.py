@@ -304,7 +304,7 @@ class BhashiniSocketIOSTTService(STTService):
                     )
                 )
             else:
-                logger.info("Bhashini Socket.IO final transcript: {}", redact_if_enabled(text))
+                logger.debug("Bhashini Socket.IO final transcript: {}", redact_if_enabled(text))
                 if self._speech_started_at is not None:
                     await self._emit_latency_metric(
                         "final_transcript_ms",

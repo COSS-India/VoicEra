@@ -26,7 +26,8 @@ def register_turn_logging_handlers(
     async def on_user_turn_stopped(
         aggregator: Any, strategy: Any, message: UserTurnStoppedMessage
     ) -> None:
-        logger.info("[{}] user: {}", message.timestamp, redact_live_if_enabled(message.content))
+        logger.info("[{}] user turn ({} chars)", message.timestamp, len(message.content or ""))
+        logger.debug("[{}] user: {}", message.timestamp, redact_live_if_enabled(message.content))
 
     @assistant_aggregator.event_handler("on_assistant_turn_stopped")
     async def on_assistant_turn_stopped(
@@ -35,6 +36,7 @@ def register_turn_logging_handlers(
         if message.interrupted:
             logger.info("Assistant interrupted {}", session_label)
         if message.content:
-            logger.info(
+            logger.info("[{}] assistant turn ({} chars)", message.timestamp, len(message.content))
+            logger.debug(
                 "[{}] assistant: {}", message.timestamp, redact_live_if_enabled(message.content)
             )

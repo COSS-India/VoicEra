@@ -98,10 +98,10 @@ class BhashiniTTSService(TTSService):
         sample_rate = self.sample_rate or 44100
 
         logger.info(
-            "Bhashini TTS stream | start | context_id={} language={} text='{}'",
+            "Bhashini TTS stream | start | context_id={} language={} chars={}",
             context_id,
             self._language,
-            text[:120],
+            len(text),
         )
 
         try:

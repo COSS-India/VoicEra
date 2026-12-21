@@ -239,7 +239,7 @@ class MahaVistaarLLMService(ParticipantPhoneMixin, MahaVistaarCallEndingMixin, L
             logger.warning("MahaVISTAAR: no user message found in context")
             return ""
 
-        logger.info("MahaVISTAAR processing: '{}...'", user_message[:50])
+        logger.info("MahaVISTAAR processing ({} chars)", len(user_message))
         await self.start_ttfb_metrics()
 
         first_chunk = True

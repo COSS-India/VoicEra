@@ -246,6 +246,7 @@ services:
       S3_LEGACY_KEY_PREFIX: "${S3_LEGACY_KEY_PREFIX:-}"
       S3_ENCRYPTION: "${S3_ENCRYPTION:-${MINIO_ENCRYPTION:-none}}"
       STORAGE_PROVIDER: "${STORAGE_PROVIDER:-minio}"
+      PII_REDACTION_ENABLED: "${PII_REDACTION_ENABLED:-true}"
       # Private dir; NLTK refuses the group-writable tree under /app.
       NLTK_DATA: /usr/local/share/nltk_data
       INTERNAL_API_KEY: "${INTERNAL_API_KEY:-}"

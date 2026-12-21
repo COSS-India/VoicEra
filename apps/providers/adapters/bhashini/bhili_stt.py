@@ -344,9 +344,9 @@ class BhashiniBhiliSTTService(STTService):
                     self._first_transcript_at = now
                     if self._segment_started_at is not None:
                         logger.info(
-                            "Bhashini Bhili first transcript latency | {:.1f} ms | text='{}'",
+                            "Bhashini Bhili first transcript latency | {:.1f} ms | chars={}",
                             (now - self._segment_started_at) * 1000.0,
-                            transcript,
+                            len(transcript),
                         )
                     if self._speech_started_at is not None:
                         await self._emit_latency_metric(
@@ -357,7 +357,7 @@ class BhashiniBhiliSTTService(STTService):
                         )
 
                 if closed:
-                    logger.info("Bhashini Bhili final transcript: {}", redact_if_enabled(transcript))
+                    logger.debug("Bhashini Bhili final transcript: {}", redact_if_enabled(transcript))
                     if self._speech_started_at is not None:
                         await self._emit_latency_metric(
                             "final_transcript_ms",

@@ -440,9 +440,10 @@ def test_whole_call_kannada_split_number_and_partial_repeat() -> None:
 # --------------------------------------------------------------------------- #
 
 
-def test_disabled_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_enabled_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("PII_REDACTION_ENABLED", raising=False)
-    assert redact_if_enabled("my number is 9876543210") == "my number is 9876543210"
+    monkeypatch.delenv("PII_REDACTION_ENTITIES", raising=False)
+    assert redact_if_enabled("my number is 9876543210") == "my number is [REDACTED_TEXT]"
 
 
 def test_enabled_by_env(enabled: None) -> None:
@@ -479,7 +480,7 @@ def test_transcript_writer_redacts_across_turns(enabled: None) -> None:
 
 
 def test_transcript_writer_keeps_text_when_disabled(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("PII_REDACTION_ENABLED", raising=False)
+    monkeypatch.setenv("PII_REDACTION_ENABLED", "false")
     writer = TranscriptWriter(org_id="org-1", call_id="call-1")
     writer.append("user", "t0", "my number is 9876543210")
     assert "user: my number is 9876543210" in writer.render()
@@ -529,7 +530,7 @@ async def test_turn_logs_are_redacted(enabled: None) -> None:
     register_turn_logging_handlers(user, assistant, session_label="test")
 
     lines: list[str] = []
-    sink = logger.add(lambda message: lines.append(str(message)), level="INFO")
+    sink = logger.add(lambda message: lines.append(str(message)), level="DEBUG")
     try:
         message = SimpleNamespace(timestamp="t0", content="call me on 9876543210")
         await user.handlers["on_user_turn_stopped"](None, None, message)
@@ -568,7 +569,7 @@ def test_log_patcher_still_redacts_emails_and_phones_next_to_ids(enabled: None) 
 
 
 def test_log_patcher_is_off_when_redaction_is_off(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("PII_REDACTION_ENABLED", raising=False)
+    monkeypatch.setenv("PII_REDACTION_ENABLED", "false")
     record = {"message": "user: 9876543210"}
     log_patcher(record)
     assert record["message"] == "user: 9876543210"
@@ -617,7 +618,7 @@ def test_rtvi_streamed_text_is_not_sent(enabled: None, kind: str) -> None:
 
 
 def test_rtvi_messages_pass_through_when_disabled(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("PII_REDACTION_ENABLED", raising=False)
+    monkeypatch.setenv("PII_REDACTION_ENABLED", "false")
     message = {"type": "bot-llm-text", "data": {"text": "9876543210"}}
     assert redact_rtvi_message(message) == message
 
