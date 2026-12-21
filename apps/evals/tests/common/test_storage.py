@@ -188,6 +188,8 @@ def test_save_twice_updates_and_keeps_first_created_at(store):
 
 
 def test_listing_is_by_run_id(store):
+    for rid in ("a", "b"):
+        store.save_run(sample(Run, "run.json", run_id=rid))
     store.save_call(sample(TestCall, "test_call.json", call_ref="a1", run_id="a"))
     store.save_call(sample(TestCall, "test_call.json", call_ref="b1", run_id="b"))
     assert [c.call_ref for c in store.list_calls("a")] == ["a1"]
@@ -238,6 +240,7 @@ def test_bad_ids_are_rejected(store, bad):
 
 
 def test_file_round_trip_and_uri_checks(store):
+    store.save_run(sample(Run, "run.json", run_id="r1"))
     uri = store.put_file("r1", "c1", "a.wav", b"data", "audio/wav")
     assert uri == "s3://b/evals/r1/c1/a.wav"
     assert store.get_file(uri) == b"data"
@@ -341,6 +344,8 @@ def test_dry_run_writes_nothing(store):
 
 
 def test_other_run_cannot_save_an_existing_id(store):
+    for rid in ("r1", "r2"):
+        store.save_run(sample(Run, "run.json", run_id=rid))
     call = sample(TestCall, "test_call.json", run_id="r1")
     finding = sample(Finding, "finding.json", run_id="r1")
     store.save_call(call)
@@ -446,3 +451,31 @@ def test_purge_extcalls_by_age_and_dry_run(store):
 def test_ensure_indexes_creates_extcalls_index(store):
     store.ensure_indexes()
     assert [("run_id", 1), ("started_at", 1)] in store.db[st.EXTCALLS].indexes
+
+
+def test_writes_for_a_missing_run_are_refused(store):
+    with pytest.raises(StatusConflict, match="not open"):
+        store.save_call(sample(TestCall, "test_call.json"))
+    with pytest.raises(StatusConflict, match="not open"):
+        store.save_finding(sample(Finding, "finding.json"))
+    with pytest.raises(StatusConflict, match="not open"):
+        store.put_file("run_001", "c1", "a.bin", b"x", "t")
+    assert store.s3.objects == {}
+
+
+def test_writes_for_a_purging_run_are_refused(store):
+    store.save_run(sample(Run, "run.json"))
+    store.db[st.RUNS].docs["run_001"]["purging"] = True
+    with pytest.raises(StatusConflict, match="not open"):
+        store.save_call(sample(TestCall, "test_call.json"))
+    with pytest.raises(StatusConflict, match="not open"):
+        store.put_file("run_001", "c1", "a.bin", b"x", "t")
+    assert store.s3.objects == {}
+
+
+def test_purge_run_listing_error_is_a_failure_not_a_crash(store, monkeypatch):
+    def boom(flt):
+        raise PyMongoError("down")
+
+    monkeypatch.setattr(store.db[st.RUNS], "find", boom)
+    assert purge(store) == PurgeResult(0, 1, 0, 0)

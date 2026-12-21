@@ -257,3 +257,11 @@ def test_instance_slots_rejects_second_event_loop() -> None:
     asyncio.run(enter())
     with pytest.raises(RuntimeError, match="another event loop"):
         asyncio.run(enter())
+
+
+def test_confirm_run_refuses_a_run_with_no_targets(store: EvalStore) -> None:
+    make_run(store)
+    store.save_run(store.get_run("run_001").model_copy(update={"targets": []}))
+    with pytest.raises(ValueError, match="no targets"):
+        confirm_run("run_001", store, cfg())
+    assert store.get_run("run_001").status == "awaiting_confirmation"
