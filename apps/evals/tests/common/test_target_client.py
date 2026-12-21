@@ -99,10 +99,22 @@ def logs():
     logger.remove(sink)
 
 
-async def open_client(rec: Recorder) -> TargetClient:
+class FakeStore:
+    def __init__(self) -> None:
+        self.entries: list[dict] = []
+
+    def log_external_call(self, **entry) -> None:
+        self.entries.append(entry)
+
+
+async def open_client(
+    rec: Recorder, *, store: FakeStore | None = None, run_id: str | None = None
+) -> TargetClient:
     return await TargetClient.open(
         TARGET,
         make_config(),
+        store=store if store is not None else FakeStore(),
+        run_id=run_id,
         backend=FakeBackend(),
         transport=httpx.MockTransport(rec),
     )
@@ -282,7 +294,7 @@ async def test_redirect_is_error_and_not_followed() -> None:
 
 
 async def test_unlisted_target_refused_before_token_read() -> None:
-    backend = FakeBackend()
+    backend, store = FakeBackend(), FakeStore()
     config = make_config()
     config = EvalConfig(
         limits=config.limits,
@@ -291,12 +303,12 @@ async def test_unlisted_target_refused_before_token_read() -> None:
         version=config.version,
     )
     with pytest.raises(TargetRefusedError, match="staging-agent.*allowlist.yaml"):
-        await TargetClient.open(TARGET, config, backend=backend)
-    assert backend.calls == []
+        await TargetClient.open(TARGET, config, store=store, backend=backend)
+    assert backend.calls == [] and store.entries == []
 
 
 async def test_production_target_refused_before_token_read() -> None:
-    backend = FakeBackend()
+    backend, store = FakeBackend(), FakeStore()
     base = make_config()
     entry = base.allowlist.entries[0].model_copy(update={"production": True})
     config = EvalConfig(
@@ -306,8 +318,8 @@ async def test_production_target_refused_before_token_read() -> None:
         version=base.version,
     )
     with pytest.raises(TargetRefusedError, match="production target.*allow_production"):
-        await TargetClient.open(TARGET, config, backend=backend)
-    assert backend.calls == []
+        await TargetClient.open(TARGET, config, store=store, backend=backend)
+    assert backend.calls == [] and store.entries == []
 
 
 @pytest.mark.parametrize("value", [None, "", "  "])
@@ -320,13 +332,17 @@ async def test_missing_org_id(
         monkeypatch.setenv("EVAL_ORG_ID", value)
     backend = FakeBackend()
     with pytest.raises(TargetApiError, match="EVAL_ORG_ID is not set"):
-        await TargetClient.open(TARGET, make_config(), backend=backend)
+        await TargetClient.open(
+            TARGET, make_config(), store=FakeStore(), backend=backend
+        )
     assert backend.calls == []
 
 
 async def test_token_read_from_provider_auth_of_eval_org() -> None:
     backend = FakeBackend()
-    client = await TargetClient.open(TARGET, make_config(), backend=backend)
+    client = await TargetClient.open(
+        TARGET, make_config(), store=FakeStore(), backend=backend
+    )
     await client.aclose()
     assert backend.calls == [("voicera_target", "eval_org")]
 
@@ -334,14 +350,18 @@ async def test_token_read_from_provider_auth_of_eval_org() -> None:
 @pytest.mark.parametrize("auth", [{}, {"token": ""}, {"token": None}, {"other": TOKEN}])
 async def test_missing_token(auth: dict) -> None:
     with pytest.raises(TargetApiError, match="has no token") as e:
-        await TargetClient.open(TARGET, make_config(), backend=FakeBackend(auth))
+        await TargetClient.open(
+            TARGET, make_config(), store=FakeStore(), backend=FakeBackend(auth)
+        )
     assert_no_token(e.value)
 
 
 async def test_backend_error_text_not_echoed() -> None:
     backend = FakeBackend(BackendError(f"secret detail {TOKEN}"))
     with pytest.raises(TargetApiError, match="voicera_target.*eval_org") as e:
-        await TargetClient.open(TARGET, make_config(), backend=backend)
+        await TargetClient.open(
+            TARGET, make_config(), store=FakeStore(), backend=backend
+        )
     assert "secret detail" not in str(e.value)
     assert e.value.__cause__ is None
     assert e.value.__suppress_context__
@@ -379,3 +399,51 @@ async def test_non_json_200_raises_target_api_error(
         with pytest.raises(TargetApiError, match="bad JSON") as e:
             await getattr(client, method)(*args)
     assert "secret proxy error" not in str(e.value)
+
+
+async def test_extcall_log_per_method_sizes_and_no_leak() -> None:
+    transcript = "PLANTED_TRANSCRIPT_BODY_XYZ"
+    resps = [
+        json_response("agent.json"),
+        httpx.Response(201, json={"call_id": "c1"}),
+        json_response("call.json"),
+        httpx.Response(200, text=transcript),
+        json_response("metrics.json"),
+        httpx.Response(200, content=b"RIFFaudio"),
+    ]
+    rec, store = Recorder(*resps), FakeStore()
+    async with await open_client(rec, store=store, run_id="run_42") as c:
+        await c.get_agent()
+        await c.register_web_call()
+        await c.get_call("c1")
+        await c.get_transcript("c1")
+        await c.get_metrics("c1")
+        await c.get_recording("c1")
+    want = "agent_record call_registration call_record transcript metrics recording"
+    es = store.entries
+    assert [e["data_type"] for e in es] == want.split()
+    assert [e["bytes_out"] for e in es] == [len(r.content) for r in rec.requests]
+    assert [e["bytes_in"] for e in es] == [len(r.content) for r in resps]
+    assert all(e["service"] == "target_api" and e["run_id"] == "run_42" for e in es)
+    assert TOKEN not in str(es) and transcript not in str(es)
+
+
+async def test_extcall_log_retries_timeout_401_and_null_run_id() -> None:
+    rec = Recorder(
+        httpx.Response(503),
+        httpx.Response(503),
+        json_response("agent.json"),
+        httpx.ReadTimeout("slow"),
+        httpx.Response(401, text=TOKEN),
+    )
+    store = FakeStore()
+    async with await open_client(rec, store=store) as c:
+        await c.get_agent()
+        with pytest.raises(TargetApiError):
+            await c.register_web_call()
+        with pytest.raises(TargetAuthError):
+            await c.get_agent()
+    want = ["503", "503", "200", "ReadTimeout", "401"]
+    assert [e["status"] for e in store.entries] == want
+    assert all(e["run_id"] is None for e in store.entries)
+    assert TOKEN not in str(store.entries)
