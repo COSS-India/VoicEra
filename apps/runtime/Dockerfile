@@ -16,6 +16,14 @@ COPY apps/providers apps/providers
 COPY apps/telephony apps/telephony
 
 ENV PYTHONPATH=/app
+# One BLAS/OpenMP thread per process. numpy/OpenBLAS otherwise start a pool of
+# one spinning thread per host core (48 on ace-h200) that burns CPU on every
+# small resample/VAD call; the runtime's work is many small calls across many
+# concurrent sessions, so the pool only adds contention. Measured: no change to
+# latency at low load, and it removes a large share of CPU under 20+ calls.
+ENV OPENBLAS_NUM_THREADS=1 \
+    OMP_NUM_THREADS=1 \
+    MKL_NUM_THREADS=1
 # Bundled at build time (apps/runtime/nltk_data/) so pipeline setup never blocks
 # on a runtime download of NLTK's punkt_tab sentence tokenizer — see
 # pipecat/utils/string.py's module docstring.

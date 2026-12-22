@@ -43,6 +43,18 @@ Two scripts are not part of the suite because they need real models on a GPU:
 |---|---|
 | `smoke_gpu.py` | end-to-end round trip on the box: TTS speaks, STT transcribes it back |
 | `bench_tts.py` | latency and real-time factor, sequential or at a chosen concurrency |
+| `bench_llm.py` | LLM bursts: N requests at once, time to first spoken token and decode speed per level |
+| `bench_llm_calls.py` | simulated phone calls on the LLM alone: growing context, real speaking pace, optional knowledge-base excerpts (`--kb`), reads vLLM `/metrics` for cache and queue |
+| `bench_stt_frames.py` | live STT streams at 20 ms vs 160 ms frames: time from `flush_eos` to final, timeouts, rate warnings |
+| `bench_e2e_calls.py` | whole browser calls against the runtime websocket: greeting and reply wait, unanswered turns, audible stutter; `make-clips` records caller audio with the TTS first |
+| `mock_models.py` | instant stand-ins for STT, TTS and the LLM on one port, to load-test the runtime and orchestration without GPUs |
+
+To find the runtime's own call ceiling, point the runtime's `MODEL_SERVER_URL`,
+`MODEL_SERVER_WS_URL` and `MODEL_SERVER_REALTIME_URL` at `mock_models.py`, then
+run `bench_e2e_calls.py run` against it. With real models, results on ace-h200
+(Dec 2026): one runtime process carries about 10 calls; 14 replicas behind
+nginx with STT on its own GPU carried 60 calls with no unanswered turns; with
+mock models, 50 replicas and a 4-worker API carried 300.
 
 Concurrency testing of the live STT and TTS endpoints (a single batch of N
 requests, and N random arrivals within 1 s, up to N = 256, judged on real-time
