@@ -49,7 +49,10 @@ export function PhoneStart({
   onBrowser?: () => void;
 }) {
   const [phone, setPhone] = useState("+91 ");
+  // The number's error shows once the field is left with something typed, or Call is pressed.
+  const [checked, setChecked] = useState(false);
   const valid = looksLikePhone(phone);
+  const showError = checked && !valid;
 
   if (blocked) {
     return (
@@ -86,7 +89,13 @@ export function PhoneStart({
       className="mt-8 flex w-full flex-col gap-3"
       onSubmit={(e) => {
         e.preventDefault();
-        if (valid && !starting) onCall(phone.trim());
+        if (starting) return;
+        if (!valid) {
+          setChecked(true);
+          document.getElementById("try-phone")?.focus();
+          return;
+        }
+        onCall(phone.trim());
       }}
     >
       <label htmlFor="try-phone" className="text-[14px] font-semibold">
@@ -101,18 +110,27 @@ export function PhoneStart({
           maxLength={20}
           value={phone}
           onChange={(e) => setPhone(e.target.value.replace(/[^\d+\s-]/g, ""))}
+          // More than the prefilled "+91": something was typed.
+          onBlur={() => setChecked(phone.replace(/\D/g, "").length > 2)}
           placeholder="+91 98765 43210"
-          className="sm:flex-1"
+          aria-invalid={showError || undefined}
+          aria-describedby={showError ? "try-phone-error" : undefined}
+          className="sm:flex-1 aria-[invalid=true]:border-v-danger"
         />
         <button
           type="submit"
-          disabled={!valid || starting}
+          disabled={starting}
           className="inline-flex items-center justify-center gap-2.5 rounded-[10px] bg-v-accent px-6 py-3 text-[15px] font-semibold text-white transition-colors hover:bg-v-accent-deep disabled:cursor-not-allowed disabled:opacity-50"
         >
           {starting ? <Spinner /> : <PhoneIcon className="size-[18px]" strokeWidth={2} />}
           {starting ? "Calling…" : "Call my phone"}
         </button>
       </div>
+      {showError ? (
+        <span id="try-phone-error" className="text-[12.5px] text-v-danger">
+          Enter a valid 10-digit mobile number, like +91 98765 43210.
+        </span>
+      ) : null}
       <p className="m-0 text-[13.5px] text-v-muted-2">
         {workspace
           ? `We call you from ${callerId ?? "the sandbox number"}. The call counts toward today's test minutes.`
