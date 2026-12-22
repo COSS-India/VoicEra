@@ -1,0 +1,44 @@
+# Overlay for running many concurrent calls. Use it on top of the base file:
+#
+#   docker compose -f docker-compose.yaml -f docker-compose.scale.yaml up -d
+#
+# What it changes, and why (measured on ace-h200, see model-server/tests/README.md):
+# - runtime: RUNTIME_REPLICAS single-process replicas instead of one container.
+#   One process carries ~10 calls before audio stutters; 14 replicas carried 60
+#   real calls cleanly, 50 replicas carried 300 calls against mock models.
+# - runtime-lb: nginx in front of the replicas (least connections), published on
+#   RUNTIME_HOST_PORT where the single runtime used to be.
+# - frontend: proxies browser calls to runtime-lb.
+# - api: API_WORKERS uvicorn workers and no --reload. With one process, call
+#   registration took 8.3 s at 300 calls and greetings never arrived; 4 workers
+#   kept it at ~22 ms.
+#
+# Requires Docker Compose >= 2.24 (for !reset).
+
+services:
+  runtime:
+    container_name: !reset null
+    ports: !reset []
+    deploy:
+      replicas: ${RUNTIME_REPLICAS:-10}
+
+  runtime-lb:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    depends_on:
+      - runtime
+    ports:
+      - "${RUNTIME_HOST_PORT:-7860}:7860"
+    volumes:
+      - ./apps/runtime/lb/nginx.conf:/etc/nginx/nginx.conf:ro
+    ulimits:
+      nofile:
+        soft: 65535
+        hard: 65535
+
+  frontend:
+    environment:
+      RUNTIME_PROXY_TARGET: "http://runtime-lb:7860"
+
+  api:
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers ${API_WORKERS:-4}
