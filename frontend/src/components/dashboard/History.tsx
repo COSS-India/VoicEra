@@ -862,30 +862,31 @@ export function History({ onNotify }: { onNotify: (title: string, note: string) 
           ))}
         </ul>
         <div className="hidden overflow-x-auto rounded-v-md border border-v-line bg-white md:block">
-          <table className="w-full min-w-[1080px] border-collapse text-sm">
+          <table className="w-full border-collapse text-sm">
             <thead>
               <tr className="border-b border-v-line text-left font-mono text-[10px] uppercase tracking-[.1em] text-v-muted">
-                <th className="px-4 py-3 font-medium">Call Type</th>
-                <th className="px-4 py-3 font-medium">Agent Name</th>
-                <th className="px-4 py-3 font-medium">Campaign</th>
-                <th className="px-4 py-3 font-medium">To</th>
-                <th className="px-4 py-3 font-medium">From</th>
-                <th className="px-4 py-3 font-medium">Call Status</th>
-                <th className="px-4 py-3 font-medium">Outcome</th>
-                <th className="whitespace-nowrap px-4 py-3 font-medium">Called On</th>
-                <th className="px-4 py-3 font-medium">Duration</th>
-                <th className="px-4 py-3 font-medium">Conversation Data</th>
+                <th className="px-2.5 py-3 font-medium">Call Type</th>
+                <th className="px-2.5 py-3 font-medium">Agent Name</th>
+                <th className="px-2.5 py-3 font-medium">Campaign</th>
+                <th className="whitespace-nowrap px-2.5 py-3 font-medium">To / From</th>
+                <th className="px-2.5 py-3 font-medium">Call Status</th>
+                <th className="px-2.5 py-3 font-medium">Outcome</th>
+                <th className="whitespace-nowrap px-2.5 py-3 font-medium">Called On</th>
+                <th className="px-2.5 py-3 font-medium">Duration</th>
+                <th className="px-2.5 py-3 font-medium">Conversation Data</th>
               </tr>
             </thead>
             <tbody>
               {pageCalls.map((c) => {
+                // "21 Dec 2026, 11:30 PM": the date over the time keeps the column narrow.
+                const [calledDate, calledTime] = formatDateTime(c.start_time_utc ?? c.created_at).split(", ");
                 return (
                   <tr key={c.call_id} className="border-b border-v-line last:border-b-0">
-                    <td className="px-4 py-3">
+                    <td className="px-2.5 py-3">
                       <CallTypeBadge type={c.call_type} />
                     </td>
-                    <td className="px-4 py-3 font-medium">{c.agent_name ?? c.agent_id}</td>
-                    <td className="px-4 py-3 text-v-muted">
+                    <td className="px-2.5 py-3 font-medium">{c.agent_name ?? c.agent_id}</td>
+                    <td className="px-2.5 py-3 text-v-muted">
                       {c.campaign_id ? (
                         <Link
                           href={`/batches?campaign=${encodeURIComponent(c.campaign_id)}`}
@@ -897,17 +898,28 @@ export function History({ onNotify }: { onNotify: (title: string, note: string) 
                         "—"
                       )}
                     </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-v-muted">{displayToNumber(c)}</td>
-                    <td className="whitespace-nowrap px-4 py-3 text-v-muted">{displayFromNumber(c)}</td>
-                    <td className="px-4 py-3">
+                    <td className="whitespace-nowrap px-2.5 py-3 text-v-muted">
+                      {c.call_type === "web" ? (
+                        "–"
+                      ) : (
+                        <>
+                          <span className="block">{displayToNumber(c)}</span>
+                          <span className="block text-xs">{displayFromNumber(c)}</span>
+                        </>
+                      )}
+                    </td>
+                    <td className="px-2.5 py-3">
                       <Badge tone={statusTone(c)}>{c.status.replace("_", " ")}</Badge>
                     </td>
-                    <td className="px-4 py-3">
+                    <td className="px-2.5 py-3">
                       <CallOutcomeBadge analysis={c.analysis} />
                     </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-v-muted">{formatDateTime(c.start_time_utc ?? c.created_at)}</td>
-                    <td className="px-4 py-3 text-v-muted">{formatDuration(c.duration)}</td>
-                    <td className="px-4 py-3">
+                    <td className="whitespace-nowrap px-2.5 py-3 text-v-muted">
+                      <span className="block">{calledDate}</span>
+                      {calledTime ? <span className="block text-xs">{calledTime}</span> : null}
+                    </td>
+                    <td className="px-2.5 py-3 text-v-muted">{formatDuration(c.duration)}</td>
+                    <td className="px-2.5 py-3">
                       <Button variant="outline" size="sm" onClick={() => setSelectedCall(c)}>
                         <Eye className="size-3.5" strokeWidth={1.9} />
                         View
