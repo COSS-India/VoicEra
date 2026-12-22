@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { messageToPlainText } from "@/components/call/CallStage";
+import {
+  MIC_BLOCKED_MESSAGE,
+  MIC_MISSING_MESSAGE,
+  messageToPlainText,
+  testCallErrorMessage,
+} from "@/components/call/CallStage";
 import type { ConversationMessagePart } from "@pipecat-ai/client-react";
 
 function stringPart(text: string, needsSeparator = false): ConversationMessagePart {
@@ -51,5 +56,29 @@ describe("messageToPlainText", () => {
   it("mixes string and bot-output parts in order", () => {
     const parts = [stringPart("User said hi. "), botOutputPart("Hello", "!")];
     expect(messageToPlainText(parts)).toBe("User said hi. Hello!");
+  });
+});
+
+describe("testCallErrorMessage", () => {
+  function domError(name: string, message: string): Error {
+    const err = new Error(message);
+    err.name = name;
+    return err;
+  }
+
+  it("explains how to re-allow a blocked microphone", () => {
+    expect(testCallErrorMessage(domError("NotAllowedError", "Permission denied"))).toBe(MIC_BLOCKED_MESSAGE);
+    expect(
+      testCallErrorMessage(new Error("The request is not allowed by the user agent or the platform in the current context")),
+    ).toBe(MIC_BLOCKED_MESSAGE);
+  });
+
+  it("says when no microphone is available", () => {
+    expect(testCallErrorMessage(domError("NotFoundError", "Requested device not found"))).toBe(MIC_MISSING_MESSAGE);
+  });
+
+  it("keeps the WebSocket delivery guidance and other messages", () => {
+    expect(testCallErrorMessage(new Error("Agent must reference a websocket agent"))).toMatch(/WebSocket delivery/);
+    expect(testCallErrorMessage(new Error("Something else failed"))).toBe("Something else failed");
   });
 });

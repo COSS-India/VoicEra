@@ -23,11 +23,11 @@ function MetricRow({ metric }: { metric: SlaMetric }) {
   const highlighted = metricRowHighlighted(metric.status);
   return (
     <div
-      className={`grid grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)] items-center gap-3 rounded-v-sm px-3 py-2.5 ${
+      className={`grid grid-cols-2 items-center gap-x-3 gap-y-1.5 rounded-v-sm px-3 py-2.5 sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)] sm:gap-y-3 ${
         highlighted ? "bg-v-danger-pale/40" : ""
       }`}
     >
-      <div className="flex min-w-0 items-center gap-2.5">
+      <div className="col-span-2 flex min-w-0 items-center gap-2.5 sm:col-span-1">
         <span
           className={`size-2 shrink-0 rounded-full ${metricDotClass(metric.status)}`}
           aria-hidden
@@ -112,8 +112,8 @@ export function SlaPerformanceTab({
           </h3>
         </div>
 
-        <div className="grid grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)] gap-3 border-b border-v-line px-3 py-2 text-[10px] font-mono uppercase tracking-[.12em] text-v-muted">
-          <span>Measure</span>
+        <div className="grid grid-cols-2 gap-3 border-b border-v-line px-3 py-2 text-[10px] font-mono uppercase tracking-[.12em] text-v-muted sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)]">
+          <span className="max-sm:hidden">Measure</span>
           <span>Agreed target</span>
           <span>Actual</span>
         </div>

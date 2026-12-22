@@ -46,7 +46,7 @@ export function LanguageCard({
           : "border-v-line bg-v-soft/40 shadow-[0_1px_3px_rgba(11,11,12,0.05)] hover:border-v-line-strong hover:bg-white hover:shadow-[0_4px_12px_rgba(11,11,12,0.08)]",
       ].join(" ")}
     >
-      <div className="flex items-start gap-2">
+      <div className="flex items-start gap-2 pointer-coarse:gap-3">
         <Tooltip
           text={
             isPrimary
@@ -62,7 +62,7 @@ export function LanguageCard({
               if (!isPrimary) onMakePrimary();
             }}
             className={[
-              "mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-v-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-v-line-strong disabled:cursor-not-allowed disabled:opacity-40",
+              "mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-v-sm pointer-coarse:mt-0 pointer-coarse:size-8 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-v-line-strong disabled:cursor-not-allowed disabled:opacity-40",
               isPrimary
                 ? "cursor-default bg-v-accent text-white"
                 : "cursor-pointer text-v-muted hover:bg-v-soft hover:text-v-fg",
@@ -105,7 +105,7 @@ export function LanguageCard({
           e.stopPropagation();
           onRemove();
         }}
-        className="absolute right-2 top-2 flex size-7 cursor-pointer items-center justify-center rounded-v-sm text-v-muted opacity-70 transition-opacity hover:bg-v-soft hover:text-v-fg hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-v-line-strong disabled:cursor-not-allowed disabled:opacity-40"
+        className="absolute right-2 top-2 flex size-7 cursor-pointer pointer-coarse:size-8 items-center justify-center rounded-v-sm text-v-muted opacity-70 transition-opacity hover:bg-v-soft hover:text-v-fg hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-v-line-strong disabled:cursor-not-allowed disabled:opacity-40"
         aria-label={`Remove ${label}`}
         data-testid={`language-row-remove-${lang}`}
       >

@@ -1,7 +1,7 @@
 "use client";
 
 import { ReactNode, useState } from "react";
-import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
 import { LogoMark } from "@/components/ui/VoicEraMark";
 
 export interface NavItem {
@@ -28,6 +28,8 @@ interface NavRailProps {
   onBrandClick?: () => void;
   expanded: boolean;
   onToggleExpanded: () => void;
+  /** Phone menu: always expanded, taller rows, and the header button closes it. */
+  drawer?: boolean;
 }
 
 export function NavRail({
@@ -36,12 +38,16 @@ export function NavRail({
   onBrandClick,
   expanded,
   onToggleExpanded,
+  drawer = false,
 }: NavRailProps) {
+  const ToggleIcon = drawer ? X : PanelLeftClose;
+  const toggleLabel = drawer ? "Close menu" : "Collapse sidebar";
   return (
     <nav
-      data-tour="sidebar-rail"
-      className={`flex h-full flex-col gap-3 border-r border-v-line bg-v-panel px-4 py-3.5 transition-[width] duration-200 ${
-        expanded ? "w-[236px]" : "w-16"
+      data-tour={drawer ? undefined : "sidebar-rail"}
+      aria-label="Main"
+      className={`flex h-full flex-col gap-3 border-r border-v-line bg-v-panel px-4 py-3.5 ${
+        drawer ? "w-[280px] max-w-[85vw]" : `transition-[width] duration-200 ${expanded ? "w-[236px]" : "w-16"}`
       }`}
     >
       <div className="flex items-center gap-1 px-1">
@@ -60,11 +66,12 @@ export function NavRail({
           <button
             type="button"
             onClick={onToggleExpanded}
-            aria-label="Collapse sidebar"
-            title="Collapse sidebar"
-            className="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-v-md text-v-muted transition-colors duration-[120ms] hover:bg-v-soft hover:text-v-fg"
+            aria-label={toggleLabel}
+            title={toggleLabel}
+            autoFocus={drawer}
+            className="flex size-9 shrink-0 md:size-7 cursor-pointer items-center justify-center rounded-v-md text-v-muted transition-colors duration-[120ms] hover:bg-v-soft hover:text-v-fg"
           >
-            <PanelLeftClose className="size-4" strokeWidth={1.8} />
+            <ToggleIcon className="size-4" strokeWidth={1.8} />
           </button>
         ) : null}
       </div>
@@ -94,10 +101,11 @@ export function NavRail({
               return (
                 <button
                   key={item.key}
-                  data-tour={item.tourId}
+                  data-tour={drawer ? undefined : item.tourId}
                   onClick={item.onClick}
                   title={item.label}
-                  className={`flex cursor-pointer items-center gap-[11px] rounded-v-md px-[11px] py-1.5 text-left text-[13.5px] font-medium transition-colors duration-[120ms] ${
+                  aria-current={isActive ? "page" : undefined}
+                  className={`flex cursor-pointer items-center gap-[11px] rounded-v-md px-[11px] text-left font-medium ${drawer ? "py-2.5 text-[15px]" : "py-1.5 text-[13.5px]"} transition-colors duration-[120ms] ${
                     isActive
                       ? "bg-v-pale font-semibold text-v-accent"
                       : item.accent

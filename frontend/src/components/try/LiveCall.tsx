@@ -280,7 +280,7 @@ function Stage({ orgId, agentId, callId, previewToken, language, maxSeconds, rol
 
   return (
     <section className="mx-auto grid w-full max-w-6xl flex-1 grid-cols-1 gap-6 px-4 pb-10 pt-8 sm:px-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:gap-10">
-      <div className="flex min-h-[420px] flex-col items-center justify-center gap-7 rounded-[24px] border border-v-line bg-white px-6 py-10">
+      <div className="flex flex-col items-center justify-center gap-5 rounded-[24px] border border-v-line bg-white px-6 py-6 sm:min-h-[420px] sm:gap-7 sm:py-10">
         <span
           className={`inline-flex items-center gap-2 rounded-v-sm px-3 py-1 font-mono text-[11px] font-semibold uppercase tracking-[.12em] ${
             connected
@@ -298,8 +298,8 @@ function Stage({ orgId, agentId, callId, previewToken, language, maxSeconds, rol
               : "Connecting"}
         </span>
 
-        <div className="flex size-[200px] items-center justify-center rounded-full bg-v-pale sm:size-[220px]">
-          <div className="flex size-[138px] items-center justify-center rounded-full bg-v-fg sm:size-[150px]">
+        <div className="flex size-[160px] items-center justify-center rounded-full bg-v-pale sm:size-[220px]">
+          <div className="flex size-[112px] items-center justify-center rounded-full bg-v-fg sm:size-[150px]">
             <VoiceVisualizer
               participantType="local"
               backgroundColor="transparent"

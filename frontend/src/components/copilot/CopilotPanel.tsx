@@ -1350,7 +1350,7 @@ function MessageBubble({
                 title="Edit message"
                 aria-label="Edit message"
                 onClick={() => setIsEditing(true)}
-                className="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-v-sm text-v-faint opacity-0 transition-opacity hover:bg-v-soft hover:text-v-fg group-hover:opacity-100"
+                className="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-v-sm text-v-faint opacity-0 transition-opacity hover:bg-v-soft hover:text-v-fg group-hover:opacity-100 [@media(hover:none)]:opacity-100"
               >
                 <Pencil className="size-3" strokeWidth={1.8} />
               </button>

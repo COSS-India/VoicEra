@@ -3,6 +3,7 @@
 import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { AuthFooter } from "@/components/auth/AuthFooter";
 import { AuthHero } from "@/components/auth/AuthHero";
 import { OrgInviteShare } from "@/components/auth/OrgInviteShare";
 import { PasswordRulesList } from "@/components/auth/PasswordRulesList";
@@ -147,7 +148,7 @@ function SignUpPageInner() {
   }, []);
 
   return (
-    <main className="grid min-h-screen w-full grid-cols-1 lg:grid-cols-[1.04fr_1fr]">
+    <main className="grid min-h-dvh w-full grid-cols-1 grid-rows-[auto_1fr_auto] lg:grid-cols-[1.04fr_1fr] lg:grid-rows-none">
       <AuthHero />
 
       <div className="flex flex-col justify-center px-6 py-10 sm:px-12 sm:py-12">
@@ -161,6 +162,7 @@ function SignUpPageInner() {
           )}
         </div>
       </div>
+      <AuthFooter />
     </main>
   );
 }

@@ -88,10 +88,26 @@ function roleLabel(role: string): string {
 
 type CallUiState = "idle" | "listening" | "speaking";
 
+export const MIC_BLOCKED_MESSAGE =
+  "Microphone access is blocked. Allow the microphone for this site in your browser's site settings (the icon next to the address), then try again.";
+export const MIC_MISSING_MESSAGE = "No microphone was found. Connect one or check that no other app is using it, then try again.";
+
 /** Turn API / transport failures into something the user can act on. */
-function testCallErrorMessage(err: unknown): string {
+export function testCallErrorMessage(err: unknown): string {
   const raw = err instanceof Error ? err.message : "Couldn't start the test call";
   const lower = raw.toLowerCase();
+  const name = err instanceof Error ? err.name : "";
+  if (
+    name === "NotAllowedError" ||
+    lower.includes("notallowederror") ||
+    lower.includes("permission denied") ||
+    lower.includes("not allowed by the user agent")
+  ) {
+    return MIC_BLOCKED_MESSAGE;
+  }
+  if (name === "NotFoundError" || lower.includes("requested device not found")) {
+    return MIC_MISSING_MESSAGE;
+  }
   if (lower.includes("websocket agent") || lower.includes("must reference a websocket")) {
     return "Browser test calls need WebSocket delivery. Open Delivery, choose WebSocket, save the agent, then try again.";
   }
@@ -518,7 +534,7 @@ function CallStage({
                   <label className="flex w-full max-w-[160px] flex-col gap-1">
                     <span className="font-mono text-[9px] uppercase tracking-[.12em] text-white/40">Mic</span>
                     <select
-                      className="w-full truncate rounded-v-sm border border-white/15 bg-white/5 px-2 py-1.5 text-[11px] text-white outline-none"
+                      className="w-full truncate rounded-v-sm border border-white/15 bg-white/5 px-2 py-1.5 text-[11px] text-white outline-none pointer-coarse:py-2.5"
                       value={selectedMic?.deviceId ?? ""}
                       onChange={(e) => void updateMic(e.target.value)}
                     >
@@ -553,7 +569,7 @@ function CallStage({
                     type="button"
                     onClick={onTranslateButtonClick}
                     disabled={translation.loading || !hasTranscript}
-                    className="flex cursor-pointer items-center gap-1.5 text-xs font-medium text-white/70 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+                    className="flex cursor-pointer items-center gap-1.5 text-xs font-medium text-white/70 hover:text-white disabled:cursor-not-allowed disabled:opacity-40 pointer-coarse:-my-2.5 pointer-coarse:py-2.5"
                   >
                     {translation.loading ? <Spinner /> : <Languages className="size-3.5" strokeWidth={1.75} />}
                     {translation.loading ? "Translating…" : translateButtonLabel()}
@@ -564,7 +580,7 @@ function CallStage({
                     type="button"
                     aria-label="Zoom in on transcript"
                     onClick={() => setZoomed(true)}
-                    className="flex cursor-pointer items-center gap-1.5 text-xs font-medium text-white/70 hover:text-white"
+                    className="flex cursor-pointer items-center gap-1.5 text-xs font-medium text-white/70 hover:text-white pointer-coarse:-my-2.5 pointer-coarse:py-2.5"
                   >
                     <Maximize2 className="size-3.5" strokeWidth={1.75} />
                     Zoom
@@ -615,7 +631,7 @@ function CallStage({
                   type="button"
                   onClick={onTranslateButtonClick}
                   disabled={translation.loading || !hasTranscript}
-                  className="flex cursor-pointer items-center gap-1.5 text-xs font-medium text-white/70 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+                  className="flex cursor-pointer items-center gap-1.5 text-xs font-medium text-white/70 hover:text-white disabled:cursor-not-allowed disabled:opacity-40 pointer-coarse:-my-2.5 pointer-coarse:py-2.5"
                 >
                   {translation.loading ? <Spinner /> : <Languages className="size-3.5" strokeWidth={1.75} />}
                   {translation.loading ? "Translating…" : translateButtonLabel()}

@@ -453,7 +453,8 @@ function CallMetricsDetail({
                   dataKey="turn"
                   tick={{ fontSize: 11, fill: "var(--v-muted)" }}
                   stroke="var(--v-line)"
-                  interval={0}
+                  // Every label when they fit; evenly thinned out on narrow screens.
+                  interval="equidistantPreserveStart"
                 />
                 <YAxis tick={{ fontSize: 11, fill: "var(--v-muted)" }} stroke="var(--v-line)" unit="ms" />
                 <Tooltip
@@ -569,6 +570,7 @@ export function Telemetry({
   const [loadError, setLoadError] = useState("");
   const [metricsByCallId, setMetricsByCallId] = useState<Record<string, MetricsState>>({});
   const [selectedCallId, setSelectedCallId] = useState<string | null>(null);
+  const detailRef = useRef<HTMLDivElement>(null);
   const [agents, setAgents] = useState<AgentApiResponse[]>([]);
   const [agentFilterId, setAgentFilterId] = useState("");
   const [typeFilter, setTypeFilter] = useState<TypeFilter>("all");
@@ -699,7 +701,7 @@ export function Telemetry({
         <EmptyCallsState subtitle="Complete a call to inspect per-turn latency here." />
       ) : (
         <>
-      <div className="sticky top-0 z-30 flex flex-wrap items-center gap-2.5 rounded-v-md border border-v-line bg-white p-3.5 shadow-[var(--v-shadow-card)]">
+      <div className="z-30 flex flex-wrap md:sticky md:top-0 items-center gap-2.5 rounded-v-md border border-v-line bg-white p-3.5 shadow-[var(--v-shadow-card)]">
         <div className="flex shrink-0 items-center gap-2">
           <span className="text-[13px] font-medium text-v-body">Agent</span>
           <Select
@@ -775,7 +777,13 @@ export function Telemetry({
                   <button
                     key={call.call_id}
                     type="button"
-                    onClick={() => setSelectedCallId(call.call_id)}
+                    onClick={() => {
+                      setSelectedCallId(call.call_id);
+                      // Below lg the detail sits under the whole list, out of view.
+                      if (window.matchMedia("(max-width: 1023px)").matches) {
+                        requestAnimationFrame(() => detailRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
+                      }
+                    }}
                     className={`flex shrink-0 cursor-pointer flex-col gap-1.5 px-4 py-3 text-left transition-colors duration-[120ms] ${
                       unavailable ? "opacity-50" : ""
                     } ${selected ? "bg-v-soft" : "hover:bg-v-surface-sunk"}`}
@@ -816,12 +824,15 @@ export function Telemetry({
           ) : null}
         </div>
 
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-v-xl border border-v-line bg-v-panel shadow-[var(--v-shadow-card)]">
+        <div
+          ref={detailRef}
+          className="flex min-h-0 min-w-0 flex-1 scroll-mt-(--shell-chrome) flex-col overflow-hidden rounded-v-xl border border-v-line bg-v-panel shadow-[var(--v-shadow-card)]"
+        >
           {!selectedCall ? (
             <div className="flex flex-1 items-center justify-center p-12 text-center text-sm font-light text-v-muted">
               {calls.length === 0
                 ? "No calls to show."
-                : "Select a call on the left to see its latency breakdown."}
+                : "Select a call to see its latency breakdown."}
             </div>
           ) : (
             // Keyed on call_id so activeTurn (and any other local UI state)

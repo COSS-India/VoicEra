@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
+import { AnimatePresence, motion } from "framer-motion";
 import {
   Activity,
   Building2,
@@ -12,6 +13,8 @@ import {
   Hash,
   Layers,
   ListChecks,
+  ChevronLeft,
+  Menu,
   PhoneCall,
   PlayCircle,
   Plug,
@@ -21,6 +24,7 @@ import {
   Users,
 } from "lucide-react";
 import { NavRail, type NavGroup } from "@/components/ui/NavRail";
+import { LogoMark } from "@/components/ui/VoicEraMark";
 import { ProfileMenu } from "@/components/ui/ProfileMenu";
 import { useAuth } from "@/components/AuthProvider";
 import { isOrgAdmin } from "@/lib/auth-storage";
@@ -29,6 +33,15 @@ import { usePermissions } from "@/components/PermissionsProvider";
 
 const iconClass = "size-[17px] shrink-0";
 const SIDEBAR_EXPANDED_KEY = "voicera_sidebar_expanded";
+
+/** Pages opened from inside a section. On a phone, where the sidebar is
+ * hidden, the top bar shows a link back to the page they were opened from,
+ * in place of the logo, so the menu button never moves. */
+const PARENT_PAGES: { match: RegExp; href: string; label: string }[] = [
+  { match: /^\/(package-builder|agent-creation)$/, href: "/new-agent", label: "New agent" },
+  { match: /^\/(new-agent|agent-builder)$/, href: "/dashboard", label: "Agents" },
+  { match: /^\/agents\/[^/]+\/edit$/, href: "/dashboard", label: "Agents" },
+];
 
 export function AppSidebar() {
   const pathname = usePathname();
@@ -42,6 +55,44 @@ export function AppSidebar() {
     const stored = window.localStorage.getItem(SIDEBAR_EXPANDED_KEY);
     return stored === null ? true : stored === "1";
   });
+
+  // The phone menu stays open only on the page it was opened from, so any
+  // navigation (a nav item, the profile menu, the browser's back button) closes it.
+  const [menuOpenedAt, setMenuOpenedAt] = useState<string | null>(null);
+  // Forget the page it was opened on once we've left it, so coming back
+  // (with the browser's back button, say) doesn't open it again.
+  if (menuOpenedAt !== null && menuOpenedAt !== pathname) setMenuOpenedAt(null);
+  const menuOpen = menuOpenedAt === pathname;
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
+  const closeMenu = () => {
+    setMenuOpenedAt(null);
+    menuButtonRef.current?.focus();
+  };
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setMenuOpenedAt(null);
+        menuButtonRef.current?.focus();
+      }
+    };
+    // The menu only exists below md; widening past it (rotating a tablet)
+    // closes it so the page doesn't stay scroll-locked behind a hidden menu.
+    const desktop = window.matchMedia("(min-width: 768px)");
+    const onDesktop = () => {
+      if (desktop.matches) setMenuOpenedAt(null);
+    };
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    document.addEventListener("keydown", onKeyDown);
+    desktop.addEventListener("change", onDesktop);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.removeEventListener("keydown", onKeyDown);
+      desktop.removeEventListener("change", onDesktop);
+    };
+  }, [menuOpen]);
 
   function toggleExpanded() {
     setExpanded((prev) => {
@@ -210,49 +261,155 @@ export function AppSidebar() {
     .map((g) => ({ ...g, items: g.items.filter((item) => !ITEM_PERMISSION[item.key] || can(ITEM_PERMISSION[item.key]!)) }))
     .filter((g) => g.items.length > 0);
 
+  const footer = (drawer: boolean) => {
+    const footerButton = `flex w-full cursor-pointer items-center gap-[11px] rounded-v-md px-[11px] text-left font-medium transition-colors duration-[120ms] hover:bg-v-soft ${
+      drawer ? "py-2.5 text-[15px]" : "py-1.5 text-[13.5px]"
+    }`;
+    const showLabels = drawer || expanded;
+    const go = (path: string) => () => {
+      if (drawer) setMenuOpenedAt(null);
+      router.push(path);
+    };
+    return (
+      <>
+        <button
+          type="button"
+          title="Walkthrough"
+          onClick={() => {
+            if (drawer) setMenuOpenedAt(null);
+            restartWalkthrough();
+            router.push("/dashboard");
+          }}
+          className={`${footerButton} text-v-accent`}
+        >
+          <PlayCircle className={iconClass} strokeWidth={1.8} />
+          {showLabels ? <span>Walkthrough</span> : null}
+        </button>
+        <button
+          type="button"
+          title="Docs"
+          onClick={() => window.open("https://voicera.mintlify.app/docs/guides", "_blank")}
+          className={`${footerButton} text-v-body hover:text-v-fg`}
+        >
+          <FileText className={iconClass} strokeWidth={1.8} />
+          {showLabels ? <span>Docs</span> : null}
+        </button>
+        <ProfileMenu
+          name={session?.name?.trim() || "User"}
+          email={session?.email ?? ""}
+          org={session?.orgName ?? ""}
+          orgId={session?.orgId ?? ""}
+          role={me?.role ?? session?.role ?? "member"}
+          expanded={showLabels}
+          onAccount={go("/account")}
+          onRoles={go("/account?tab=roles")}
+          onMembers={go("/members")}
+          onSignOut={signOut}
+        />
+      </>
+    );
+  };
+
+  // In the phone menu a tap on the current page's item closes the menu too.
+  const drawerGroups = visibleGroups.map((g) => ({
+    ...g,
+    items: g.items.map((item) => ({
+      ...item,
+      onClick: () => {
+        setMenuOpenedAt(null);
+        item.onClick?.();
+      },
+    })),
+  }));
+
+  const parentPage = PARENT_PAGES.find((p) => p.match.test(pathname));
+  const menuButton = (
+    <button
+      ref={menuButtonRef}
+      type="button"
+      onClick={() => setMenuOpenedAt(pathname)}
+      aria-label="Open menu"
+      aria-expanded={menuOpen}
+      className="flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-v-md text-v-fg transition-colors duration-[120ms] hover:bg-v-soft"
+    >
+      <Menu className="size-5" strokeWidth={1.8} />
+    </button>
+  );
+
   return (
-    <NavRail
-      groups={visibleGroups}
-      expanded={expanded}
-      onToggleExpanded={toggleExpanded}
-      onBrandClick={() => router.push("/dashboard")}
-      footer={
-        <>
+    <>
+      <div className="hidden h-full md:block">
+        <NavRail
+          groups={visibleGroups}
+          expanded={expanded}
+          onToggleExpanded={toggleExpanded}
+          onBrandClick={() => router.push("/dashboard")}
+          footer={footer(false)}
+        />
+      </div>
+
+      <header className="flex h-14 items-center gap-1 border-b border-v-line bg-v-panel px-2 md:hidden">
+        {menuButton}
+        {parentPage ? (
           <button
             type="button"
-            title="Walkthrough"
-            onClick={() => {
-              restartWalkthrough();
-              router.push("/dashboard");
-            }}
-            className="flex w-full cursor-pointer items-center gap-[11px] rounded-v-md px-[11px] py-1.5 text-left text-[13.5px] font-medium text-v-accent transition-colors duration-[120ms] hover:bg-v-soft"
+            onClick={() => router.push(parentPage.href)}
+            aria-label={`Back to ${parentPage.label}`}
+            className="flex h-11 min-w-0 cursor-pointer items-center gap-1 rounded-v-md pl-1 pr-3 text-[15px] font-semibold text-v-fg transition-colors duration-[120ms] hover:bg-v-soft"
           >
-            <PlayCircle className={iconClass} strokeWidth={1.8} />
-            {expanded ? <span>Walkthrough</span> : null}
+            <ChevronLeft className="size-5 shrink-0" strokeWidth={2} />
+            <span className="truncate">{parentPage.label}</span>
           </button>
+        ) : (
           <button
             type="button"
-            title="Docs"
-            onClick={() => window.open("https://voicera.mintlify.app/docs/guides", "_blank")}
-            className="flex w-full cursor-pointer items-center gap-[11px] rounded-v-md px-[11px] py-1.5 text-left text-[13.5px] font-medium text-v-body transition-colors duration-[120ms] hover:bg-v-soft hover:text-v-fg"
+            onClick={() => router.push("/dashboard")}
+            className="flex h-11 cursor-pointer items-center gap-2.5 rounded-v-md px-1.5 text-v-fg"
           >
-            <FileText className={iconClass} strokeWidth={1.8} />
-            {expanded ? <span>Docs</span> : null}
+            <LogoMark size={24} />
+            <span className="text-[17px] font-extrabold tracking-[-.3px]">VoicEra</span>
           </button>
-          <ProfileMenu
-            name={session?.name?.trim() || "User"}
-            email={session?.email ?? ""}
-            org={session?.orgName ?? ""}
-            orgId={session?.orgId ?? ""}
-            role={me?.role ?? session?.role ?? "member"}
-            expanded={expanded}
-            onAccount={() => router.push("/account")}
-            onRoles={() => router.push("/account?tab=roles")}
-            onMembers={() => router.push("/members")}
-            onSignOut={signOut}
-          />
-        </>
-      }
-    />
+        )}
+      </header>
+
+      <AnimatePresence>
+        {menuOpen ? (
+          <motion.div
+            key="menu-overlay"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2 }}
+            className="fixed inset-0 z-[80] bg-[var(--v-overlay)] md:hidden"
+            onClick={closeMenu}
+          >
+            <motion.div
+              key="menu-panel"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Menu"
+              initial={{ x: "-100%" }}
+              animate={{ x: 0 }}
+              exit={{ x: "-100%" }}
+              transition={{ type: "spring", stiffness: 380, damping: 38 }}
+              className="fixed inset-y-0 left-0 shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <NavRail
+                drawer
+                groups={drawerGroups}
+                expanded
+                onToggleExpanded={closeMenu}
+                onBrandClick={() => {
+                  setMenuOpenedAt(null);
+                  router.push("/dashboard");
+                }}
+                footer={footer(true)}
+              />
+            </motion.div>
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
+    </>
   );
 }

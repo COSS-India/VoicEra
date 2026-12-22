@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Ai4iInitiative, LogoMark } from "@/components/ui/VoicEraMark";
-import { SITE_LINKS } from "@/lib/site-links";
+import { AUTH_LINKS } from "@/components/auth/AuthFooter";
 
 /** The three figures worth knowing before signing up (they mirror the
  * server's sandbox defaults, see lib/sandbox-features.ts). */
@@ -15,10 +15,11 @@ const BARS = [0.35, 0.6, 0.9, 0.55, 1, 0.7, 0.4, 0.8, 0.5, 0.95, 0.6, 0.3, 0.7, 
 /** Left half of sign-in and sign-up, in the sandbox.voicera.world brand blue
  * (ink into VoicEra blue, slowly shifting, with two soft drifting glows).
  * Kept sparse: one line of promise, a sample call, three figures. On narrow
- * screens, where it sits above the form, only the heading shows. */
+ * screens, where it sits above the form, it shrinks to the logo and heading,
+ * and its links move below the form (AuthFooter). */
 export function AuthHero() {
   return (
-    <div className="relative flex min-h-[340px] flex-col justify-between gap-10 overflow-hidden bg-[linear-gradient(152deg,#14121a_0%,#1e40af_58%,#3b82f6_100%)] bg-[length:220%_220%] px-6 py-8 text-white animate-v-grad motion-reduce:animate-none sm:px-12 sm:py-11">
+    <div className="relative flex flex-col justify-between gap-6 overflow-hidden bg-[linear-gradient(152deg,#14121a_0%,#1e40af_58%,#3b82f6_100%)] bg-[length:220%_220%] px-6 py-6 text-white animate-v-grad motion-reduce:animate-none sm:px-12 sm:py-11 lg:min-h-[340px] lg:gap-10">
       <span
         aria-hidden="true"
         className="pointer-events-none absolute -right-[160px] -top-[180px] size-[520px] rounded-full bg-[radial-gradient(circle,rgba(96,165,250,.38)_0%,rgba(96,165,250,0)_68%)] animate-v-drift motion-reduce:animate-none"
@@ -35,11 +36,11 @@ export function AuthHero() {
       </Link>
 
       <section aria-label="What the free sandbox gives you" className="relative flex max-w-[520px] flex-col gap-10">
-        <div className="v-rise-in flex flex-col gap-4">
-          <h1 className="m-0 text-[clamp(32px,3.6vw,54px)] font-bold leading-[1.04] tracking-[-.035em] text-balance">
+        <div className="v-rise-in flex flex-col gap-2 lg:gap-4">
+          <h1 className="m-0 text-[26px] font-bold leading-[1.08] tracking-[-.035em] text-balance sm:text-[clamp(32px,3.6vw,54px)] sm:leading-[1.04]">
             Talk to your agent in under a minute.
           </h1>
-          <p className="m-0 max-w-[40ch] text-[16.5px] leading-relaxed text-white/70">
+          <p className="m-0 max-w-[40ch] text-[15px] leading-relaxed text-white/70 sm:text-[16.5px]">
             Describe it in a sentence. Test it in your browser, or let it call your phone.
           </p>
         </div>
@@ -94,10 +95,10 @@ export function AuthHero() {
         </dl>
       </section>
 
-      <div className="relative flex flex-wrap items-end justify-between gap-5">
+      <div className="relative hidden flex-wrap items-end justify-between gap-5 lg:flex">
         <Ai4iInitiative />
         <nav aria-label="VoicEra links" className="flex flex-wrap items-center gap-5 text-xs font-light">
-          {[SITE_LINKS.docs, SITE_LINKS.github, SITE_LINKS.privacy, SITE_LINKS.terms].map((l) => (
+          {AUTH_LINKS.map((l) => (
             <a key={l.label} href={l.href} target="_blank" rel="noreferrer" className="text-white/75 hover:text-white">
               {l.label}
             </a>

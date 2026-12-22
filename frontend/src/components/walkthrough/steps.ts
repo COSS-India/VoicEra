@@ -135,7 +135,7 @@ export const WALKTHROUGH_STEPS: WalkthroughStep[] = [
     page: "/account",
     presentation: "finish",
     title: "You're ready to build.",
-    body: "Start with an agent, or connect Plivo first if you want it on a real number. Replay this tour any time from Walkthrough in the rail.",
+    body: "Start with an agent, or connect Plivo first if you want it on a real number. Replay this tour any time from Walkthrough.",
   },
 ];
 

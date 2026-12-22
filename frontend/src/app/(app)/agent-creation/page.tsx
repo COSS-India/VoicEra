@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { CheckCircle2, Clock, Phone, Settings, User } from "lucide-react";
 import { Button } from "@/components/ui/Button";
@@ -58,6 +58,11 @@ function FlowChooser() {
 function AgentCreation() {
   const router = useRouter();
   const [step, setStep] = useState(0);
+  // Each step opens at its top, not at the previous step's scroll position.
+  const scrollRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    scrollRef.current?.scrollTo({ top: 0 });
+  }, [step]);
   // Furthest step ever reached — going back to re-check an earlier step
   // shouldn't re-lock the ones already filled in ahead of it.
   const [maxStep, setMaxStep] = useState(0);
@@ -118,7 +123,7 @@ function AgentCreation() {
         : undefined;
 
   return (
-    <main className="flex h-[calc(100vh-60px)] w-full flex-col">
+    <main className="flex h-[calc(100dvh-var(--shell-chrome))] w-full flex-col">
       <div className="shrink-0">
         <SectionNav
           items={STEPS.map((s, i) => ({ ...s, disabled: i > maxStep }))}
@@ -135,7 +140,7 @@ function AgentCreation() {
           and scroll instead of growing past its container (the usual
           flexbox-overflow gotcha) — deliberately not overflow-hidden on
           <main> itself, since that would clip the top/bottom bars' bleed. */}
-      <div data-wizard-scroll className="scrollbar-hide flex min-h-0 flex-1 overflow-y-auto py-6">
+      <div ref={scrollRef} data-wizard-scroll className="scrollbar-hide flex min-h-0 flex-1 overflow-y-auto py-6">
         <div
           className={`mx-auto flex w-full flex-col gap-8 ${wizardContentWidthClass()}`}
         >
@@ -186,14 +191,18 @@ function AgentCreation() {
       </div>
 
       {showFooter ? (
-        <div className="-mx-[34px] -mb-[30px] flex shrink-0 border-t border-v-line bg-white px-[34px] py-5">
-          <div className="mx-auto flex w-full max-w-3xl flex-wrap items-center justify-between gap-4">
+        <div className="-mx-(--shell-px) -mb-(--shell-pt) flex shrink-0 border-t border-v-line bg-white px-(--shell-px) py-3 sm:py-5">
+          <div className="mx-auto flex w-full max-w-3xl flex-wrap items-center justify-between gap-x-4 gap-y-2">
+            {advanceBlockedReason ? (
+              <p className="m-0 w-full text-xs text-v-muted sm:hidden">{advanceBlockedReason}</p>
+            ) : null}
             <Button variant="ghost" onClick={() => (step === 0 ? router.push("/new-agent") : setStep((s) => Math.max(0, s - 1)))}>
               Back
             </Button>
             <span className="flex flex-1 flex-wrap items-center justify-end gap-4">
               <span className="text-xs font-light text-v-muted">
-                Step {step + 1} of {STEPS.length - 1} · you can change anything later
+                Step {step + 1} of {STEPS.length - 1}
+                <span className="max-sm:hidden"> · you can change anything later</span>
               </span>
               <Button
                 data-tour="wizard-next-button"

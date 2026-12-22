@@ -101,7 +101,7 @@ export function CopilotHistoryMenu({ onSelect }: { onSelect: (conversationId: st
                   role="button"
                   tabIndex={-1}
                   onClick={(e) => void handleDelete(e, c.conversation_id)}
-                  className="flex size-6 shrink-0 items-center justify-center rounded-v-sm text-v-faint opacity-0 transition-opacity hover:bg-v-danger-pale hover:text-v-danger-deep group-hover:opacity-100"
+                  className="flex size-6 shrink-0 items-center justify-center rounded-v-sm text-v-faint opacity-0 transition-opacity hover:bg-v-danger-pale hover:text-v-danger-deep group-hover:opacity-100 [@media(hover:none)]:opacity-100"
                 >
                   <Trash2 className="size-3.5" strokeWidth={1.8} />
                 </span>

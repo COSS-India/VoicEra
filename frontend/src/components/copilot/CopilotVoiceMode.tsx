@@ -21,6 +21,7 @@ import {
 } from "@pipecat-ai/client-react";
 import { Button } from "@/components/ui/Button";
 import { Spinner } from "@/components/ui/Spinner";
+import { MIC_BLOCKED_MESSAGE } from "@/components/call/CallStage";
 import { AgentDraftCard, AgentUpdateDraftCard, type AgentDraft, type AgentUpdateDraft } from "./CopilotPanel";
 import { connectCopilotVoice, createCopilotVoicePipecatClient } from "@/lib/pipecat/createCopilotVoiceClient";
 
@@ -238,39 +239,42 @@ function VoiceSession({ onEnd }: { onEnd: () => void }) {
   const visibleMessages = messages.filter((m) => m.role === "user" || m.role === "assistant").slice(-4);
 
   return (
-    <div className="flex h-full flex-col items-center justify-between px-6 py-8">
-      <div className="flex flex-1 flex-col items-center justify-center gap-5">
-        <VoiceOrb state={displayState} />
-        {/* role="status" + aria-live: the orb's colour/motion carries the
-            state to sighted users, but a screen-reader user needs the same
-            listening/thinking/speaking transitions announced as they
-            happen, not just once on mount. */}
-        <span
-          role="status"
-          aria-live="polite"
-          className="text-[12px] font-medium uppercase tracking-[.1em] text-v-muted"
-        >
-          {displayState === "tool_execution"
-            ? (toolName ? TOOL_LABELS[toolName] ?? "Working on it" : "Working on it")
-            : STATE_LABEL[displayState]}
-        </span>
-        {error ? (
-          <span role="alert" className="max-w-[260px] text-center text-[12px] text-v-danger-deep">
-            {error}
+    <div className="flex h-full min-h-0 flex-col items-center gap-3 px-4 py-4 sm:px-6 sm:py-8">
+      {/* The middle scrolls on short screens so Mute and End always stay in view. */}
+      <div className="flex min-h-0 w-full flex-1 flex-col overflow-y-auto">
+        <div className="my-auto flex flex-col items-center gap-5">
+          <VoiceOrb state={displayState} />
+          {/* role="status" + aria-live: the orb's colour/motion carries the
+              state to sighted users, but a screen-reader user needs the same
+              listening/thinking/speaking transitions announced as they
+              happen, not just once on mount. */}
+          <span
+            role="status"
+            aria-live="polite"
+            className="text-[12px] font-medium uppercase tracking-[.1em] text-v-muted"
+          >
+            {displayState === "tool_execution"
+              ? (toolName ? TOOL_LABELS[toolName] ?? "Working on it" : "Working on it")
+              : STATE_LABEL[displayState]}
           </span>
-        ) : null}
-        {draft ? (
-          <div className="w-full max-w-[280px]">
-            {draft.kind === "create" ? (
-              <AgentDraftCard draft={draft.draft} />
-            ) : (
-              <AgentUpdateDraftCard draft={draft.draft} />
-            )}
-          </div>
-        ) : null}
+          {error ? (
+            <span role="alert" className="max-w-[260px] text-center text-[12px] text-v-danger-deep">
+              {error}
+            </span>
+          ) : null}
+          {draft ? (
+            <div className="w-full max-w-[280px]">
+              {draft.kind === "create" ? (
+                <AgentDraftCard draft={draft.draft} />
+              ) : (
+                <AgentUpdateDraftCard draft={draft.draft} />
+              )}
+            </div>
+          ) : null}
+        </div>
       </div>
 
-      <div className="flex w-full flex-col gap-3">
+      <div className="flex w-full shrink-0 flex-col gap-3">
         {visibleMessages.length > 0 ? (
           <div className="flex max-h-32 flex-col gap-1.5 overflow-y-auto rounded-v-sm bg-v-soft p-3 text-[12.5px] leading-relaxed">
             {visibleMessages.map((m, i) => (
@@ -326,7 +330,13 @@ export function CopilotVoiceMode({
     let cancelled = false;
     void connectCopilotVoice(client, conversationId).catch((err) => {
       if (!cancelled) {
-        setConnectError(err instanceof Error ? err.message : "Couldn't start voice mode.");
+        setConnectError(
+          err instanceof Error && err.name === "NotAllowedError"
+            ? MIC_BLOCKED_MESSAGE
+            : err instanceof Error
+              ? err.message
+              : "Couldn't start voice mode.",
+        );
       }
     });
     return () => {

@@ -1,7 +1,7 @@
 "use client";
 
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ArrowLeft, ArrowRight, BookOpen, Check, Plug, Sparkles, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { LogoMark } from "@/components/ui/VoicEraMark";
@@ -40,6 +40,34 @@ interface Point {
 }
 
 const EASE_OUT = [0.22, 1, 0.36, 1] as const;
+
+/** Below the app shell's md breakpoint the step card docks to a screen edge. */
+const NARROW_QUERY = "(max-width: 767px)";
+
+function subscribeNarrow(onChange: () => void) {
+  const mq = window.matchMedia(NARROW_QUERY);
+  mq.addEventListener("change", onChange);
+  return () => mq.removeEventListener("change", onChange);
+}
+
+function useNarrowScreen() {
+  return useSyncExternalStore(
+    subscribeNarrow,
+    () => window.matchMedia(NARROW_QUERY).matches,
+    () => false,
+  );
+}
+
+function isOffScreen(r: DOMRect) {
+  return (
+    r.width === 0 ||
+    r.height === 0 ||
+    r.bottom <= 0 ||
+    r.right <= 0 ||
+    r.top >= window.innerHeight ||
+    r.left >= window.innerWidth
+  );
+}
 
 function clamp(value: number, min: number, max: number) {
   return Math.min(Math.max(value, min), max);
@@ -351,16 +379,19 @@ function IntroCard({
         <p className="m-0 max-w-[46ch] text-[14.5px] font-light leading-relaxed text-white/80">{step.body}</p>
       </HeroBand>
 
-      <div className="px-7 pb-2 pt-6">
+      <div className="px-5 pb-2 pt-6 sm:px-7">
         <span className="font-mono text-[10.5px] font-semibold uppercase tracking-[.16em] text-v-muted">The tour</span>
-        <ol className="relative m-0 mt-4 grid list-none p-0" style={{ gridTemplateColumns: `repeat(${chapters.length}, minmax(0, 1fr))` }}>
-          <span aria-hidden className="absolute left-[10%] right-[10%] top-[21px] border-t-2 border-dashed border-v-line-strong" />
+        <ol
+          className="relative m-0 mt-4 flex list-none flex-col gap-3 p-0 sm:grid sm:gap-0"
+          style={{ gridTemplateColumns: `repeat(${chapters.length}, minmax(0, 1fr))` }}
+        >
+          <span aria-hidden className="absolute left-[10%] right-[10%] top-[21px] hidden border-t-2 border-dashed border-v-line-strong sm:block" />
           {chapters.map((c, i) => {
             const Icon = c.icon;
             return (
               <motion.li
                 key={c.id}
-                className="relative flex flex-col items-center gap-2 text-center"
+                className="relative flex items-center gap-3 sm:flex-col sm:gap-2 sm:text-center"
                 initial={reduceMotion ? false : { opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.4, ease: EASE_OUT, delay: 0.18 + i * 0.07 }}
@@ -524,6 +555,7 @@ export function WalkthroughOverlay({
   const centred = step.presentation === "intro" || step.presentation === "finish";
   const isIntro = centred || !targetId || missingFor === step.id;
   const reduceMotion = useReducedMotion();
+  const narrow = useNarrowScreen();
 
   const cardRef = useRef<HTMLDivElement>(null);
   const primaryRef = useRef<HTMLButtonElement>(null);
@@ -575,12 +607,16 @@ export function WalkthroughOverlay({
     const since = Date.now();
     function measure() {
       const el = document.querySelector(`[data-tour="${targetId}"]`);
-      if (!el) {
+      // No boxes at all means a hidden ancestor (the desktop rail on a phone),
+      // so it won't appear by waiting.
+      const hidden = el !== null && el.getClientRects().length === 0;
+      const rect = el?.getBoundingClientRect();
+      if (!rect || hidden || isOffScreen(rect)) {
         setTargetRect(null);
-        if (Date.now() - since > 1600) setMissingFor(step.id);
+        if (hidden || Date.now() - since > 1600) setMissingFor(step.id);
         return;
       }
-      setTargetRect(toRect(el.getBoundingClientRect()));
+      setTargetRect(toRect(rect));
     }
 
     measure();
@@ -661,8 +697,11 @@ export function WalkthroughOverlay({
       }
     : null;
 
+  const docked = narrow && !isIntro;
+  // Docked opposite the target, so the card never covers what it points at.
+  const dockTop = docked && spotlight !== null && spotlight.top + spotlight.height / 2 > window.innerHeight / 2;
   const arrow =
-    cardRect && spotlight
+    cardRect && spotlight && !docked
       ? {
           from: cardArrowOrigin(cardRect, step.arrowFrom ?? "left"),
           to: targetArrowPoint(spotlight, step.targetAnchor ?? "center"),
@@ -678,7 +717,7 @@ export function WalkthroughOverlay({
       : next.roadmap
         ? `Next: ${next.roadmap}`
         : "Next";
-  const cardReady = isIntro ? true : Boolean(cardPos && targetRect);
+  const cardReady = isIntro ? true : docked ? Boolean(targetRect) : Boolean(cardPos && targetRect);
   const Icon = step.icon;
   const wide = centred;
   const backdrop = "rgba(12,14,24,0.6)";
@@ -770,19 +809,27 @@ export function WalkthroughOverlay({
           aria-modal="true"
           aria-labelledby="walkthrough-title"
           className={`pointer-events-auto overflow-hidden border border-v-line bg-white shadow-[0_30px_80px_-20px_rgba(11,11,12,0.45)] ${
-            wide ? "w-[min(600px,calc(100vw-32px))] rounded-[24px]" : "w-[min(392px,calc(100vw-32px))] rounded-[20px]"
+            docked
+              ? `inset-x-3 max-h-[calc(100dvh-24px-env(safe-area-inset-top)-env(safe-area-inset-bottom))] overflow-y-auto overscroll-contain rounded-[20px] ${
+                  dockTop ? "top-[calc(12px+env(safe-area-inset-top))]" : "bottom-[calc(12px+env(safe-area-inset-bottom))]"
+                }`
+              : wide
+                ? "w-[min(600px,calc(100vw-32px))] rounded-[24px]"
+                : "w-[min(392px,calc(100vw-32px))] rounded-[20px]"
           } ${isIntro ? "relative" : "absolute"}`}
           initial={
             reduceMotion
               ? false
-              : isIntro
+              : isIntro || docked
                 ? { opacity: 0, y: 18, scale: 0.97 }
                 : { opacity: 0, y: 18, scale: 0.97, top: cardPos?.top ?? 0, left: cardPos?.left ?? 0 }
           }
           animate={
             isIntro
               ? { opacity: 1, y: 0, scale: 1 }
-              : { opacity: cardReady ? 1 : 0, y: 0, scale: 1, top: cardPos?.top ?? 0, left: cardPos?.left ?? 0 }
+              : docked
+                ? { opacity: cardReady ? 1 : 0, y: 0, scale: 1 }
+                : { opacity: cardReady ? 1 : 0, y: 0, scale: 1, top: cardPos?.top ?? 0, left: cardPos?.left ?? 0 }
           }
           transition={{
             opacity: { ...fade, delay: reduceMotion ? 0 : 0.1 },
@@ -791,7 +838,7 @@ export function WalkthroughOverlay({
             top: spring,
             left: spring,
           }}
-          style={!isIntro && !cardPos ? { visibility: "hidden", top: 0, left: 0 } : undefined}
+          style={!isIntro && !docked && !cardPos ? { visibility: "hidden", top: 0, left: 0 } : undefined}
         >
           {step.presentation === "intro" ? (
             <IntroCard

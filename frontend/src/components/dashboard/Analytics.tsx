@@ -64,15 +64,17 @@ function StatTile({
   value,
   note,
   noteAccent,
+  className = "",
 }: {
   icon: typeof Phone;
   label: string;
   value: string;
   note?: string;
   noteAccent?: boolean;
+  className?: string;
 }) {
   return (
-    <Card className="flex flex-col gap-3 p-4.5">
+    <Card className={`flex flex-col gap-3 p-4.5 ${className}`}>
       <div className="flex items-center justify-between">
         <span className="text-[13px] font-medium text-v-body">{label}</span>
         <span className="flex size-8 items-center justify-center rounded-v-md bg-v-pale text-v-accent">
@@ -416,6 +418,7 @@ export function Analytics({ onNotify }: { onNotify: (title: string, note: string
             <StatTile
               icon={Trophy}
               label="Most Used Agent"
+              className="col-span-2 lg:col-span-1"
               value={data.agent_performance[0]?.agent_name ?? "—"}
               note={data.agent_performance[0] ? `${data.agent_performance[0].call_count.toLocaleString()} calls` : "No calls yet"}
             />

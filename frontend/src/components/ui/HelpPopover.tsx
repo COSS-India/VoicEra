@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { Info } from "lucide-react";
+import { useClampToViewport } from "@/components/ui/useClampToViewport";
 
 /** A small "i" (or labelled) button that opens a panel of guidance on hover,
  * focus or click — for help that's longer than a one-line tooltip (upload
@@ -21,7 +22,9 @@ export function HelpPopover({
   const [open, setOpen] = useState(false);
   const [pinned, setPinned] = useState(false);
   const ref = useRef<HTMLSpanElement>(null);
+  const panelRef = useRef<HTMLSpanElement>(null);
   const id = useId();
+  useClampToViewport(panelRef, open);
 
   useEffect(() => {
     if (!open) return;
@@ -71,10 +74,11 @@ export function HelpPopover({
       </button>
       {open ? (
         <span
+          ref={panelRef}
           id={id}
           role="dialog"
           aria-label={title}
-          className={`animate-v-rise absolute top-[calc(100%+8px)] z-50 flex w-80 max-w-[calc(100vw-32px)] flex-col gap-2 rounded-v-md border border-v-line bg-white p-4 text-left text-xs font-normal normal-case leading-relaxed tracking-normal text-v-fg shadow-[0_12px_34px_rgba(11,11,12,.16)] ${
+          className={`animate-v-rise absolute top-[calc(100%+8px)] z-50 flex w-80 max-w-[calc(100vw-16px)] flex-col gap-2 rounded-v-md border border-v-line bg-white p-4 text-left text-xs font-normal normal-case leading-relaxed tracking-normal text-v-fg shadow-[0_12px_34px_rgba(11,11,12,.16)] ${
             align === "right" ? "right-0" : "left-0"
           }`}
         >
