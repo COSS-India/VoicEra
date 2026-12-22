@@ -139,3 +139,41 @@ def test_a_failed_reset_does_not_break_the_call() -> None:
 
     with patch.object(FrameProcessor, "push_frame", AsyncMock()):
         assert asyncio.run(scenario()) == 0.0  # no exception, and nothing is dropped
+
+
+def test_unmute_also_drops_greeting_audio_not_sent_yet() -> None:
+    async def scenario():
+        stt = _service()
+        server = stt._websocket = FakeServer()
+        stt._tx_buf.extend(b"\x01\x02" * 100)            # heard in the greeting, still buffered
+        waiting = asyncio.Event()
+        stt._flush_waits.append((waiting, 0.0))
+        await stt.process_frame(UserMuteStoppedFrame(), FrameDirection.UPSTREAM)
+        return server.sent, bytes(stt._tx_buf), waiting.is_set(), len(stt._flush_waits)
+
+    with patch.object(FrameProcessor, "push_frame", AsyncMock()):
+        assert asyncio.run(scenario()) == ([{"action": "reset"}], b"", True, 0)
+
+
+def test_each_final_answering_a_flush_is_marked_finalized() -> None:
+    """Also when the second flush is sent before the first final arrives."""
+
+    async def scenario():
+        stt = _service()
+        server = stt._websocket = FakeServer()
+        pushed: list[Any] = []
+
+        async def record(_self, frame, direction=None) -> None:
+            pushed.append(frame)
+
+        with patch.object(FrameProcessor, "push_frame", record):
+            task = asyncio.create_task(stt._receive_handler())
+            await stt._flush_utterance()
+            await stt._flush_utterance()
+            await server.say("ಒಂದು", final=True)
+            await server.say("ಎರಡು", final=True)
+            await asyncio.sleep(0.01)
+            task.cancel()
+        return [(f.text, f.finalized) for f in pushed if isinstance(f, TranscriptionFrame)]
+
+    assert asyncio.run(scenario()) == [("ಒಂದು", True), ("ಎರಡು", True)]
