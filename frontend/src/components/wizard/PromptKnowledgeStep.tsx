@@ -66,8 +66,8 @@ export function PromptKnowledgeStep({ form, onChange, onOpenLibrary, onNotify }:
       <VariablesPanel form={form} onChange={onChange} />
 
       <div className="flex flex-col gap-3 rounded-v-md border border-v-line bg-white p-5 mb-10">
-        <div className="flex items-center justify-between gap-3 ">
-          <span className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <label className="flex cursor-pointer items-center gap-3">
             <Switch
               checked={form.kbEnabled}
               label="Use knowledge base"
@@ -77,7 +77,7 @@ export function PromptKnowledgeStep({ form, onChange, onOpenLibrary, onNotify }:
               Use knowledge base
               <InfoTip text={TIPS.kb} />
             </span>
-          </span>
+          </label>
           {form.kbEnabled ? (
             <Button type="button" size="sm" variant="outline" onClick={() => setUploadOpen(true)}>
               <Upload className="size-3.5" strokeWidth={1.75} />

@@ -12,7 +12,7 @@ export function useToast() {
   }
 
   const toastNode = toast ? (
-    <div className="fixed bottom-6 left-1/2 z-[90] -translate-x-1/2">
+    <div className="fixed bottom-6 left-1/2 z-[90] w-max max-w-[calc(100vw-32px)] -translate-x-1/2">
       <Toast title={toast.title} note={toast.note} />
     </div>
   ) : null;

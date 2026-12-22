@@ -305,7 +305,7 @@ export function AuditLog() {
       ) : (
         <>
           {/* Same filter bar as the History page: dropdowns apply on change, text on Search. */}
-          <div className="sticky top-0 z-30 flex flex-wrap items-center gap-x-6 gap-y-3 rounded-v-md border border-v-line bg-white p-3.5 shadow-[var(--v-shadow-card)]">
+          <div className="z-30 flex flex-wrap md:sticky md:top-0 items-center gap-x-6 gap-y-3 rounded-v-md border border-v-line bg-white p-3.5 shadow-[var(--v-shadow-card)]">
             <HistoryDateFilter
               preset={preset}
               presets={DATE_PRESETS}
@@ -360,7 +360,7 @@ export function AuditLog() {
             </div>
 
             <form
-              className="flex shrink-0 items-center gap-2"
+              className="flex max-w-full flex-wrap items-center gap-2 max-sm:w-full"
               onSubmit={(e) => {
                 e.preventDefault();
                 applySearch();
@@ -373,7 +373,7 @@ export function AuditLog() {
                 aria-label="Actor email"
                 value={actorInput}
                 onChange={(e) => setActorInput(e.target.value)}
-                className={`${inputClass} w-[14rem]`}
+                className={`${inputClass} w-[14rem] max-sm:w-auto max-sm:min-w-[10rem] max-sm:flex-1`}
               />
               <span className={filterLabelClass}>Target</span>
               <input
@@ -382,7 +382,7 @@ export function AuditLog() {
                 aria-label="Target ID"
                 value={targetInput}
                 onChange={(e) => setTargetInput(e.target.value)}
-                className={`${inputClass} w-[8rem]`}
+                className={`${inputClass} w-[8rem] max-sm:w-auto max-sm:min-w-[6rem] max-sm:flex-1`}
               />
               <Button type="submit" size="sm" variant="outline">
                 Search
@@ -440,9 +440,10 @@ export function AuditLog() {
             error || rangeError ? null : <p className="py-12 text-center text-sm text-v-muted">No events match these filters.</p>
           ) : (
             <>
-              <div className="overflow-hidden rounded-v-md border border-v-line bg-white">
-                {/* Fixed layout: long values truncate instead of widening the table. */}
-                <table className="w-full table-fixed text-left text-[13px]">
+              <div className="relative overflow-x-auto rounded-v-md border border-v-line bg-white">
+                {/* Fixed layout: long values truncate instead of widening the table.
+                    Narrow screens scroll it sideways rather than squeezing every column. */}
+                <table className="w-full min-w-[760px] table-fixed text-left text-[13px] lg:min-w-0">
                   <colgroup>
                     <col className="w-10" />
                     <col className="w-[13rem]" />

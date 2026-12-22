@@ -938,7 +938,7 @@ export function Integrations({
                       <div className="flex items-start justify-between gap-2">
                         <span className="font-medium text-v-fg">{name}</span>
                         {canEdit ? (
-                          <span className="flex items-center gap-1 rounded-full border border-v-line px-2.5 py-1 text-xs font-medium text-v-muted opacity-0 transition-opacity group-hover:opacity-100">
+                          <span className="flex items-center gap-1 rounded-full border border-v-line px-2.5 py-1 text-xs font-medium text-v-muted opacity-0 transition-opacity group-hover:opacity-100 [@media(hover:none)]:opacity-100">
                             <Plus className="size-3.5" strokeWidth={1.75} />
                             Connect
                           </span>

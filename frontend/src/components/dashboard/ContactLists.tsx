@@ -554,9 +554,10 @@ export function ContactLists({ onNotify }: { onNotify: (title: string, note: str
           ) : null}
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-v-md border border-v-line bg-white">
-          <table className="w-full min-w-[820px] border-collapse text-sm">
-            <thead>
+        <div className="relative overflow-x-auto rounded-v-md border border-v-line bg-white">
+          {/* Below sm each list reflows: its name, then counts and actions on one line. */}
+          <table className="w-full border-collapse text-sm max-sm:block sm:min-w-[820px]">
+            <thead className="max-sm:hidden">
               <tr className="border-b border-v-line text-left font-mono text-[10px] uppercase tracking-[.1em] text-v-muted">
                 <th className="px-4 py-3 font-medium">Name</th>
                 <th className="px-4 py-3 text-right font-medium">Contacts</th>
@@ -567,13 +568,13 @@ export function ContactLists({ onNotify }: { onNotify: (title: string, note: str
                 <th className="px-4 py-3 text-right font-medium">Actions</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody className="max-sm:block">
               {lists.map((l) => {
                 const campaigns = l.campaigns ?? 0;
                 const active = l.active_campaigns ?? 0;
                 return (
-                  <tr key={l.list_id} className="border-b border-v-line last:border-b-0">
-                    <td className="max-w-[240px] px-4 py-3">
+                  <tr key={l.list_id} className="border-b border-v-line last:border-b-0 max-sm:flex max-sm:flex-wrap max-sm:items-center max-sm:gap-x-3 max-sm:px-4 max-sm:py-3">
+                    <td className="max-w-[240px] px-4 py-3 max-sm:block max-sm:min-w-0 max-sm:max-w-none max-sm:basis-full max-sm:p-0 max-sm:pb-1.5">
                       <button
                         type="button"
                         onClick={() => setPreviewTarget(l)}
@@ -585,8 +586,11 @@ export function ContactLists({ onNotify }: { onNotify: (title: string, note: str
                         <span className="block truncate text-xs font-light text-v-muted">{l.filename}</span>
                       ) : null}
                     </td>
-                    <td className="px-4 py-3 text-right tabular-nums">{l.size.toLocaleString()}</td>
-                    <td className="max-w-[240px] px-4 py-3">
+                    <td className="px-4 py-3 text-right tabular-nums max-sm:block max-sm:p-0 max-sm:text-left max-sm:text-[13px] max-sm:text-v-muted">
+                      {l.size.toLocaleString()}
+                      <span className="sm:hidden"> contacts</span>
+                    </td>
+                    <td className="max-w-[240px] px-4 py-3 max-sm:hidden">
                       {l.columns.length ? (
                         <span className="flex flex-wrap gap-1">
                           {l.columns.map((col) => (
@@ -597,19 +601,25 @@ export function ContactLists({ onNotify }: { onNotify: (title: string, note: str
                         <span className="text-v-muted">–</span>
                       )}
                     </td>
-                    <td className="px-4 py-3 text-v-muted">{l.created_by ?? "–"}</td>
-                    <td className="whitespace-nowrap px-4 py-3 text-v-muted">{formatDateTime(l.created_at)}</td>
-                    <td className="px-4 py-3">
+                    <td className="px-4 py-3 text-v-muted max-sm:hidden">{l.created_by ?? "–"}</td>
+                    <td className="whitespace-nowrap px-4 py-3 text-v-muted max-sm:hidden">{formatDateTime(l.created_at)}</td>
+                    <td className="px-4 py-3 max-sm:block max-sm:p-0 max-sm:text-[13px]">
                       {campaigns === 0 ? (
-                        <span className="text-v-muted">None</span>
+                        <span className="text-v-muted">
+                          <span className="max-sm:hidden">None</span>
+                          <span className="sm:hidden">No campaigns</span>
+                        </span>
                       ) : (
                         <span className="flex flex-wrap items-center gap-1.5">
-                          <span className="tabular-nums">{campaigns.toLocaleString()}</span>
+                          <span className="tabular-nums">
+                            {campaigns.toLocaleString()}
+                            <span className="text-v-muted sm:hidden">{campaigns === 1 ? " campaign" : " campaigns"}</span>
+                          </span>
                           {active > 0 ? <Badge tone="live">{active} active</Badge> : null}
                         </span>
                       )}
                     </td>
-                    <td className="px-4 py-3">
+                    <td className="px-4 py-3 max-sm:ml-auto max-sm:block max-sm:p-0">
                       <span className="flex items-center justify-end gap-1.5">
                         <Tooltip text="View contacts">
                           <IconButton

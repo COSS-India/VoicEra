@@ -215,8 +215,33 @@ interface PickerState {
   /** Character offset in the plain-text value where the trigger char sat. */
   insertAt: number;
   query: string;
-  top: number;
-  left: number;
+  /** Caret box the popup hangs from, in viewport coordinates. */
+  caretTop: number;
+  caretBottom: number;
+  caretLeft: number;
+}
+
+/** Gap between the popup and the caret, and between the popup and the screen edge. */
+const PICKER_GAP = 4;
+const PICKER_EDGE = 8;
+
+/** Opens below the caret, or above it when the visible area below (shrunk by
+ * the on-screen keyboard on phones) is too short; kept inside the screen sideways. */
+function placePicker(popup: HTMLElement, caretTop: number, caretBottom: number, caretLeft: number) {
+  const vv = window.visualViewport;
+  const visibleTop = vv ? vv.offsetTop : 0;
+  const visibleBottom = vv ? vv.offsetTop + vv.height : window.innerHeight;
+  const visibleRight = vv ? vv.offsetLeft + vv.width : window.innerWidth;
+  const { offsetHeight: height, offsetWidth: width } = popup;
+  const roomBelow = visibleBottom - caretBottom - PICKER_GAP - PICKER_EDGE;
+  const roomAbove = caretTop - visibleTop - PICKER_GAP - PICKER_EDGE;
+  let top = caretBottom + PICKER_GAP;
+  if (height > roomBelow && roomAbove > roomBelow) {
+    top = Math.max(visibleTop + PICKER_EDGE, caretTop - PICKER_GAP - height);
+  }
+  const left = Math.max(PICKER_EDGE, Math.min(caretLeft, visibleRight - width - PICKER_EDGE));
+  popup.style.top = `${top}px`;
+  popup.style.left = `${left}px`;
 }
 
 function PickerShell({
@@ -226,8 +251,9 @@ function PickerShell({
   onQueryChange,
   onKeyDown,
   placeholder,
-  top,
-  left,
+  caretTop,
+  caretBottom,
+  caretLeft,
   children,
 }: {
   popupRef: React.RefObject<HTMLDivElement | null>;
@@ -236,15 +262,35 @@ function PickerShell({
   onQueryChange: (query: string) => void;
   onKeyDown: (e: React.KeyboardEvent<HTMLInputElement>) => void;
   placeholder: string;
-  top: number;
-  left: number;
+  caretTop: number;
+  caretBottom: number;
+  caretLeft: number;
   children: React.ReactNode;
 }) {
+  useLayoutEffect(() => {
+    const popup = popupRef.current;
+    if (!popup) return;
+    const place = () => placePicker(popup, caretTop, caretBottom, caretLeft);
+    place();
+    // The on-screen keyboard opening or closing resizes the visible area, and
+    // filtering shrinks the list (which matters when it opens above the caret).
+    const vv = window.visualViewport;
+    vv?.addEventListener("resize", place);
+    vv?.addEventListener("scroll", place);
+    const resize = new ResizeObserver(place);
+    resize.observe(popup);
+    return () => {
+      vv?.removeEventListener("resize", place);
+      vv?.removeEventListener("scroll", place);
+      resize.disconnect();
+    };
+  }, [popupRef, caretTop, caretBottom, caretLeft]);
+
   return createPortal(
     <div
       ref={popupRef}
-      style={{ position: "fixed", top, left }}
-      className="z-[1000] w-80 overflow-hidden rounded-v-sm border border-v-line bg-white shadow-[0_8px_24px_rgba(11,11,12,0.12)]"
+      style={{ position: "fixed", top: caretBottom + PICKER_GAP, left: caretLeft }}
+      className="z-[1000] w-80 max-w-[calc(100vw-16px)] overflow-hidden rounded-v-sm border border-v-line bg-white shadow-[0_8px_24px_rgba(11,11,12,0.12)]"
     >
       <div className="relative border-b border-v-line">
         <Search
@@ -261,7 +307,7 @@ function PickerShell({
           className="w-full py-2 pl-8 pr-3 text-[13px] focus:outline-none"
         />
       </div>
-      <div className="max-h-64 overflow-y-auto py-1">{children}</div>
+      <div className="max-h-64 overflow-y-auto py-1 pointer-coarse:max-h-44">{children}</div>
     </div>,
     document.body,
   );
@@ -328,8 +374,9 @@ function VariablePicker({
         }
       }}
       placeholder="Search variables…"
-      top={state.top}
-      left={state.left}
+      caretTop={state.caretTop}
+      caretBottom={state.caretBottom}
+      caretLeft={state.caretLeft}
     >
       {filtered.map((name) => (
         <button
@@ -405,8 +452,9 @@ function ModulePicker({
         }
       }}
       placeholder="Search prompt modules…"
-      top={state.top}
-      left={state.left}
+      caretTop={state.caretTop}
+      caretBottom={state.caretBottom}
+      caretLeft={state.caretLeft}
     >
       {filtered.map((m) => (
         <button
@@ -492,7 +540,7 @@ export function PromptEditor({
   function openPicker(mode: PickerState["mode"], insertAt: number) {
     if (!ref.current) return;
     const rect = getCaretRect(ref.current);
-    setPicker({ mode, insertAt, query: "", top: rect.bottom + 4, left: rect.left });
+    setPicker({ mode, insertAt, query: "", caretTop: rect.top, caretBottom: rect.bottom, caretLeft: rect.left });
   }
 
   function closePicker() {

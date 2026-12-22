@@ -30,13 +30,13 @@ export function Dialog({
   // from inside another modal.
   return createPortal(
     <div
-      className="fixed inset-0 z-[100] flex items-center justify-center bg-[var(--v-overlay)] p-6"
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-[var(--v-overlay)] p-3 sm:p-6"
       onClick={onClose}
     >
       <div
         role="dialog"
         aria-modal="true"
-        className={`scrollbar-thin animate-v-rise flex max-h-[85vh] w-full ${widthClassName} flex-col overflow-y-auto overscroll-contain rounded-v-md shadow-2xl ${panelClassName}`}
+        className={`scrollbar-thin animate-v-rise flex max-h-[85dvh] w-full ${widthClassName} flex-col overflow-y-auto overscroll-contain rounded-v-md shadow-2xl ${panelClassName}`}
         onClick={(e) => e.stopPropagation()}
       >
         {children}

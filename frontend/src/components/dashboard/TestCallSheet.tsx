@@ -150,8 +150,8 @@ export function TestCallSheet({ agent, onClose, onNotify }: TestCallSheetProps) 
             </div>
             <div className="flex flex-col gap-2.5">
               {variableKeys.map((key) => (
-                <label key={key} className="flex items-center gap-3">
-                  <span className="w-max shrink-0 rounded-v-sm border border-purple-500/20 bg-purple-500/10 px-1.5 py-0.5 font-mono text-[12.5px] font-medium text-purple-700">
+                <label key={key} className="flex flex-col items-start gap-1.5 sm:flex-row sm:items-center sm:gap-3">
+                  <span className="w-max max-w-full shrink-0 truncate rounded-v-sm border border-purple-500/20 bg-purple-500/10 px-1.5 py-0.5 font-mono text-[12.5px] font-medium text-purple-700">
                     {`{{${key}}}`}
                   </span>
                   <Input
@@ -161,7 +161,7 @@ export function TestCallSheet({ agent, onClose, onNotify }: TestCallSheetProps) 
                     }
                     placeholder="Value for this call…"
                     aria-label={`Value for ${key}`}
-                    className="flex-1"
+                    className="w-full sm:flex-1"
                   />
                 </label>
               ))}

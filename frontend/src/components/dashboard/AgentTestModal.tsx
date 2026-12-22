@@ -90,7 +90,7 @@ export function AgentTestModal({ agent, orgId, onClose }: AgentTestModalProps) {
       onClick={onClose}
     >
       <div
-        className="animate-v-rise flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-v-md border border-v-line bg-white shadow-2xl"
+        className="animate-v-rise flex max-h-[90dvh] w-full max-w-4xl flex-col overflow-hidden rounded-v-md border border-v-line bg-white shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between gap-3 border-b border-v-line px-5 py-4">

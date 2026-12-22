@@ -170,7 +170,7 @@ export function LanguageConfigList({
           style={{ top: barBox.top, left: barBox.left, width: barBox.width }}
           data-testid="language-compact-bar"
         >
-          <div className="w-full px-[34px] py-2">
+          <div className="w-full px-(--shell-px) py-2">
             <LanguageSwitchBar
               langs={langs}
               primaryLang={resolvedPrimary}

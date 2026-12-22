@@ -258,6 +258,17 @@ textarea:focus {
   outline: none;
 }
 
+/* iOS Safari zooms the page in when a focused field's text is under 16px and
+ * leaves it zoomed. On touch screens every text field gets 16px; this sits
+ * outside Tailwind's layers so it wins over the smaller text-* utilities. */
+@media (pointer: coarse) {
+  input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"]),
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}
+
 /* Hides the scrollbar chrome without disabling scrolling — wheel/touch/
    keyboard scrolling all keep working, only the visible track/thumb is gone. */
 .scrollbar-hide {

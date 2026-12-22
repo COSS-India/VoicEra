@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Dialog, DialogHeader } from "@/components/ui/Dialog";
 import { Input } from "@/components/ui/Field";
 import { Button } from "@/components/ui/Button";
@@ -22,6 +22,15 @@ export function PromptLibraryDialog({
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("All");
   const [selectedId, setSelectedId] = useState(PROMPT_MODULES[0].id);
+  const previewRef = useRef<HTMLDivElement>(null);
+
+  // Below lg the preview sits under the list, out of view: bring it up on pick.
+  function select(id: string) {
+    setSelectedId(id);
+    if (!window.matchMedia("(min-width: 1024px)").matches) {
+      previewRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -71,7 +80,7 @@ export function PromptLibraryDialog({
               return (
                 <button
                   key={m.id}
-                  onClick={() => setSelectedId(m.id)}
+                  onClick={() => select(m.id)}
                   className={`flex cursor-pointer flex-col gap-1.5 rounded-v-sm border p-3 text-left transition-colors ${
                     selected?.id === m.id
                       ? "border-v-accent bg-v-pale/40"
@@ -91,7 +100,7 @@ export function PromptLibraryDialog({
           </div>
         </div>
 
-        <div className="flex min-h-0 flex-col gap-4 overflow-y-auto p-5">
+        <div ref={previewRef} className="flex min-h-0 scroll-mt-2 flex-col gap-4 overflow-y-auto p-5">
           {selected ? (
             <>
               <div className="flex flex-col gap-1">

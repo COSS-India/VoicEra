@@ -844,7 +844,9 @@ export function CallDetailSheet({
               className="flex shrink-0 items-center gap-2 rounded-v-md border border-v-line px-3 py-[7px] text-xs font-medium text-white bg-[#122347] transition-colors duration-[120ms] hover:bg-[#182c5b] hover:text-white"
             >
               <TelemetryButtonIcon />
-              <span className="ml-2">View Call Telemetry</span>
+              <span className="ml-2">
+                <span className="max-sm:hidden">View Call </span>Telemetry
+              </span>
             </Link>
           ) : (
             <Tooltip text="No latency data recorded for this call yet.">
@@ -853,14 +855,18 @@ export function CallDetailSheet({
                 className="flex shrink-0 cursor-not-allowed items-center gap-2 rounded-v-md border border-v-line px-3 py-[7px] text-xs font-medium text-v-faint opacity-60"
               >
                 <TelemetryButtonIcon />
-                <span className="ml-2">View Call Telemetry</span>
+                <span className="ml-2">
+                <span className="max-sm:hidden">View Call </span>Telemetry
+              </span>
               </span>
             </Tooltip>
           )
         ) : null}
       </div>
 
-      <div className="flex min-h-0 flex-1 flex-col">
+      {/* Phones scroll the whole body as one; the recordings and analysis
+          would otherwise leave the transcript only a sliver. */}
+      <div className="flex min-h-0 flex-1 flex-col max-sm:overflow-y-auto max-sm:overscroll-contain">
         <div className="flex shrink-0 flex-col gap-4 px-5 pt-5">
           {/* Recordings only reach roles with recordings:read. */}
           {canListen ? (
@@ -899,7 +905,7 @@ export function CallDetailSheet({
             ) : null}
           </div>
 
-          <div className="scrollbar-thin max-h-[40vh] overflow-y-auto overscroll-contain">
+          <div className="scrollbar-thin max-h-[40vh] overflow-y-auto overscroll-contain max-sm:max-h-none max-sm:overflow-visible">
             <AnalysisPanel
               analysis={call.analysis}
               synthetic={synthetic}
@@ -910,7 +916,7 @@ export function CallDetailSheet({
             />
           </div>
 
-          <div className="flex items-center justify-between border-b border-v-line">
+          <div className="flex flex-wrap items-center justify-between gap-x-4 border-b border-v-line">
             <div className="flex gap-4">
               {tabs.map((t) => (
                 <button
@@ -957,7 +963,7 @@ export function CallDetailSheet({
           ) : null}
         </div>
 
-        <div className="scrollbar-thin min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4">
+        <div className="scrollbar-thin min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4 max-sm:flex-none max-sm:overflow-visible">
           {shownTab === "transcript" && synthetic && transcript && transcript.length > 0 ? (
             <div className="mb-3">
               <SyntheticTranscriptLabel />

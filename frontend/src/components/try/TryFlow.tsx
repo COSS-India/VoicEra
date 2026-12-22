@@ -618,7 +618,7 @@ export function TryFlow({ mode = "public" }: { mode?: "public" | "workspace" }) 
   ) : (
     <div className="flex items-center gap-2.5">
       {counted && allowance ? <TrialChip allowance={allowance} /> : null}
-      <SignUpMenu />
+      <SignUpMenu showSignIn={stage === "landing"} />
     </div>
   );
   const header = live ? (
