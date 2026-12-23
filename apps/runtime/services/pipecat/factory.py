@@ -31,11 +31,17 @@ from apps.runtime.services.pipecat.call_ending import configure_call_ending
 from apps.runtime.services.language_switch.tools import configure_language_switching
 from apps.runtime.services.pipecat.config import PipelineConfig
 from apps.runtime.services.pipecat.metrics.writer import CallMetricsWriter
+from apps.runtime.services.pipecat.observer_filter import install as install_observer_filter
+from apps.runtime.services.pipecat.smart_turn import default_stop_strategies
 from apps.runtime.services.pipecat.vad import (
     VadProfileSwitcher,
     vad_params_from_behaviour,
 )
 from apps.runtime.services.storage.transcript import TranscriptWriter
+
+
+# Once per process: raw audio frames skip observers that never read them.
+install_observer_filter()
 
 
 @dataclass
@@ -121,10 +127,12 @@ def build_pipeline_components(
                     min_words=config.interruption_min_words
                 )
             ],
+            stop=default_stop_strategies(),
         )
     else:
         user_params.user_turn_strategies = UserTurnStrategies(
             start=[VADUserTurnStartStrategy()],
+            stop=default_stop_strategies(),
         )
     user_aggregator, assistant_aggregator = LLMContextAggregatorPair(
         context, user_params=user_params
