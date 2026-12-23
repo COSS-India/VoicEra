@@ -1,6 +1,6 @@
 "use client";
 
-import { use, useEffect, useState } from "react";
+import { use, useEffect, useRef, useState } from "react";
 import { CheckCircle2, Clock, Phone, Settings, User } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Spinner } from "@/components/ui/Spinner";
@@ -41,6 +41,11 @@ function EditForm({
   onNotify: (title: string, note: string) => void;
 }) {
   const [step, setStep] = useState(0);
+  // Each step opens at its top, not at the previous step's scroll position.
+  const scrollRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    scrollRef.current?.scrollTo({ top: 0 });
+  }, [step]);
   const [form, setForm] = useState<AgentForm>(() => agentToForm(agent));
   const [libraryOpen, setLibraryOpen] = useState(false);
 
@@ -73,7 +78,7 @@ function EditForm({
   const currentId = STEPS[step]?.id ?? "agent";
 
   return (
-    <div className="flex h-[calc(100vh-60px)] flex-col">
+    <div className="flex h-[calc(100dvh-var(--shell-chrome))] flex-col">
       <div className="shrink-0">
         <SectionNav items={STEPS} activeId={currentId} onSelect={jumpTo} eyebrow={agent.name} />
       </div>
@@ -83,7 +88,7 @@ function EditForm({
           this flex-1 child actually shrink and scroll instead of growing past
           its container; deliberately not overflow-hidden on the outer shell,
           since that would clip the top/bottom bars' edge-to-edge bleed. */}
-      <div data-wizard-scroll className="scrollbar-hide flex min-h-0 flex-1 overflow-y-auto py-6">
+      <div ref={scrollRef} data-wizard-scroll className="scrollbar-hide flex min-h-0 flex-1 overflow-y-auto py-6">
         <div className="mx-auto flex w-full max-w-3xl flex-col gap-8">
           {catalogs.error ? (
             <div className="rounded-v-md border border-v-danger-line bg-v-danger-pale px-4 py-3 text-sm text-v-danger">
@@ -133,7 +138,7 @@ function EditForm({
       </div>
 
       {currentId !== "review" ? (
-        <div className="-mx-[34px] -mb-[30px] flex shrink-0 border-t border-v-line bg-white px-[34px] py-5">
+        <div className="-mx-(--shell-px) -mb-(--shell-pt) flex shrink-0 border-t border-v-line bg-white px-(--shell-px) py-3 sm:py-5">
           <div className="mx-auto flex w-full max-w-3xl flex-wrap items-center justify-between gap-4">
             <Button variant="ghost" disabled={step === 0} onClick={() => setStep((s) => Math.max(0, s - 1))}>
               Back

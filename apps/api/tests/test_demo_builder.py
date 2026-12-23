@@ -225,6 +225,27 @@ def test_every_template_and_sector_builds_a_complete_prompt(snap):
             assert set(config["flows"]) <= set(snap["flows"]) | set(config["session_flows"])
 
 
+def test_an_agent_can_follow_the_caller_into_extra_languages(snap):
+    answers = {"template_id": "T-ANSWER", "sector_id": "S-AGRI", "language": "kn"}
+    config = builder.assemble(snap, {**answers, "extra_languages": ["hi", "kn", "hi"]})
+    assert config["extra_languages"] == ["hi"] and builder.languages(config) == ["kn", "hi"]
+    with pytest.raises(builder.BuildError):
+        builder.assemble(snap, {**answers, "extra_languages": ["xx"]})
+
+    opening = builder.opening_line(snap, config)["opening"]
+    _, state_text = builder.initial_state_text(snap, config, opening)
+    prompt = builder.system_prompt(snap, config, opening, state_text)
+    assert "speaking Kannada or Hindi" in prompt
+    assert "Open the call in Kannada. When the caller speaks Hindi, call switch_language" in prompt
+    assert "\nKannada:\nSay:" in prompt and "\nHindi:\nSay:" in prompt
+    assert "Speak only Kannada or Hindi" in state_text
+
+    single = builder.assemble(snap, answers)
+    assert single["extra_languages"] == []
+    one = builder.system_prompt(snap, single, opening, state_text)
+    assert "# Languages" not in one and "speaking Kannada." in one and "\nKannada:\nSay:" not in one
+
+
 def test_helpline_agent_loads_the_sector_and_its_inbound_flows(snap):
     config = builder.assemble(snap, {"template_id": "T-ANSWER", "sector_id": "S-AGRI", "language": "kn"})
     assert config["flows"][0] == "F-ANSWER"

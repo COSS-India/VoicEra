@@ -169,7 +169,7 @@ export function ProfileMenu({
                 <button
                   type="button"
                   onClick={() => setOrgPickerOpen(false)}
-                  className="cursor-pointer text-[11px] font-medium text-v-muted hover:text-v-fg"
+                  className="-my-1.5 -mr-2 cursor-pointer rounded-v-sm px-2 py-1.5 text-[11px] font-medium text-v-muted hover:text-v-fg"
                 >
                   Back
                 </button>

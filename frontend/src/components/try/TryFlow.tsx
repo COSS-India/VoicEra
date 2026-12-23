@@ -27,7 +27,7 @@ import {
 } from "@/components/try/SetupQuestions";
 import { SignUpMenu } from "@/components/try/SignUpMenu";
 import { TrialChip } from "@/components/try/TrialChip";
-import { BrowserTriesUsed, PhoneNotAnswered } from "@/components/try/TryLimits";
+import { BrowserTriesUsed, PhoneNotAnswered, endReason } from "@/components/try/TryLimits";
 import { TrialEnded, type TrialEndedKind } from "@/components/try/TrialEnded";
 import { TryHeader, type TryStep } from "@/components/try/TryHeader";
 import { BrandPreloader } from "@/components/ui/BrandPreloader";
@@ -199,7 +199,10 @@ export function TryFlow({ mode = "public" }: { mode?: "public" | "workspace" }) 
 
   const template = catalogue?.templates.find((t) => t.template_id === setup?.templateId) ?? null;
   const sector = catalogue?.sectors.find((s) => s.sector_id === setup?.sectorId) ?? null;
-  const languageName = catalogue?.languages.find((l) => l.code === setup?.language)?.name ?? "";
+  const languageName = [setup?.language, ...(setup?.extraLanguages ?? [])]
+    .map((code) => catalogue?.languages.find((l) => l.code === code)?.name)
+    .filter(Boolean)
+    .join(", ");
   const answers = useMemo(() => (setup ? toAnswers(setup) : null), [setup]);
   const phoneAvailable = Boolean(workspace ? catalogue?.phone?.workspace_available : catalogue?.phone?.available);
   const callerId = (workspace ? catalogue?.phone?.workspace_caller_id : catalogue?.phone?.caller_id) ?? null;
@@ -495,7 +498,15 @@ export function TryFlow({ mode = "public" }: { mode?: "public" | "workspace" }) 
       if (!outcome.answered) {
         // Not answered: nothing was used. Workspace calls just go back to the number.
         setStage(workspace ? "ready" : "phone-failed");
-        if (workspace) setStartError("The call wasn't answered. Try again when you're ready to pick up.");
+        if (workspace) {
+          setStartError(
+            {
+              busy: "The line was busy. Try again in a moment.",
+              failed: "The call didn't go through. Check the number and try again.",
+              no_answer: "The call wasn't answered. Try again when you're ready to pick up.",
+            }[endReason(outcome.status)],
+          );
+        }
         return;
       }
       if (counted) {
@@ -607,7 +618,7 @@ export function TryFlow({ mode = "public" }: { mode?: "public" | "workspace" }) 
   ) : (
     <div className="flex items-center gap-2.5">
       {counted && allowance ? <TrialChip allowance={allowance} /> : null}
-      <SignUpMenu />
+      <SignUpMenu showSignIn={stage === "landing"} />
     </div>
   );
   const header = live ? (
@@ -700,8 +711,8 @@ export function TryFlow({ mode = "public" }: { mode?: "public" | "workspace" }) 
       <LanguageQuestion
         template={template}
         catalogue={catalogue}
-        selected={setup.language}
-        onChange={(language) => patch({ language })}
+        selected={setup.language ? [setup.language, ...setup.extraLanguages] : []}
+        onChange={(codes) => patch({ language: codes[0] ?? null, extraLanguages: codes.slice(1) })}
         onBack={() => setStage(setup.sectorId ? "q2" : "q1")}
         onNext={() => {
           if (setup.sectorId && phoneInstead) setDelivery("phone");
@@ -805,7 +816,8 @@ export function TryFlow({ mode = "public" }: { mode?: "public" | "workspace" }) 
         agentId={created.prepared.agent_id}
         callId={created.callId}
         previewToken={created.prepared.preview_token}
-        language={answers.language}
+        // English under each line unless every language it speaks is English.
+        language={[answers.language, ...(answers.extra_languages ?? [])].find((code) => code !== "en") ?? "en"}
         maxSeconds={created.prepared.max_call_seconds}
         role={created.agent.role}
         review={review}

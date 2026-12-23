@@ -181,6 +181,60 @@ def test_an_edited_greeting_still_carries_the_ai_and_demo_notice(client, secure_
     assert prep["opening"] == "Hi, farmers' helpline here. This is an AI demo call with sample information. What do you need?"
 
 
+def test_a_preview_agent_can_speak_several_languages(client, secure_db, fake_llm, stack, monkeypatch):
+    phrases = {"en": try_agent.CALL_PHRASES_EN, "hi": ["h-hold", "h-there", "h-bye"], "kn": ["k-hold", "k-there", "k-bye"]}
+
+    async def call_phrases(code):
+        return phrases.get(code, [])
+
+    monkeypatch.setattr(try_agent, "call_phrases", call_phrases)
+    prep = _prepare(client, {"answers": {**EN["answers"], "extra_languages": ["hi", "kn"]}}, ip=11)
+    config = secure_db["Agents"].find_one({"agent_id": prep["agent_id"]})["config"]
+    assert config["language"] == {"primary": "en", "secondary": ["hi", "kn"]}
+    # A stack per language, for the runtime to switch between.
+    assert {code: config["models"][code]["stt_config"]["language"] for code in ("en", "hi", "kn")} == {
+        "en": "en", "hi": "hi", "kn": "kn"
+    }
+    # The fixed lines in every language, for the runtime to pick the caller's.
+    behaviour = config["behaviour"]
+    assert behaviour["hold_messages"] == [try_agent.CALL_PHRASES_EN[0]] and behaviour["user_online_detection_enabled"]
+    assert behaviour["messages_by_language"]["kn"] == {
+        "hold_messages": ["k-hold"],
+        "user_online_detection_message": "k-there",
+        "user_online_detection_closing_message": "k-bye",
+    }
+    assert set(behaviour["messages_by_language"]) == {"en", "hi", "kn"}
+    assert "call switch_language" in config["prompts"]["system_prompt"]
+
+    # A language without its lines: none at all, rather than some in the wrong language.
+    del phrases["kn"]
+    partial = _prepare(client, {"answers": {**EN["answers"], "extra_languages": ["kn"]}}, ip=14)
+    partial_behaviour = secure_db["Agents"].find_one({"agent_id": partial["agent_id"]})["config"]["behaviour"]
+    assert partial_behaviour["hold_messages"] == [] and not partial_behaviour["messages_by_language"]
+
+    single = secure_db["Agents"].find_one({"agent_id": _prepare(client, EN, ip=12)["agent_id"]})["config"]
+    assert single["language"] == {"primary": "en", "secondary": []} and set(single["models"]) == {"en"}
+    assert single["behaviour"]["hold_messages"] and not single["behaviour"]["messages_by_language"]
+
+    too_many = {"answers": {**EN["answers"], "extra_languages": ["hi", "kn", "ta"]}}
+    assert client.post("/api/v1/try/prepare", json=too_many, headers=_ip(13)).status_code == 422
+    unknown = {"answers": {**EN["answers"], "extra_languages": ["xx"]}}
+    assert client.post("/api/v1/try/prepare", json=unknown, headers=_ip(13)).status_code == 400
+
+
+def test_saving_keeps_every_language(client, secure_db, fake_llm, stack):
+    secure_db["Organizations"].insert_one({"org_id": "ws05", "name": "WS", "status": "active"})
+    secure_db["Memberships"].insert_one({"email": "o@ws5.example", "org_id": "ws05", "role": "super_admin"})
+    auth_service.upsert_provider_auth("ws05", "openai", {"api_key": "sk-test-0000000000000000000000000000000000"})
+    token = create_access_token({"sub": "o@ws5.example", "org_id": "ws05", "role": "super_admin"})
+    body = {"answers": {**EN["answers"], "extra_languages": ["hi"]}}
+    r = client.post("/api/v1/try/save", json=body, headers={"Authorization": f"Bearer {token}"})
+    assert r.status_code == 200, r.text
+    saved = secure_db["Agents"].find_one({"agent_id": r.json()["agent_id"]})
+    assert saved["name"].endswith("English, Hindi")
+    assert saved["config"]["language"]["secondary"] == ["hi"] and set(saved["config"]["models"]) == {"en", "hi"}
+
+
 def test_visitors_with_the_same_picks_get_separate_agents(client, secure_db, fake_llm, stack):
     ids = [_prepare(client, EN, ip=9)["agent_id"] for _ in range(2)]
     assert len({secure_db["Agents"].find_one({"agent_id": i})["name"] for i in ids}) == 2
@@ -501,6 +555,10 @@ def test_phone_call_needs_the_preview_token_and_a_real_number(client, secure_db,
     assert bad.status_code == 404
     r = _phone(client, prep, number="call me maybe")
     assert r.status_code == 400 and "country code" in r.json()["detail"] and "maybe" not in r.json()["detail"]
+    # A wrong number is refused before it is dialled (it would only come back as "no answer").
+    for wrong in ("987654321", "+91 98765 4321"):
+        r = _phone(client, prep, number=wrong)
+        assert r.status_code == 400 and "country code" in r.json()["detail"], wrong
     assert phone.await_count == 0
 
 
@@ -522,6 +580,19 @@ def test_phone_status_follows_the_call_log(client, secure_db, fake_llm, stack, p
     assert client.post("/api/v1/try/phone/status", json={**ref, "preview_token": "wrong"}).status_code == 404
 
 
+def test_phone_status_says_how_an_unanswered_call_ended(client, secure_db, fake_llm, stack, phone):
+    prep = _prepare(client, EN)
+    call_id = _phone(client, prep).json()["call_id"]
+    ref = {"agent_id": prep["agent_id"], "preview_token": prep["preview_token"], "call_id": call_id}
+    assert client.post("/api/v1/try/phone/status", json=ref).json()["response"] == "pending"
+    secure_db["CallLogs"].update_one(
+        {"call_id": call_id},
+        {"$set": {"status": "completed", "call_response": "failed", "end_time_utc": "2026-11-30T10:00:00+00:00"}},
+    )
+    done = client.post("/api/v1/try/phone/status", json=ref).json()
+    assert done["ended"] and not done["answered"] and done["response"] == "failed"
+
+
 def test_signed_in_phone_calls_use_the_sandbox_number_and_its_minutes(client, secure_db, fake_llm, stack, phone):
     secure_db["Organizations"].insert_one({"org_id": "ws02", "name": "WS", "status": "active"})
     secure_db["Memberships"].insert_one({"email": "o@ws2.example", "org_id": "ws02", "role": "super_admin"})
@@ -539,6 +610,33 @@ def test_signed_in_phone_calls_use_the_sandbox_number_and_its_minutes(client, se
     secure_db["Agents"].update_one({"agent_id": prep["agent_id"]}, {"$set": {"try_preview.expires_at": "2000-01-01T00:00:00+00:00"}})
     try_agent._sweep_expired()
     assert secure_db["CallLogs"].count_documents({"billed_org_id": "ws02"}) == 2
+
+
+def test_signed_in_builder_calls_show_in_the_workspace_call_history(client, secure_db, fake_llm, stack):
+    for org_id in ("ws03", "ws04"):
+        secure_db["Organizations"].insert_one({"org_id": org_id, "name": org_id, "status": "active"})
+        secure_db["Memberships"].insert_one({"email": f"o@{org_id}.example", "org_id": org_id, "role": "super_admin"})
+    mine, other = (
+        {"Authorization": f"Bearer {create_access_token({'sub': f'o@{o}.example', 'org_id': o, 'role': 'super_admin'})}"}
+        for o in ("ws03", "ws04")
+    )
+    prep = _prepare(client, EN)
+    ref = {"agent_id": prep["agent_id"], "preview_token": prep["preview_token"]}
+    call_id = client.post("/api/v1/try/call", json=ref, headers=mine).json()["call_id"]
+    client.post("/api/v1/try/call", json=ref)  # signed out: billed to nobody
+
+    for query in ("", "?exclude_campaign=true&call_type=web"):
+        listed = client.get(f"/api/v1/calls/org/ws03{query}", headers=mine).json()
+        assert [c["call_id"] for c in listed["calls"]] == [call_id] and listed["total"] == 1
+    assert client.get(f"/api/v1/calls/{call_id}", headers=mine).json()["call_id"] == call_id
+    assert client.get("/api/v1/calls/org/ws04", headers=other).json()["total"] == 0
+    assert client.get(f"/api/v1/calls/{call_id}", headers=other).status_code == 404
+
+    # Its metrics (kept under the preview workspace) can be read, but the call can't be acted on.
+    secure_db["CallMetrics"].insert_one({"call_id": call_id, "org_id": try_agent.PREVIEW_ORG_ID, "recorded_at": "2026-12-21T10:00:00+00:00"})
+    assert client.get(f"/api/v1/calls/{call_id}/metrics", headers=mine).status_code == 200
+    assert client.put(f"/api/v1/calls/{call_id}/metrics", json={}, headers=mine).status_code == 404
+    assert client.post(f"/api/v1/calls/{call_id}/analyze", headers=mine).status_code == 404
 
 
 def test_preview_calls_can_run_on_an_openai_compatible_server(monkeypatch):

@@ -3,6 +3,7 @@
 import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { AuthFooter } from "@/components/auth/AuthFooter";
 import { AuthHero } from "@/components/auth/AuthHero";
 import { PasswordRulesList } from "@/components/auth/PasswordRulesList";
 import { PasswordInput } from "@/components/ui/Field";
@@ -15,7 +16,7 @@ import { landingAfterAuth } from "@/lib/first-run";
 import { PASSWORD_MAX_LENGTH, passwordRulesMet } from "@/lib/password-rules";
 
 const inputClass =
-  "w-full box-border rounded-v-sm border border-v-line-strong bg-white px-3.5 py-3.5 text-[15.5px] text-v-fg focus:border-v-accent";
+  "w-full box-border rounded-v-sm border border-v-line-strong bg-white px-3.5 py-3.5 text-[15.5px] text-v-fg focus:border-v-accent aria-[invalid=true]:border-v-danger";
 const primaryButtonClass =
   "mt-0.5 flex w-full cursor-pointer items-center justify-center gap-2.5 rounded-v-sm bg-v-fg px-4.5 py-3.5 text-[15px] font-semibold text-white transition-colors hover:bg-v-accent disabled:cursor-not-allowed disabled:opacity-50";
 const secondaryButtonClass =
@@ -54,6 +55,9 @@ function ResetPasswordInner() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [doneMessage, setDoneMessage] = useState("");
+  // The rules turn red once the field is left or Save is pressed.
+  const [attempted, setAttempted] = useState(false);
+  const [passwordLeft, setPasswordLeft] = useState(false);
 
   // Keep the token out of history, bookmarks and screenshots.
   useEffect(() => {
@@ -83,9 +87,16 @@ function ResetPasswordInner() {
 
   const mismatch = confirm.length > 0 && confirm !== password;
   const canSave = passwordRulesMet(password) && confirm === password && !saving;
+  const passwordInvalid = (attempted || passwordLeft) && !passwordRulesMet(password);
+  const confirmError = mismatch ? "Passwords don't match." : attempted && !confirm ? "Type your new password again." : "";
 
   async function save() {
-    if (!canSave) return;
+    if (saving) return;
+    if (!canSave) {
+      setAttempted(true);
+      document.getElementById(passwordRulesMet(password) ? "confirm-password" : "new-password")?.focus();
+      return;
+    }
     setSaving(true);
     setError("");
     try {
@@ -209,10 +220,13 @@ function ResetPasswordInner() {
               maxLength={PASSWORD_MAX_LENGTH}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
+              onBlur={() => setPasswordLeft(password.length > 0)}
+              aria-invalid={passwordInvalid || undefined}
+              aria-describedby="new-password-rules"
               className={inputClass}
               autoFocus
             />
-            <PasswordRulesList password={password} />
+            <PasswordRulesList id="new-password-rules" password={password} showErrors={passwordInvalid} />
           </div>
           <div className="flex flex-col gap-2.5">
             <label htmlFor="confirm-password" className="text-[13px] font-medium">
@@ -224,13 +238,13 @@ function ResetPasswordInner() {
               maxLength={PASSWORD_MAX_LENGTH}
               value={confirm}
               onChange={(e) => setConfirm(e.target.value)}
-              aria-invalid={mismatch || undefined}
-              aria-describedby={mismatch ? "confirm-mismatch" : undefined}
+              aria-invalid={Boolean(confirmError) || undefined}
+              aria-describedby={confirmError ? "confirm-mismatch" : undefined}
               className={inputClass}
             />
-            {mismatch ? (
+            {confirmError ? (
               <span id="confirm-mismatch" className="text-[12.5px] text-v-danger">
-                Passwords don&apos;t match.
+                {confirmError}
               </span>
             ) : null}
           </div>
@@ -239,7 +253,7 @@ function ResetPasswordInner() {
               {error}
             </span>
           ) : null}
-          <button type="submit" disabled={!canSave} className={primaryButtonClass}>
+          <button type="submit" disabled={saving} className={primaryButtonClass}>
             {saving ? <Spinner /> : null}
             Save and sign in
           </button>
@@ -249,7 +263,7 @@ function ResetPasswordInner() {
   }
 
   return (
-    <main className="grid min-h-screen w-full grid-cols-1 lg:grid-cols-[1.04fr_1fr]">
+    <main className="grid min-h-dvh w-full grid-cols-1 grid-rows-[auto_1fr_auto] lg:grid-cols-[1.04fr_1fr] lg:grid-rows-none">
       <AuthHero />
 
       <div className="flex flex-col justify-center px-6 py-10 sm:px-12 sm:py-12">
@@ -262,6 +276,7 @@ function ResetPasswordInner() {
           ) : null}
         </div>
       </div>
+      <AuthFooter />
     </main>
   );
 }

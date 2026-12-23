@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { ChevronDown, Download, Eye, FileText, RefreshCw, Search, Table, User } from "lucide-react";
+import { ChevronDown, ChevronRight, Download, Eye, FileText, RefreshCw, Search, SlidersHorizontal, Table, User } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
 import { CallOutcomeBadge } from "@/components/ui/CallOutcomeBadge";
@@ -362,6 +362,11 @@ export function History({ onNotify }: { onNotify: (title: string, note: string) 
     campaignScope.mode !== "all" ||
     Boolean(callIdSearch) ||
     Boolean(phoneSearch);
+  // Below md the filters other than search sit behind a "Filters" button.
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const filterGroupClass = filtersOpen ? "" : "max-md:hidden";
+  const foldedFiltersActive =
+    dateFilter.hasDateFilter || typeFilter !== "all" || statusFilter !== "all" || Boolean(agentFilterId) || campaignScope.mode !== "all";
 
   function resetPageTotals() {
     setOffset(0);
@@ -623,7 +628,25 @@ export function History({ onNotify }: { onNotify: (title: string, note: string) 
         <h1 className="text-3xl font-semibold tracking-tight">History</h1>
       </div>
 
-      <div className="sticky top-0 z-30 flex flex-wrap items-center gap-x-6 gap-y-3 rounded-v-md border border-v-line bg-white p-3.5 shadow-[var(--v-shadow-card)]">
+      <div className="z-30 flex flex-wrap md:sticky md:top-0 items-center gap-x-6 gap-y-3 rounded-v-md border border-v-line bg-white p-3.5 shadow-[var(--v-shadow-card)]">
+        {/* Phones keep search and export in view and fold the other filters behind this. */}
+        <button
+          type="button"
+          aria-expanded={filtersOpen}
+          onClick={() => setFiltersOpen((v) => !v)}
+          className="flex h-9 cursor-pointer items-center gap-2 rounded-v-sm border border-v-line bg-white px-3 text-[13px] font-medium text-v-body md:hidden"
+        >
+          <SlidersHorizontal className="size-3.5" strokeWidth={2} />
+          {filtersOpen ? "Hide filters" : "Filters"}
+          {foldedFiltersActive ? (
+            <>
+              <span className="size-1.5 rounded-full bg-v-accent" aria-hidden="true" />
+              <span className="sr-only">(filters applied)</span>
+            </>
+          ) : null}
+        </button>
+
+        <div className={`contents ${filterGroupClass}`}>
         <HistoryDateFilter
           preset={dateFilter.preset}
           draftFrom={dateFilter.draftFrom}
@@ -634,8 +657,9 @@ export function History({ onNotify }: { onNotify: (title: string, note: string) 
           onDraftToChange={dateFilter.setDraftTo}
           onApply={onApplyCustomRange}
         />
+        </div>
 
-        <div className="flex shrink-0 items-center gap-2">
+        <div className={`flex shrink-0 items-center gap-2 ${filterGroupClass}`}>
           <span className="text-[13px] font-medium text-v-body">Call type</span>
           <Select
             size="sm"
@@ -654,7 +678,7 @@ export function History({ onNotify }: { onNotify: (title: string, note: string) 
           </Select>
         </div>
 
-        <div className="flex shrink-0 items-center gap-2">
+        <div className={`flex shrink-0 items-center gap-2 ${filterGroupClass}`}>
           <span className="text-[13px] font-medium text-v-body">Status</span>
           <Select
             size="sm"
@@ -676,7 +700,7 @@ export function History({ onNotify }: { onNotify: (title: string, note: string) 
         </div>
 
         {agents.length > 0 ? (
-          <div className="flex shrink-0 items-center gap-2">
+          <div className={`flex shrink-0 items-center gap-2 ${filterGroupClass}`}>
             <span className="text-[13px] font-medium text-v-body">Agent</span>
             <Select
               size="sm"
@@ -698,7 +722,7 @@ export function History({ onNotify }: { onNotify: (title: string, note: string) 
           </div>
         ) : null}
 
-        <div className="flex shrink-0 items-center gap-2">
+        <div className={`flex shrink-0 items-center gap-2 ${filterGroupClass}`}>
           <span className="text-[13px] font-medium text-v-body">Campaign</span>
           <Select
             size="sm"
@@ -720,8 +744,8 @@ export function History({ onNotify }: { onNotify: (title: string, note: string) 
           </Select>
         </div>
 
-        <div className="flex min-w-[14rem] flex-1 basis-[18rem] items-center gap-2">
-          <span className="shrink-0 text-[13px] font-medium text-v-body">Search</span>
+        <div className="flex min-w-[min(14rem,100%)] flex-1 basis-[18rem] items-center gap-2">
+          <span className="shrink-0 text-[13px] font-medium text-v-body max-sm:sr-only">Search</span>
           <div className="relative flex min-w-0 flex-1 items-center">
             <Search
               className="pointer-events-none absolute left-2.5 size-3.5 text-v-muted"
@@ -802,31 +826,67 @@ export function History({ onNotify }: { onNotify: (title: string, note: string) 
           </span>
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-v-md border border-v-line bg-white">
-          <table className="w-full min-w-[1080px] border-collapse text-sm">
+        <>
+        {/* Phones get one tappable card per call instead of the ten-column table. */}
+        <ul aria-label="Calls" className="m-0 flex list-none flex-col divide-y divide-v-line overflow-hidden rounded-v-md border border-v-line bg-white p-0 md:hidden">
+          {pageCalls.map((c) => (
+            <li key={c.call_id}>
+              <button
+                type="button"
+                onClick={() => setSelectedCall(c)}
+                className="flex w-full cursor-pointer items-center gap-3 px-4 py-3.5 text-left active:bg-v-soft"
+              >
+                <span className="flex min-w-0 flex-1 flex-col gap-2">
+                <span className="flex flex-wrap items-center gap-1.5">
+                  <CallTypeBadge type={c.call_type} />
+                  <Badge tone={statusTone(c)}>{c.status.replace("_", " ")}</Badge>
+                  <CallOutcomeBadge analysis={c.analysis} />
+                </span>
+                <span className="flex items-baseline justify-between gap-3">
+                  <span className="min-w-0 truncate font-medium text-v-fg">{c.agent_name ?? c.agent_id}</span>
+                  <span className="shrink-0 text-xs text-v-muted">{formatDuration(c.duration)}</span>
+                </span>
+                <span className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-v-muted">
+                  <span className="whitespace-nowrap">{formatDateTime(c.start_time_utc ?? c.created_at)}</span>
+                  {c.call_type === "inbound" ? (
+                    <span className="whitespace-nowrap">From {displayFromNumber(c)}</span>
+                  ) : c.call_type === "web" ? null : (
+                    <span className="whitespace-nowrap">To {displayToNumber(c)}</span>
+                  )}
+                  {c.campaign_id ? <span className="min-w-0 truncate">{c.campaign_name ?? c.campaign_id}</span> : null}
+                </span>
+                </span>
+                <ChevronRight className="size-4 shrink-0 text-v-faint" strokeWidth={1.8} aria-hidden />
+              </button>
+            </li>
+          ))}
+        </ul>
+        <div className="hidden overflow-x-auto rounded-v-md border border-v-line bg-white md:block">
+          <table className="w-full border-collapse text-sm">
             <thead>
               <tr className="border-b border-v-line text-left font-mono text-[10px] uppercase tracking-[.1em] text-v-muted">
-                <th className="px-4 py-3 font-medium">Call Type</th>
-                <th className="px-4 py-3 font-medium">Agent Name</th>
-                <th className="px-4 py-3 font-medium">Campaign</th>
-                <th className="px-4 py-3 font-medium">To</th>
-                <th className="px-4 py-3 font-medium">From</th>
-                <th className="px-4 py-3 font-medium">Call Status</th>
-                <th className="px-4 py-3 font-medium">Outcome</th>
-                <th className="whitespace-nowrap px-4 py-3 font-medium">Called On</th>
-                <th className="px-4 py-3 font-medium">Duration</th>
-                <th className="px-4 py-3 font-medium">Conversation Data</th>
+                <th className="px-2.5 py-3 font-medium">Call Type</th>
+                <th className="px-2.5 py-3 font-medium">Agent Name</th>
+                <th className="px-2.5 py-3 font-medium">Campaign</th>
+                <th className="whitespace-nowrap px-2.5 py-3 font-medium">To / From</th>
+                <th className="px-2.5 py-3 font-medium">Call Status</th>
+                <th className="px-2.5 py-3 font-medium">Outcome</th>
+                <th className="whitespace-nowrap px-2.5 py-3 font-medium">Called On</th>
+                <th className="px-2.5 py-3 font-medium">Duration</th>
+                <th className="px-2.5 py-3 font-medium">Conversation Data</th>
               </tr>
             </thead>
             <tbody>
               {pageCalls.map((c) => {
+                // "21 Dec 2026, 11:30 PM": the date over the time keeps the column narrow.
+                const [calledDate, calledTime] = formatDateTime(c.start_time_utc ?? c.created_at).split(", ");
                 return (
                   <tr key={c.call_id} className="border-b border-v-line last:border-b-0">
-                    <td className="px-4 py-3">
+                    <td className="px-2.5 py-3">
                       <CallTypeBadge type={c.call_type} />
                     </td>
-                    <td className="px-4 py-3 font-medium">{c.agent_name ?? c.agent_id}</td>
-                    <td className="px-4 py-3 text-v-muted">
+                    <td className="px-2.5 py-3 font-medium">{c.agent_name ?? c.agent_id}</td>
+                    <td className="px-2.5 py-3 text-v-muted">
                       {c.campaign_id ? (
                         <Link
                           href={`/batches?campaign=${encodeURIComponent(c.campaign_id)}`}
@@ -838,17 +898,28 @@ export function History({ onNotify }: { onNotify: (title: string, note: string) 
                         "—"
                       )}
                     </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-v-muted">{displayToNumber(c)}</td>
-                    <td className="whitespace-nowrap px-4 py-3 text-v-muted">{displayFromNumber(c)}</td>
-                    <td className="px-4 py-3">
+                    <td className="whitespace-nowrap px-2.5 py-3 text-v-muted">
+                      {c.call_type === "web" ? (
+                        "–"
+                      ) : (
+                        <>
+                          <span className="block">{displayToNumber(c)}</span>
+                          <span className="block text-xs">{displayFromNumber(c)}</span>
+                        </>
+                      )}
+                    </td>
+                    <td className="px-2.5 py-3">
                       <Badge tone={statusTone(c)}>{c.status.replace("_", " ")}</Badge>
                     </td>
-                    <td className="px-4 py-3">
+                    <td className="px-2.5 py-3">
                       <CallOutcomeBadge analysis={c.analysis} />
                     </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-v-muted">{formatDateTime(c.start_time_utc ?? c.created_at)}</td>
-                    <td className="px-4 py-3 text-v-muted">{formatDuration(c.duration)}</td>
-                    <td className="px-4 py-3">
+                    <td className="whitespace-nowrap px-2.5 py-3 text-v-muted">
+                      <span className="block">{calledDate}</span>
+                      {calledTime ? <span className="block text-xs">{calledTime}</span> : null}
+                    </td>
+                    <td className="px-2.5 py-3 text-v-muted">{formatDuration(c.duration)}</td>
+                    <td className="px-2.5 py-3">
                       <Button variant="outline" size="sm" onClick={() => setSelectedCall(c)}>
                         <Eye className="size-3.5" strokeWidth={1.9} />
                         View
@@ -860,6 +931,7 @@ export function History({ onNotify }: { onNotify: (title: string, note: string) 
             </tbody>
           </table>
         </div>
+        </>
       )}
 
       {!loading && pageCalls.length > 0 && displayTotal > PAGE_SIZE ? (

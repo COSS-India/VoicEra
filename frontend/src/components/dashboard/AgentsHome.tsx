@@ -47,6 +47,7 @@ import { AgentTestModal } from "@/components/dashboard/AgentTestModal";
 import { TestCallSheet } from "@/components/dashboard/TestCallSheet";
 import { SharedPhoneTestSheet } from "@/components/dashboard/SharedPhoneTestSheet";
 import { useSharedPhone, usesSharedNumber } from "@/lib/shared-phone";
+import { dropdownMenuCoords } from "@/lib/dropdown-placement";
 import type { AgentApiResponse, CallLogItem, PhoneNumberItem } from "@/lib/api-types";
 
 type SortOption = "recent" | "oldest" | "name";
@@ -57,6 +58,8 @@ const SORT_LABEL: Record<SortOption, string> = {
 };
 
 const SPARKLINE_SLOTS = 12;
+/** Height of one card-menu row at its tallest (touch screens), for menu placement. */
+const MENU_ITEM_HEIGHT = 44;
 // Same slow-round-trip threshold used elsewhere for latency call-outs.
 const SLOW_AVG_DURATION_SECS = 240;
 
@@ -178,7 +181,7 @@ interface MenuAction {
  */
 function AgentCardMenu({ actions, busy }: { actions: MenuAction[]; busy?: boolean }) {
   const [open, setOpen] = useState(false);
-  const [coords, setCoords] = useState<{ top: number; right: number } | null>(null);
+  const [coords, setCoords] = useState<{ right: number; maxHeight: number; top?: number; bottom?: number } | null>(null);
   const btnRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -205,7 +208,9 @@ function AgentCardMenu({ actions, busy }: { actions: MenuAction[]; busy?: boolea
     e.stopPropagation();
     if (!open && btnRef.current) {
       const rect = btnRef.current.getBoundingClientRect();
-      setCoords({ top: rect.bottom + 4, right: Math.max(8, window.innerWidth - rect.right) });
+      // Flips above the button when there's no room below (lower cards on a phone).
+      const { top, bottom, maxHeight } = dropdownMenuCoords(rect, actions.length * MENU_ITEM_HEIGHT + 8);
+      setCoords({ top, bottom, maxHeight, right: Math.max(8, window.innerWidth - rect.right) });
     }
     setOpen((v) => !v);
   }
@@ -221,8 +226,8 @@ function AgentCardMenu({ actions, busy }: { actions: MenuAction[]; busy?: boolea
             ref={menuRef}
             role="menu"
             onClick={(e) => e.stopPropagation()}
-            style={{ position: "fixed", top: coords.top, right: coords.right }}
-            className="z-[1000] w-40 overflow-hidden rounded-v-md border border-v-line bg-white py-1 shadow-[0_8px_24px_rgba(20,22,26,0.12)]"
+            style={{ position: "fixed", top: coords.top, bottom: coords.bottom, right: coords.right, maxHeight: coords.maxHeight }}
+            className="z-[1000] w-40 overflow-y-auto rounded-v-md border border-v-line bg-white py-1 shadow-[0_8px_24px_rgba(20,22,26,0.12)]"
           >
             {actions.map((action) => (
               <button
@@ -234,7 +239,7 @@ function AgentCardMenu({ actions, busy }: { actions: MenuAction[]; busy?: boolea
                   setOpen(false);
                   action.onClick();
                 }}
-                className={`flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-left text-[13px] transition-colors duration-[120ms] hover:bg-v-soft disabled:cursor-not-allowed disabled:opacity-45 ${action.danger ? "text-v-danger" : "text-v-fg"
+                className={`flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-left text-[13px] transition-colors pointer-coarse:py-3 duration-[120ms] hover:bg-v-soft disabled:cursor-not-allowed disabled:opacity-45 ${action.danger ? "text-v-danger" : "text-v-fg"
                   }`}
               >
                 <action.icon className="size-3.5" strokeWidth={1.8} />
@@ -442,6 +447,10 @@ function AgentCard({
             </Button>
           ) : null}
         </div>
+      ) : null}
+      {/* Touch screens never show the disabled button's hover title. */}
+      {showTestButton && isTelephony && !canTestCall && testCallReason ? (
+        <p className="m-0 hidden text-xs text-v-muted pointer-coarse:block">{testCallReason}</p>
       ) : null}
     </motion.div>
   );
@@ -748,7 +757,7 @@ export function AgentsHome({
           <span className="font-mono text-[10px] font-semibold uppercase tracking-[.16em] text-v-dim">{eyebrow}</span>
           <h1 className="text-[30px] font-extrabold leading-[1.1] tracking-[-.7px] text-v-fg">{headline}</h1>
         </div>
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2.5 max-sm:w-full">
           {hasAgents ? (
             <button
               type="button"
@@ -759,13 +768,13 @@ export function AgentsHome({
                   return next;
                 })
               }
-              className="flex cursor-pointer items-center gap-1.5 rounded-v-lg border border-v-line bg-white px-3.5 py-2.5 text-xs font-medium text-v-muted-2 transition-colors duration-[120ms] hover:border-v-accent"
+              className="flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-v-lg border border-v-line bg-white px-3.5 py-2.5 text-xs font-medium text-v-muted-2 transition-colors duration-[120ms] hover:border-v-accent"
             >
               {statsVisible ? <Eye className="size-3.5" strokeWidth={1.8} /> : <EyeOff className="size-3.5" strokeWidth={1.8} />}
               {statsVisible ? "Hide metrics" : "Show metrics"}
             </button>
           ) : null}
-          <span className="flex items-center gap-1.5 rounded-v-md border border-v-line bg-white px-3 py-[9px] text-xs font-medium text-v-body">
+          <span className="flex items-center gap-1.5 whitespace-nowrap rounded-v-md border border-v-line bg-white px-3 py-[9px] text-xs font-medium text-v-body max-sm:hidden">
             <span className="size-1.5 shrink-0 rounded-full bg-v-ok" />
             Live · updated {lastUpdated ? relativeTime(lastUpdated, now) : "…"}
           </span>
@@ -782,8 +791,8 @@ export function AgentsHome({
             <RefreshCw className="size-4" strokeWidth={1.9} />
           </button>
           {can("agents:write") ? (
-            <Link href="/new-agent">
-              <Button data-tour="new-agent-button">
+            <Link href="/new-agent" className="max-sm:ml-auto">
+              <Button data-tour="new-agent-button" className="whitespace-nowrap">
                 <Plus className="size-4" strokeWidth={2.2} />
                 New agent
               </Button>
@@ -800,7 +809,7 @@ export function AgentsHome({
 
       {/* Stat strip */}
       {hasAgents && statsVisible ? (
-        <div className="grid grid-cols-2 gap-px overflow-hidden rounded-v-xl border border-v-line bg-v-line sm:grid-cols-3">
+        <div className="grid grid-cols-2 gap-px overflow-hidden rounded-v-xl border border-v-line bg-v-line sm:grid-cols-3 max-sm:[&>*:last-child:nth-child(odd)]:col-span-2">
           {[
             { label: "CALLS TODAY", value: String(orgStats.callsToday), warn: false },
             { label: "AVG DURATION", value: formatDuration(orgStats.avgDuration), warn: false },
@@ -836,9 +845,9 @@ export function AgentsHome({
             placeholder="Search agents, numbers, prompts…"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            className="w-full rounded-v-lg border border-v-line-strong bg-white py-[11px] pl-10 pr-16 text-[13.5px] text-v-fg transition-colors duration-[120ms] placeholder:text-v-dim focus:border-[1.5px] focus:border-v-accent focus:shadow-[0_0_0_4px_rgba(31,78,232,0.10)] focus:outline-none"
+            className="w-full rounded-v-lg border border-v-line-strong bg-white py-[11px] pl-10 pr-16 text-[13.5px] pointer-coarse:pr-3 text-v-fg transition-colors duration-[120ms] placeholder:text-v-dim focus:border-[1.5px] focus:border-v-accent focus:shadow-[0_0_0_4px_rgba(31,78,232,0.10)] focus:outline-none"
           />
-          <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 rounded-[5px] border border-v-line px-1.5 py-0.5 font-mono text-[10.5px] text-v-faint">
+          <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 rounded-[5px] border border-v-line px-1.5 py-0.5 font-mono text-[10.5px] text-v-faint pointer-coarse:hidden">
             CTRL+K
           </span>
         </div>

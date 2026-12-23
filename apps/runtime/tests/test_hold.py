@@ -140,3 +140,27 @@ async def test_hold_uses_random_choice() -> None:
     frame = tts.queue_frame.await_args.args[0]
     assert isinstance(frame, TTSSpeakFrame)
     assert frame.text == "Second"
+
+
+@pytest.mark.asyncio
+async def test_hold_speaks_the_language_the_agent_has_switched_to() -> None:
+    tts = _MockTts()
+    tts.active_language = "hi"
+    handler = hold_from_behaviour(
+        {
+            "hold_messages": ["One moment."],
+            "hold_message_timeout_seconds": 0.05,
+            "messages_by_language": {"hi": {"hold_messages": ["एक पल।"]}},
+        },
+        tts,
+    )
+    assert handler is not None
+
+    await handler.on_inference_started()
+    await asyncio.sleep(0.1)
+    assert tts.queue_frame.await_args.args[0].text == "एक पल।"
+
+    tts.active_language = "en"  # no lines of its own: the default ones
+    await handler.on_inference_started()
+    await asyncio.sleep(0.1)
+    assert tts.queue_frame.await_args.args[0].text == "One moment."

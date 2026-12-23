@@ -26,11 +26,13 @@ Everything here runs on platform keys, so it is bounded:
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import logging
 import re
 import secrets
+from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -355,6 +357,12 @@ async def call_phrases(language: str) -> list[str]:
     return _CALL_PHRASES[language]
 
 
+async def phrases_by_language(config: dict[str, Any]) -> dict[str, list[str]]:
+    """The call phrases in each of the agent's languages (translated at once, then cached)."""
+    codes = builder.languages(config)
+    return dict(zip(codes, await asyncio.gather(*(call_phrases(code) for code in codes))))
+
+
 async def notice_in(language: str) -> str:
     if language not in _NOTICES:
         _NOTICES[language] = (await _translate_lines(language, [builder.NOTICE]))[0]
@@ -540,6 +548,17 @@ def call_behaviour(phrases: list[str], *, preview: bool) -> dict[str, Any]:
     }
 
 
+def _language_models(
+    config: dict[str, Any], build: Callable[[str], dict[str, Any]]
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """(the opening language's stack, the agent's models). An agent that speaks
+    several languages gets a stack per language, which the runtime switches
+    between when the caller changes language."""
+    primary = build(config["language"])
+    extra = config.get("extra_languages") or []
+    return primary, ({config["language"]: primary, **{code: build(code) for code in extra}} if extra else primary)
+
+
 def _agent_config(
     snap: dict[str, Any],
     config: dict[str, Any],
@@ -547,15 +566,27 @@ def _agent_config(
     models: dict[str, Any],
     *,
     preview: bool,
-    phrases: list[str] | None = None,
+    phrases: dict[str, list[str]] | None = None,
 ) -> dict[str, Any]:
     _, state_text = builder.initial_state_text(snap, config, opening)
     demo = {k: v for k, v in config.items() if k != "values"} | {"preview": preview, "values": config["values"]}
+    # Filler, still-there and goodbye are fixed text: the agent gets them in every
+    # one of its languages (the runtime picks the caller's), or goes without.
+    by_language = phrases or {}
+    complete = bool(by_language) and all(len(p) == 3 for p in by_language.values())
+    behaviour = call_behaviour(by_language[config["language"]] if complete else [], preview=preview)
+    if complete and len(by_language) > 1:
+        from app.models.schemas import LanguageMessages
+
+        behaviour["messages_by_language"] = {
+            code: {key: call_behaviour(p, preview=preview)[key] for key in LanguageMessages.model_fields}
+            for code, p in by_language.items()
+        }
     return {
         "schema_version": 1,
         "prompts": {"system_prompt": builder.system_prompt(snap, config, opening, state_text), "greeting_message": opening},
-        "behaviour": call_behaviour(phrases or [], preview=preview),
-        "language": {"primary": config["language"], "secondary": []},
+        "behaviour": behaviour,
+        "language": {"primary": config["language"], "secondary": config.get("extra_languages") or []},
         "models": models,
         "knowledge_base": {"enabled": False, "mode": "context", "document_ids": [], "top_k": 5},
         "custom_variables": {},
@@ -625,7 +656,7 @@ async def prepare_call(
 
     snap, config = assemble(answers)
     _ensure_preview_org()
-    models = stack_for(config["language"])
+    stack, models = _language_models(config, stack_for)
     draft_id = _replaced_draft(replaces, visitor, delivery)
     taken: list[str] = []
     if visitor is not None:
@@ -645,7 +676,7 @@ async def prepare_call(
             PREVIEW_ORG_ID,
             PREVIEW_CREATOR,
             f"{t['name']} · {s['name']} · {secrets.token_hex(3)}",
-            _agent_config(snap, config, opening, models, preview=True, phrases=await call_phrases(config["language"])),
+            _agent_config(snap, config, opening, models, preview=True, phrases=await phrases_by_language(config)),
         )
     except Exception:
         try_allowance.refund_browser_try(taken)
@@ -670,7 +701,7 @@ async def prepare_call(
         "preview_token": token,
         "expires_at": expires.isoformat(),
         "max_call_seconds": settings.TRY_CALL_MAX_SECONDS,
-        "stack": try_stack.describe(models),
+        "stack": try_stack.describe(stack),
         "opening": opening,
         "allowance": try_allowance.allowance(visitor) if visitor is not None else None,
     }
@@ -786,15 +817,16 @@ async def save_to_workspace(org_id: str, email: str, answers: dict[str, Any], gr
     """Create the tried agent in the signed-in user's workspace, on the providers
     it can use there. It keeps its knowledge-base version, flows and tools."""
     snap, config = assemble(answers)
+    usable = set(auth_service.available_providers(org_id))
     try:
-        models = try_stack.build_models(config["language"], set(auth_service.available_providers(org_id)))
+        _, models = _language_models(config, lambda code: try_stack.build_models(code, usable))
     except try_stack.StackError as exc:
         raise TryError(str(exc), status_code=409) from exc
     opening = await _opening(config, greeting, snap)
     t = builder.template(snap, config["template_id"])
     s = builder.sector(snap, config["sector_id"])
-    name = f"{t['name']} · {s['name']} · {language_name(config['language'])}"
-    phrases = await call_phrases(config["language"])
+    name = f"{t['name']} · {s['name']} · {', '.join(language_name(code) for code in builder.languages(config))}"
+    phrases = await phrases_by_language(config)
     try:
         return await _create(org_id, email, name[:80], _agent_config(snap, config, opening, models, preview=False, phrases=phrases))
     except Exception as exc:
@@ -908,7 +940,7 @@ async def phone_call(
     if not phone_ready(signed_in):
         raise TryError("Phone test calls aren't set up on this server yet. Test it in the browser.", status_code=503)
     try:
-        number = outbound_call_service._normalize_phone(phone, field="phone number")
+        number = outbound_call_service._normalize_destination(phone, field="phone number")
     except outbound_call_service.OutboundCallError as exc:
         raise TryError("Enter your mobile number with the country code, like +91 98765 43210.") from exc
     number_key = _keyed("phone", number)
@@ -998,6 +1030,8 @@ def phone_status(agent_id: str, preview_token: str, call_id: str, visitor: Any =
     )
     return {
         "status": status,
+        # How it ended (busy, no_answer, failed...), so the screen can say why it wasn't answered.
+        "response": response or None,
         "answered": answered,
         "ended": ended,
         "seconds": int(duration) if isinstance(duration, (int, float)) else None,

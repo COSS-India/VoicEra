@@ -295,7 +295,7 @@ export default function SandboxPage() {
         <div className="flex flex-col gap-4 rounded-v-xl bg-v-fg px-6 py-6 text-white sm:flex-row sm:items-center sm:justify-between sm:px-8">
           <span className="flex flex-col gap-1">
             <span className="text-[18px] font-semibold tracking-tight">Next: a 40-second tour, then your first agent</span>
-            <span className="text-[13.5px] font-light text-white/70">You can come back to this page from Your sandbox in the rail.</span>
+            <span className="text-[13.5px] font-light text-white/70">You can come back to this page from Your sandbox.</span>
           </span>
           <span className="flex flex-wrap items-center gap-3">
             <Link href="/dashboard" className="text-[14px] font-semibold text-v-blue-soft hover:text-white">

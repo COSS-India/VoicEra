@@ -101,7 +101,7 @@ export function LanguageSwitchBar({
                 key={lang}
                 data-lang={lang}
                 className={[
-                  "inline-flex shrink-0 items-center gap-1 rounded-full border transition-all duration-200 ease-out",
+                  "inline-flex shrink-0 items-center gap-1 rounded-full border transition-all duration-200 ease-out pointer-coarse:gap-2",
                   selected
                     ? "border-v-line-strong bg-v-soft py-0.5 pl-0.5 pr-2 shadow-[0_1px_2px_rgba(11,11,12,0.05)]"
                     : "border-transparent bg-transparent py-0.5 pl-0.5 pr-2 hover:border-v-line hover:bg-white",
@@ -110,7 +110,7 @@ export function LanguageSwitchBar({
                 {isPrimary ? (
                   <Tooltip text="Primary language">
                     <span
-                      className="flex size-5 shrink-0 items-center justify-center rounded-full bg-v-accent text-white"
+                      className="flex size-5 shrink-0 items-center justify-center rounded-full bg-v-accent text-white pointer-coarse:size-8"
                       aria-label="Primary language"
                     >
                       <Crown className="size-2.5" strokeWidth={1.75} />
@@ -122,7 +122,7 @@ export function LanguageSwitchBar({
                       type="button"
                       disabled={disabled}
                       onClick={() => onMakePrimary(lang)}
-                      className="flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-full text-v-muted transition-colors hover:bg-v-soft hover:text-v-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-v-line-strong disabled:opacity-40"
+                      className="flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-full text-v-muted pointer-coarse:size-8 transition-colors hover:bg-v-soft hover:text-v-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-v-line-strong disabled:opacity-40"
                       aria-label={`Set ${label} as primary`}
                     >
                       <Crown className="size-2.5" strokeWidth={1.75} />
@@ -137,7 +137,7 @@ export function LanguageSwitchBar({
                   disabled={disabled}
                   onClick={() => onSelect(lang)}
                   className={[
-                    "cursor-pointer whitespace-nowrap px-0.5 text-[12.5px] font-medium transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-v-line-strong disabled:cursor-not-allowed disabled:opacity-50",
+                    "cursor-pointer whitespace-nowrap px-0.5 text-[12.5px] font-medium pointer-coarse:py-2 transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-v-line-strong disabled:cursor-not-allowed disabled:opacity-50",
                     selected ? "text-v-fg" : "text-v-muted-2 hover:text-v-fg",
                   ].join(" ")}
                 >

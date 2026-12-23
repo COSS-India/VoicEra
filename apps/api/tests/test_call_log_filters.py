@@ -4,19 +4,22 @@ from __future__ import annotations
 
 from app.services.call_log_service import CallLogListFilters, build_call_log_query
 
+# Calls the org made: its own, plus Package Builder calls billed to it.
+ORG_1 = {"$and": [{"$or": [{"org_id": "org-1"}, {"billed_org_id": "org-1"}]}]}
+
 
 def test_build_query_org_only() -> None:
-    assert build_call_log_query("org-1") == {"org_id": "org-1"}
+    assert build_call_log_query("org-1") == ORG_1
 
 
 def test_build_query_campaign_id() -> None:
     q = build_call_log_query("org-1", CallLogListFilters(campaign_id="camp-1"))
-    assert q == {"org_id": "org-1", "campaign_id": "camp-1"}
+    assert q == {**ORG_1, "campaign_id": "camp-1"}
 
 
 def test_build_query_exclude_campaign() -> None:
     q = build_call_log_query("org-1", CallLogListFilters(exclude_campaign=True))
-    assert q["org_id"] == "org-1"
+    assert q["$and"] == ORG_1["$and"]
     assert "$or" in q
     assert {"campaign_id": {"$exists": False}} in q["$or"]
     assert {"campaign_id": None} in q["$or"]
@@ -33,7 +36,7 @@ def test_build_query_status_agent_type_response() -> None:
         ),
     )
     assert q == {
-        "org_id": "org-1",
+        **ORG_1,
         "agent_id": "agent-1",
         "status": "completed",
         "call_type": "outbound",

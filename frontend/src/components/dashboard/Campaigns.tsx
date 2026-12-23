@@ -395,7 +395,7 @@ function NewCampaignDialog({
               </label>
             </div>
 
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <label className="flex flex-col gap-1.5 text-[13px] font-medium">
                 Dial timeout (sec)
                 <Input
@@ -1067,7 +1067,7 @@ export function Campaigns({ onNotify }: { onNotify: (title: string, note: string
 
   function controlsFor(c: CampaignApiResponse, obd: boolean) {
     return (
-      <span className="flex items-center gap-1.5">
+      <span className="flex flex-wrap items-center gap-1.5">
         {obd ? (
           <Button variant="ghost" size="sm" onClick={() => setObdStatusId(c.campaign_id)}>
             Status
@@ -1250,7 +1250,7 @@ export function Campaigns({ onNotify }: { onNotify: (title: string, note: string
           {rows.map((c) => {
             const obd = isObdCampaign(c, agentById);
             return (
-              <div key={c.campaign_id} className="flex flex-col gap-3.5 rounded-v-md border border-v-line bg-white p-4.5">
+              <div key={c.campaign_id} className="flex min-w-0 flex-col gap-3.5 rounded-v-md border border-v-line bg-white p-4.5">
                 {!obd ? <Badge tone={stateTone(c.state)}>{campaignStateLabel(c)}</Badge> : null}
                 <span className="flex flex-col gap-1 min-w-0">
                   <span className="truncate text-[15px] font-semibold">{c.name}</span>
@@ -1269,8 +1269,10 @@ export function Campaigns({ onNotify }: { onNotify: (title: string, note: string
                     </span>
                   </div>
                 )}
-                <div className="flex items-center justify-between gap-2 border-t border-v-line pt-3">
-                  <span className="font-mono text-[10.5px] text-v-muted">
+                {/* The date shrinks to its longest word first (as before); the
+                    buttons only drop below it when even that doesn't fit. */}
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-v-line pt-3">
+                  <span className="flex-1 basis-[min-content] font-mono text-[10.5px] text-v-muted">
                     {formatDateTime(c.started_at ?? c.created_at)}
                   </span>
                   {controlsFor(c, obd)}
@@ -1304,10 +1306,10 @@ export function Campaigns({ onNotify }: { onNotify: (title: string, note: string
                     {agentNameById[c.agent_id] ?? c.agent_id} · {formatDateTime(c.started_at ?? c.created_at)}
                   </span>
                 </span>
-                <span className="flex items-center gap-3">
+                <span className="flex min-w-0 flex-wrap items-center gap-3 max-sm:w-full">
                   {obd ? null : (
                     <>
-                      <span className="w-24">
+                      <span className="w-24 max-sm:min-w-16 max-sm:flex-1">
                         <ProgressBar pct={progressPct(c)} />
                       </span>
                       <span className="font-mono text-[10.5px] w-16 text-right text-v-muted">

@@ -151,7 +151,7 @@ function CopyButton({ text }: { text: string }) {
           /* clipboard permission denied or unavailable — nothing to recover, just don't confirm */
         }
       }}
-      className="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-v-sm text-v-faint opacity-0 transition-opacity hover:bg-v-soft hover:text-v-fg group-hover:opacity-100"
+      className="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-v-sm text-v-faint opacity-0 transition-opacity hover:bg-v-soft hover:text-v-fg group-hover:opacity-100 [@media(hover:none)]:opacity-100"
     >
       {copied ? <Check className="size-3.5 text-v-success" strokeWidth={2} /> : <Copy className="size-3.5" strokeWidth={1.8} />}
     </button>
@@ -248,7 +248,7 @@ function Message({
                     setDraft(message.content);
                     setIsEditing(true);
                   }}
-                  className="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-v-sm text-v-faint opacity-0 transition-opacity hover:bg-v-soft hover:text-v-fg group-hover:opacity-100"
+                  className="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-v-sm text-v-faint opacity-0 transition-opacity hover:bg-v-soft hover:text-v-fg group-hover:opacity-100 [@media(hover:none)]:opacity-100"
                 >
                   <Pencil className="size-3" strokeWidth={1.8} />
                 </button>
@@ -288,6 +288,11 @@ function Message({
 }
 
 const SIDEBAR_COLLAPSED_KEY = "voicera_agent_builder_sidebar_collapsed";
+
+/** Below Tailwind's `md` breakpoint, where the history panel overlays the chat. */
+function isPhoneWidth() {
+  return window.matchMedia("(max-width: 767px)").matches;
+}
 
 /** ChatGPT-style history rail: new chat, a real temporary-chat mode (the
  * existing `ephemeral` flag — nothing sent in it is ever persisted, exactly
@@ -350,7 +355,7 @@ function HistorySidebar({
   }
 
   return (
-    <div className="flex w-[230px] shrink-0 flex-col border-r border-v-line">
+    <div className="flex w-[230px] shrink-0 flex-col border-r border-v-line max-md:absolute max-md:inset-y-0 max-md:left-0 max-md:z-30 max-md:bg-v-panel max-md:shadow-2xl">
       <div className="flex items-center justify-between px-2.5 pt-2.5">
         <span className="px-1 text-[10px] font-medium uppercase tracking-[.06em] text-v-faint">Agent Builder</span>
         <button
@@ -416,7 +421,7 @@ function HistorySidebar({
                   type="button"
                   onClick={() => onDelete(c.conversation_id)}
                   title="Delete conversation"
-                  className="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-v-sm text-v-faint opacity-0 transition-opacity hover:text-v-danger group-hover:opacity-100"
+                  className="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-v-sm text-v-faint opacity-0 transition-opacity hover:text-v-danger group-hover:opacity-100 [@media(hover:none)]:opacity-100"
                 >
                   <Trash2 className="size-3.5" strokeWidth={1.8} />
                 </button>
@@ -496,6 +501,8 @@ function AgentBuilder() {
   const [input, setInput] = useState("");
   const [mode, setMode] = useState<"describe" | "prompt">("describe");
   const [voiceActive, setVoiceActive] = useState(false);
+  // Below lg the chat and the live agent share one column, so only one shows.
+  const [narrowPane, setNarrowPane] = useState<"chat" | "agent">("chat");
   const [conversations, setConversations] = useState<CopilotConversationSummary[]>([]);
   const [improving, setImproving] = useState(false);
   // The real agent_id from a create/update that just succeeded in this
@@ -506,6 +513,8 @@ function AgentBuilder() {
   const pageContext = { route: "/agent-builder", ...(focusedAgentId ? { agent_id: focusedAgentId } : {}) };
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
     if (typeof window === "undefined") return false;
+    // On a phone the history opens over the chat, so it always starts closed.
+    if (isPhoneWidth()) return true;
     try {
       return window.localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === "1";
     } catch {
@@ -521,6 +530,8 @@ function AgentBuilder() {
   function toggleSidebarCollapsed() {
     setSidebarCollapsed((prev) => {
       const next = !prev;
+      // The saved preference is the desktop one; a phone doesn't change it.
+      if (isPhoneWidth()) return next;
       try {
         window.localStorage.setItem(SIDEBAR_COLLAPSED_KEY, next ? "1" : "0");
       } catch {
@@ -528,6 +539,16 @@ function AgentBuilder() {
       }
       return next;
     });
+  }
+
+  /** Wraps a history action: it opens on the chat, and on a phone the
+   * overlaid history panel closes after it. */
+  function fromHistory<A extends unknown[]>(action: (...args: A) => void) {
+    return (...args: A) => {
+      if (isPhoneWidth()) setSidebarCollapsed(true);
+      setNarrowPane("chat");
+      action(...args);
+    };
   }
 
   async function handleImprove() {
@@ -546,7 +567,14 @@ function AgentBuilder() {
   }
 
   const draft = useMemo(() => latestDraft(messages), [messages]);
+  // Below lg only one pane shows; flag the Live agent tab when a new draft
+  // arrives while the chat is in view.
+  const draftKey = draft ? `${draft.kind}:${draft.data.draft_id}` : null;
+  const [seenDraftKey, setSeenDraftKey] = useState<string | null>(null);
+  const unseenDraft = narrowPane === "chat" && draftKey !== null && draftKey !== seenDraftKey;
   const started = messages.length > 0 || voiceActive;
+  // A fresh start (new chat, deleted conversation) always opens on the chat.
+  if (!started && narrowPane !== "chat") setNarrowPane("chat");
 
   async function refreshConversations() {
     try {
@@ -620,7 +648,7 @@ function AgentBuilder() {
 
   return (
     <div
-      className="relative flex h-[calc(100vh-60px)] overflow-hidden rounded-v-md border border-v-line"
+      className="relative flex h-[calc(100dvh-var(--shell-chrome))] overflow-hidden rounded-v-md border border-v-line"
       {...fileDrop.handlers}
     >
       {fileDrop.dragging ? <DropOverlay /> : null}
@@ -652,20 +680,28 @@ function AgentBuilder() {
         }}
       />
 
+      {sidebarCollapsed ? null : (
+        <button
+          type="button"
+          aria-label="Close history"
+          onClick={toggleSidebarCollapsed}
+          className="absolute inset-0 z-20 cursor-default bg-[var(--v-overlay)] md:hidden"
+        />
+      )}
       <HistorySidebar
         conversations={conversations}
         activeId={conversationId}
         ephemeral={ephemeral}
         collapsed={sidebarCollapsed}
         onToggleCollapsed={toggleSidebarCollapsed}
-        onNewChat={reset}
-        onTemporaryChat={startEphemeralChat}
-        onSelect={(id) => void loadConversation(id)}
+        onNewChat={fromHistory(reset)}
+        onTemporaryChat={fromHistory(startEphemeralChat)}
+        onSelect={fromHistory((id: string) => void loadConversation(id))}
         onDelete={(id) => void handleDelete(id)}
       />
 
-      <div className="relative flex min-w-0 flex-1 flex-col gap-5 p-5">
-      <div className="flex items-center gap-2.5">
+      <div className="relative flex min-w-0 flex-1 flex-col gap-3 p-3 sm:gap-5 sm:p-5">
+      <div className="flex flex-wrap items-center gap-2.5">
         <span className="flex size-8 items-center justify-center rounded-full bg-v-pale text-v-accent">
           <VoicEraMark size={16} />
         </span>
@@ -675,10 +711,41 @@ function AgentBuilder() {
             <Ghost className="size-3" strokeWidth={1.8} /> Temporary — not saved
           </span>
         ) : null}
+        {started ? (
+          <div role="group" aria-label="Show" className="ml-auto flex rounded-full border border-v-line bg-v-panel p-0.5 lg:hidden">
+            {(
+              [
+                ["chat", "Chat"],
+                ["agent", "Live agent"],
+              ] as const
+            ).map(([pane, label]) => (
+              <button
+                key={pane}
+                type="button"
+                aria-pressed={narrowPane === pane}
+                onClick={() => {
+                  setNarrowPane(pane);
+                  setSeenDraftKey(draftKey);
+                }}
+                className={`cursor-pointer rounded-full px-3.5 py-1.5 text-[13px] font-medium transition-colors ${
+                  narrowPane === pane ? "bg-v-fg text-white" : "text-v-muted hover:text-v-fg"
+                }`}
+              >
+                {label}
+                {pane === "agent" && unseenDraft ? (
+                  <>
+                    <span className="ml-1.5 inline-block size-1.5 rounded-full bg-v-accent align-middle" aria-hidden="true" />
+                    <span className="sr-only"> (updated)</span>
+                  </>
+                ) : null}
+              </button>
+            ))}
+          </div>
+        ) : null}
       </div>
 
       {!started ? (
-        <div className="flex flex-1 flex-col items-center justify-center gap-6 pb-[10vh]">
+        <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-6 overflow-y-auto pb-[10vh] max-sm:justify-start max-sm:pt-4">
           <div className="flex flex-col items-center gap-2 text-center">
             <span className="text-[26px] font-semibold tracking-tight text-v-fg">
               What do you want to build?
@@ -693,7 +760,7 @@ function AgentBuilder() {
             {attachmentError}
             <div className="flex flex-col gap-2 rounded-v-md border border-v-line bg-v-panel p-2 shadow-[var(--v-shadow-card)]">
             <PendingAttachmentStrip pending={attachments.pending} onRemove={attachments.remove} className="px-1 pt-1" />
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
               <button
                 type="button"
                 onClick={() => setMode("describe")}
@@ -719,7 +786,7 @@ function AgentBuilder() {
                 placeholder={
                   mode === "prompt" ? "Paste your agent instructions…" : "e.g. \"I need an agent for crop advisory schemes in India.\""
                 }
-                className="max-h-32 min-h-[38px] flex-1 resize-none bg-transparent text-[14px] text-v-fg outline-none placeholder:text-v-faint"
+                className="max-h-32 min-h-[38px] flex-1 resize-none bg-transparent text-[14px] text-v-fg outline-none placeholder:text-v-faint max-sm:order-first max-sm:min-h-[64px] max-sm:basis-full max-sm:px-1.5 max-sm:py-1"
               />
               {attachButton}
               <button
@@ -749,7 +816,7 @@ function AgentBuilder() {
                 onClick={() => submit()}
                 disabled={!canSend}
                 title="Send"
-                className="flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-v-sm bg-v-fg text-white transition-colors hover:bg-v-accent disabled:cursor-not-allowed disabled:opacity-40"
+                className="flex size-9 shrink-0 max-sm:ml-auto cursor-pointer items-center justify-center rounded-v-sm bg-v-fg text-white transition-colors hover:bg-v-accent disabled:cursor-not-allowed disabled:opacity-40"
               >
                 <Send className="size-4" strokeWidth={1.8} />
               </button>
@@ -782,9 +849,9 @@ function AgentBuilder() {
           </div>
         </div>
       ) : (
-        <div className="grid flex-1 grid-cols-1 gap-5 overflow-hidden lg:grid-cols-[1.3fr_1fr]">
+        <div className="grid min-h-0 flex-1 grid-cols-1 gap-5 overflow-hidden lg:grid-cols-[1.3fr_1fr]">
           <div
-            className="flex flex-col overflow-hidden rounded-v-md border border-v-line bg-v-panel"
+            className={`flex flex-col overflow-hidden rounded-v-md border border-v-line bg-v-panel ${narrowPane === "chat" ? "" : "max-lg:hidden"}`}
             style={{ backgroundImage: "linear-gradient(120deg, rgba(31,78,232,0.05) 0%, transparent 60%)" }}
           >
             {voiceActive ? (
@@ -807,7 +874,7 @@ function AgentBuilder() {
                     <PendingAttachmentStrip pending={attachments.pending} onRemove={attachments.remove} />
                   </div>
                 ) : null}
-                <div className="flex items-center gap-2 border-t border-v-hairline p-3">
+                <div className="flex flex-wrap items-center gap-2 border-t border-v-hairline p-3 sm:flex-nowrap">
                   {attachButton}
                   <button
                     type="button"
@@ -829,14 +896,14 @@ function AgentBuilder() {
                     onPaste={pasteFiles}
                     rows={1}
                     placeholder={mode === "prompt" ? "Paste your agent instructions…" : "Continue the conversation…"}
-                    className="max-h-28 min-h-[38px] flex-1 resize-none rounded-v-md border border-v-line bg-v-bg px-3 py-2 text-[13.5px] text-v-fg outline-none placeholder:text-v-faint focus:border-v-accent"
+                    className="max-h-28 min-h-[38px] flex-1 resize-none rounded-v-md border border-v-line bg-v-bg px-3 py-2 text-[13.5px] text-v-fg outline-none placeholder:text-v-faint focus:border-v-accent max-sm:order-first max-sm:basis-full"
                   />
                   <button
                     type="button"
                     onClick={() => void handleImprove()}
                     disabled={!input.trim() || improving}
                     title="Improve my prompt — fix spelling/grammar, keep the meaning"
-                    className="flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-v-sm text-v-faint transition-colors hover:bg-v-soft hover:text-v-accent disabled:cursor-not-allowed disabled:opacity-40"
+                    className="flex size-9 shrink-0 max-sm:ml-auto cursor-pointer items-center justify-center rounded-v-sm text-v-faint transition-colors hover:bg-v-soft hover:text-v-accent disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     {improving ? <BuilderOrb size={16} /> : <Wand2 className="size-4" strokeWidth={1.8} />}
                   </button>
@@ -855,7 +922,7 @@ function AgentBuilder() {
           </div>
 
           <div
-            className="flex flex-col overflow-hidden rounded-v-md border border-v-line bg-v-soft"
+            className={`flex flex-col overflow-hidden rounded-v-md border border-v-line bg-v-soft ${narrowPane === "agent" ? "" : "max-lg:hidden"}`}
             style={{ backgroundImage: "linear-gradient(300deg, rgba(34,197,143,0.06) 0%, transparent 55%)" }}
           >
             <div className="border-b border-v-hairline px-4 py-3">

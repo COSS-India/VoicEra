@@ -109,16 +109,21 @@ def patch_call_log(org_id: str, call_id: str, patch: dict[str, Any]) -> dict[str
         patch.pop("call_response", None)
         patch.pop("status", None)
 
-    end_time_utc = patch.get("end_time_utc")
-    if end_time_utc is not None:
-        if _has_end_time(doc):
-            logger.debug("CallLog end_time already set call_id=%s", call_id)
-            patch.pop("end_time_utc", None)
-            patch.pop("duration", None)
-        elif patch.get("duration") is None:
-            computed = _compute_duration_seconds(doc.get("start_time_utc"), str(end_time_utc))
-            if computed is not None:
-                patch["duration"] = computed
+    if patch.get("end_time_utc") is not None and _has_end_time(doc):
+        logger.debug("CallLog end_time already set call_id=%s", call_id)
+        patch.pop("end_time_utc", None)
+        patch.pop("duration", None)
+
+    # Duration is talk time, from pick-up to hang-up: a call that only rang has
+    # none. "Answered" can arrive after the hangup, so check the merged state.
+    call = {**doc, **patch}
+    answered = call.get("call_response") == "answered" or bool(call.get("answered_at_utc"))
+    if call.get("duration") is None and answered and _has_end_time(call):
+        computed = _compute_duration_seconds(
+            call.get("answered_at_utc") or call.get("start_time_utc"), str(call["end_time_utc"])
+        )
+        if computed is not None:
+            patch["duration"] = computed
 
     if not patch:
         return _to_response(doc) or {}
@@ -181,6 +186,12 @@ def transform_call_log_urls(
     return result
 
 
+def _org_calls(org_id: str) -> dict[str, Any]:
+    # Package Builder test calls run in the preview workspace and are billed to
+    # the caller's organisation through billed_org_id (see sandbox_limits).
+    return {"$or": [{"org_id": org_id}, {"billed_org_id": org_id}]}
+
+
 def get_call_log(org_id: str, call_id: str) -> dict[str, Any]:
     """Fetch one call log scoped to ``org_id``."""
     doc = get_database()[COLLECTION].find_one(
@@ -190,6 +201,18 @@ def get_call_log(org_id: str, call_id: str) -> dict[str, Any]:
         raise CallLogNotFoundError(call_id)
     result = _to_response(doc) or {}
     enriched = _enrich_with_campaign_names(org_id, [result])
+    return enriched[0] if enriched else result
+
+
+def get_visible_call_log(org_id: str, call_id: str) -> dict[str, Any]:
+    """Fetch one call log ``org_id`` may read: its own, or a Package Builder test
+    call billed to it. For reads only; anything that acts on a call uses
+    ``get_call_log``, so only the owning organisation can."""
+    doc = get_database()[COLLECTION].find_one({"call_id": call_id})
+    if not doc or org_id not in (doc.get("org_id"), doc.get("billed_org_id")):
+        raise CallLogNotFoundError(call_id)
+    result = _to_response(doc) or {}
+    enriched = _enrich_with_campaign_names(str(doc.get("org_id") or ""), [result])
     return enriched[0] if enriched else result
 
 
@@ -224,7 +247,7 @@ def build_call_log_query(
     extra: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Build a Mongo query for CallLogs list/count/analytics match stages."""
-    query: dict[str, Any] = {"org_id": org_id}
+    query: dict[str, Any] = {"$and": [_org_calls(org_id)]}
     if extra:
         query.update(extra)
 

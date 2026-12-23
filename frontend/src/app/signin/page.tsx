@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
+import { AuthFooter } from "@/components/auth/AuthFooter";
 import { AuthHero } from "@/components/auth/AuthHero";
 import { CODE_LENGTH, CodeInput } from "@/components/auth/CodeInput";
 import { DemoAgentNote } from "@/components/auth/DemoAgentNote";
@@ -176,7 +177,7 @@ export default function SignInPage() {
   );
 
   return (
-    <main className="grid min-h-screen w-full grid-cols-1 lg:grid-cols-[1.04fr_1fr]">
+    <main className="grid min-h-dvh w-full grid-cols-1 grid-rows-[auto_1fr_auto] lg:grid-cols-[1.04fr_1fr] lg:grid-rows-none">
       <AuthHero />
 
       <div className="flex flex-col justify-center px-6 py-10 sm:px-12 sm:py-12">
@@ -363,6 +364,7 @@ export default function SignInPage() {
           )}
         </motion.div>
       </div>
+      <AuthFooter />
     </main>
   );
 }

@@ -55,6 +55,7 @@ from app.services.call_log_service import (
     count_call_logs,
     find_call_log_by_provider_sid,
     get_call_log,
+    get_visible_call_log,
     get_org_call_analytics,
     list_call_logs_by_org,
     patch_call_log,
@@ -146,7 +147,7 @@ def _call_related(org_id: str, call: dict[str, Any]) -> list[Resource]:
     """The call's agent and campaign, for its audit events.
 
     The agent is named as it is now, or as it was on the call if since deleted.
-    ``get_call_log`` already resolved the campaign name.
+    The call lookup already resolved the campaign name.
     """
     related: list[Resource] = []
     agent_id = call.get("agent_id")
@@ -531,7 +532,7 @@ def _serve_artifact(
         target=Target("call", call_id),
     )
     try:
-        call = get_call_log(org_id, call_id)
+        call = get_visible_call_log(org_id, call_id)
     except CallLogNotFoundError as exc:
         record(outcome="failure", data={"reason": "call_not_found"})
         _raise_call_not_found(exc)
@@ -589,7 +590,7 @@ def get_call_transcript(
     (labelled as such); those are served from there instead."""
     org_id = _require_active_org(current_user)
     try:
-        call: dict[str, Any] | None = get_call_log(org_id, call_id)
+        call: dict[str, Any] | None = get_visible_call_log(org_id, call_id)
     except CallLogNotFoundError:
         call = None  # _serve_artifact records and raises the not-found
     if call and call.get("transcript_inline"):
@@ -617,7 +618,7 @@ def _resolve_transcript_object(org_id: str, call_id: str) -> tuple[str, str]:
     (bucket, object_name) pair, raising the same HTTP errors regardless of
     which route (stream vs. translate) is calling this."""
     try:
-        call = get_call_log(org_id, call_id)
+        call = get_visible_call_log(org_id, call_id)
     except CallLogNotFoundError as exc:
         _raise_call_not_found(exc)
 
@@ -1081,7 +1082,7 @@ async def get_call(
     """Fetch one call log by id (same organisation only; bot JWT supported)."""
     org_id = _require_active_org(current_user)
     try:
-        doc = get_call_log(org_id, call_id)
+        doc = get_visible_call_log(org_id, call_id)
     except CallLogNotFoundError as exc:
         _raise_call_not_found(exc)
     doc = call_analysis.visible_to(doc, _can_read_details(current_user, org_id))

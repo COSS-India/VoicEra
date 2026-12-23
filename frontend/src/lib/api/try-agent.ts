@@ -110,7 +110,10 @@ export interface DemoSources {
 export interface DemoAnswers {
   template_id: string;
   sector_id: string;
+  /** The language it opens the call in. */
   language: string;
+  /** Up to two more it follows the caller into. */
+  extra_languages?: string[];
   topic?: string;
   sample_knowledge?: boolean;
   /** Sample cards the visitor unticked. */
@@ -342,6 +345,8 @@ export interface PhoneCallStarted {
 
 export interface PhoneCallStatus {
   status: string;
+  /** How it ended: answered, busy, no_answer, failed or cancelled. */
+  response?: string | null;
   answered: boolean;
   ended: boolean;
   seconds: number | null;

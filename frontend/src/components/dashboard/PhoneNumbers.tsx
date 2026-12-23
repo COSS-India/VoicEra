@@ -534,9 +534,10 @@ export function PhoneNumbers({ onNotify }: { onNotify: (title: string, note: str
           </span>
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-v-md border border-v-line bg-white">
-          <table className="w-full min-w-[720px] border-collapse text-sm">
-            <thead>
+        <div className="relative overflow-x-auto rounded-v-md border border-v-line bg-white">
+          {/* Below sm each number reflows into a stacked row with its actions underneath. */}
+          <table className="w-full border-collapse text-sm max-sm:block sm:min-w-[720px]">
+            <thead className="max-sm:hidden">
               <tr className="border-b border-v-line text-left font-mono text-[10px] uppercase tracking-[.1em] text-v-muted">
                 <th className="px-4 py-3 font-medium">Number</th>
                 <th className="px-4 py-3 font-medium">Added On</th>
@@ -545,27 +546,30 @@ export function PhoneNumbers({ onNotify }: { onNotify: (title: string, note: str
                 {canWrite ? <th className="px-4 py-3 text-right font-medium">Actions</th> : null}
               </tr>
             </thead>
-            <tbody>
+            <tbody className="max-sm:block">
               {filtered.map((n) => {
                 const busy = busyNumber === n.phone_number;
                 const agentName = n.agent_id ? agentsById.get(n.agent_id)?.name : undefined;
                 const activity = activityLine(n, agentsById);
                 return (
                   <Fragment key={n.phone_number}>
-                    <tr className="border-b border-v-line last:border-b-0">
-                      <td className="px-4 py-3">
+                    <tr className="border-b border-v-line last:border-b-0 max-sm:flex max-sm:flex-wrap max-sm:items-center max-sm:gap-x-3 max-sm:px-4 max-sm:py-3">
+                      <td className="px-4 py-3 max-sm:block max-sm:basis-full max-sm:p-0">
                         <div className="flex items-center gap-2">
                           <CopyButton value={n.phone_number} label="Copy number" />
                           <span className="font-medium">{n.phone_number}</span>
                         </div>
                       </td>
-                      <td className="px-4 py-3 text-v-muted">{formatDateTime(n.created_at)}</td>
-                      <td className="px-4 py-3">
+                      <td className="px-4 py-3 text-v-muted max-sm:hidden">{formatDateTime(n.created_at)}</td>
+                      <td className="px-4 py-3 max-sm:block max-sm:p-0 max-sm:pt-2">
                         <Badge tone="accent">{providerLabel(providers, n.provider)}</Badge>
                       </td>
-                      <td className="px-4 py-3">{agentName ?? <span className="text-v-muted">–</span>}</td>
+                      <td className="px-4 py-3 max-sm:block max-sm:min-w-0 max-sm:truncate max-sm:p-0 max-sm:pt-2 max-sm:text-[13px]">
+                        <span className="text-v-muted sm:hidden">Used by </span>
+                        {agentName ?? <span className="text-v-muted">–</span>}
+                      </td>
                       {canWrite ? (
-                        <td className="px-4 py-3 text-right">
+                        <td className="px-4 py-3 text-right max-sm:block max-sm:basis-full max-sm:p-0 max-sm:pt-3 max-sm:text-left">
                           <div className="inline-flex items-center justify-end gap-2">
                             {n.agent_id ? (
                               <Button variant="danger-outline" size="sm" disabled={busy} onClick={() => setDetachTarget(n)}>
@@ -593,8 +597,8 @@ export function PhoneNumbers({ onNotify }: { onNotify: (title: string, note: str
                       ) : null}
                     </tr>
                     {activity ? (
-                      <tr className="border-b border-v-line bg-v-soft/40 last:border-b-0">
-                        <td colSpan={canWrite ? 5 : 4} className="px-4 py-2 text-xs font-light text-v-muted">
+                      <tr className="border-b border-v-line bg-v-soft/40 last:border-b-0 max-sm:block">
+                        <td colSpan={canWrite ? 5 : 4} className="px-4 py-2 text-xs font-light text-v-muted max-sm:block">
                           <span className="inline-flex items-center gap-1.5">
                             <Link2 className="size-3 shrink-0" strokeWidth={1.75} />
                             {activity}

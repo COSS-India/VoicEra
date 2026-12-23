@@ -54,7 +54,7 @@ export function NameStep({ form, onChange }: NameStepProps) {
         </label>
       </div>
 
-      <div className="flex items-center gap-3 rounded-v-md border border-v-line bg-white p-4">
+      <label className={`flex items-center gap-3 rounded-v-md border border-v-line bg-white p-4 ${hasGreeting ? "cursor-pointer" : ""}`}>
         <Switch
           checked={form.ignoreGreetingSpeech}
           label="Ignore caller speech during the greeting"
@@ -73,7 +73,7 @@ export function NameStep({ form, onChange }: NameStepProps) {
             }
           />
         </span>
-      </div>
+      </label>
     </div>
   );
 }

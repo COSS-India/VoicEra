@@ -74,12 +74,14 @@ export function PromptComposer({
   const spokenBase = useRef("");
   const dictation = useDictation((heard) => onDescription(spokenBase.current ? `${spokenBase.current} ${heard}` : heard));
 
-  // The box grows with what's typed, up to about seven lines.
+  // The box grows with what's typed, up to about seven lines. While empty it
+  // stays one line: on a narrow screen the wrapped placeholder would otherwise
+  // stretch the round, single-line pill into a tall oval.
   useEffect(() => {
     const el = box.current;
     if (!el) return;
     el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, 188)}px`;
+    if (description) el.style.height = `${Math.min(el.scrollHeight, 188)}px`;
   }, [description, mode]);
 
   // Escape closes whichever tray is open.
@@ -255,7 +257,7 @@ export function PromptComposer({
                 }
               }}
               placeholder={dictation.listening ? "Listening…" : "Describe what your agent should do"}
-              className="max-h-[188px] min-h-[40px] flex-1 resize-none self-center bg-transparent py-2 text-[15px] leading-7 text-v-fg outline-none placeholder:text-v-faint sm:text-[16px]"
+              className="max-h-[188px] min-h-[40px] flex-1 resize-none self-center bg-transparent py-2 text-[15px] leading-7 text-v-fg outline-none placeholder:truncate placeholder:text-v-faint sm:text-[16px]"
             />
           </>
         )}

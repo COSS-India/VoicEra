@@ -195,14 +195,14 @@ export function CallDetailsStep({ form, onChange }: CallDetailsStepProps) {
           subtitle="Detects a silent caller and gently checks the line is still connected."
           tip={TIPS.online}
         />
-        <div className="flex items-center gap-3">
+        <label className="flex w-max max-w-full cursor-pointer items-center gap-3">
           <Switch
             checked={form.checkStillThere}
             label="Check caller still there"
             onChange={(checked) => onChange("checkStillThere", checked)}
           />
           <span className="text-[13px] font-medium text-v-fg">Check caller still there</span>
-        </div>
+        </label>
 
         {form.checkStillThere ? (
           <div className="grid grid-cols-1 gap-4 border-t border-v-line pt-4 sm:grid-cols-2">
@@ -259,26 +259,28 @@ export function CallDetailsStep({ form, onChange }: CallDetailsStepProps) {
           subtitle="Lets the agent end the call itself once the conversation is done."
           tip={TIPS.autoEnding}
         />
-        <div className="flex items-center gap-3">
+        <label className="flex w-max max-w-full cursor-pointer items-center gap-3">
           <Switch
             checked={form.autoCallEndingEnabled}
             label="Let the agent end the call automatically"
             onChange={(checked) => onChange("autoCallEndingEnabled", checked)}
           />
           <span className="text-[13px] font-medium text-v-fg">Let the agent end the call automatically</span>
-        </div>
+        </label>
 
         {form.autoCallEndingEnabled ? (
-          <div className="flex items-center gap-3 border-t border-v-line pt-4">
-            <Switch
-              checked={form.autoCallEndingGraceful}
-              label="Graceful ending"
-              onChange={(checked) => onChange("autoCallEndingGraceful", checked)}
-            />
-            <span className="flex items-center gap-1.5 text-[13px] font-medium text-v-fg">
-              Graceful ending
-              <InfoTip text={TIPS.autoEndingGraceful} />
-            </span>
+          <div className="border-t border-v-line pt-4">
+            <label className="flex w-max max-w-full cursor-pointer items-center gap-3">
+              <Switch
+                checked={form.autoCallEndingGraceful}
+                label="Graceful ending"
+                onChange={(checked) => onChange("autoCallEndingGraceful", checked)}
+              />
+              <span className="flex items-center gap-1.5 text-[13px] font-medium text-v-fg">
+                Graceful ending
+                <InfoTip text={TIPS.autoEndingGraceful} />
+              </span>
+            </label>
           </div>
         ) : null}
       </div>

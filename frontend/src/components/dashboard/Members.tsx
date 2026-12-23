@@ -413,9 +413,10 @@ function MembersTable({
   const showActions = caller.canManage;
   const th = "px-4 py-2.5 text-left font-mono text-[10px] font-medium uppercase tracking-[.1em] text-v-muted";
   return (
-    <div className="overflow-x-auto rounded-v-md border border-v-line bg-white">
-      <table className="w-full min-w-[640px] border-collapse text-sm">
-        <thead>
+    <div className="relative overflow-x-auto rounded-v-md border border-v-line bg-white">
+      {/* Below sm each row reflows: the person on top, role and remove under it. */}
+      <table className="w-full border-collapse text-sm max-sm:block sm:min-w-[640px]">
+        <thead className="max-sm:hidden">
           <tr className="border-b border-v-line bg-v-soft/60">
             <th scope="col" className={th}>
               Person
@@ -433,7 +434,7 @@ function MembersTable({
             ) : null}
           </tr>
         </thead>
-        <tbody>
+        <tbody className="max-sm:block">
           {members.map((m, index) => {
             const isSelf = m.email === selfEmail;
             const busy = busyEmail === m.email;
@@ -441,11 +442,11 @@ function MembersTable({
             return (
               <tr
                 key={m.email}
-                className={`border-b border-v-hairline transition-colors last:border-b-0 hover:bg-v-soft/40 ${
+                className={`border-b border-v-hairline transition-colors last:border-b-0 hover:bg-v-soft/40 max-sm:flex max-sm:flex-wrap max-sm:items-center max-sm:pb-2 ${
                   busy ? "opacity-70" : ""
                 }`}
               >
-                <td className="px-4 py-3">
+                <td className="px-4 py-3 max-sm:block max-sm:basis-full max-sm:pb-2">
                   <div className="flex min-w-0 items-center gap-3">
                     <span
                       aria-hidden
@@ -468,7 +469,7 @@ function MembersTable({
                     </div>
                   </div>
                 </td>
-                <td className="px-4 py-3">
+                <td className="px-4 py-3 max-sm:block max-sm:flex-1 max-sm:py-0 max-sm:pl-[60px]">
                   <RoleCell
                     member={m}
                     roles={roles}
@@ -479,9 +480,9 @@ function MembersTable({
                     onChange={(roleId) => onChangeRole(m, roleId)}
                   />
                 </td>
-                <td className="whitespace-nowrap px-4 py-3 text-[13px] text-v-muted-2">{formatJoined(m.created_at)}</td>
+                <td className="whitespace-nowrap px-4 py-3 text-[13px] text-v-muted-2 max-sm:hidden">{formatJoined(m.created_at)}</td>
                 {showActions ? (
-                  <td className="px-4 py-3 text-right">
+                  <td className="px-4 py-3 text-right max-sm:block max-sm:py-0">
                     {removable ? (
                       <button
                         type="button"

@@ -176,14 +176,14 @@ export function Roles({ embedded = false }: { embedded?: boolean } = {}) {
           </div>
           {/* Scrolls on its own (both ways) so the header row and the first
               column stay put; the page itself never scrolls sideways. */}
-          <div className="max-h-[max(24rem,calc(100vh-14rem))] overflow-auto overscroll-contain rounded-v-md border border-v-line bg-white">
-            <table className="w-full min-w-[780px] border-separate border-spacing-0 text-sm">
+          <div className="relative max-h-[max(24rem,calc(100dvh-14rem))] overflow-auto overscroll-contain rounded-v-md border border-v-line bg-white">
+            <table className="w-full min-w-[560px] sm:min-w-[780px] border-separate border-spacing-0 text-sm">
               <caption className="sr-only">Permissions by role</caption>
               <thead>
                 <tr>
                   <th
                     scope="col"
-                    className="sticky left-0 top-0 z-30 min-w-[240px] border-b border-v-line bg-white px-4 py-3.5 text-left align-bottom font-mono text-[10px] font-medium uppercase tracking-[.1em] text-v-muted"
+                    className="sticky left-0 top-0 z-30 min-w-[132px] sm:min-w-[240px] border-b border-v-line bg-white px-4 py-3.5 text-left align-bottom font-mono text-[10px] font-medium uppercase tracking-[.1em] text-v-muted"
                   >
                     Permission
                   </th>
@@ -192,7 +192,7 @@ export function Roles({ embedded = false }: { embedded?: boolean } = {}) {
                       key={r.id}
                       scope="col"
                       title={r.description}
-                      className={`sticky top-0 z-20 w-[17%] min-w-[150px] border-b border-v-line px-3 py-3.5 text-left align-bottom font-normal ${
+                      className={`sticky top-0 z-20 w-[17%] min-w-[108px] sm:min-w-[150px] border-b border-v-line px-3 py-3.5 text-left align-bottom font-normal ${
                         r.id === myColumn ? "bg-v-pale shadow-[inset_0_2px_0_var(--v-accent)]" : "bg-white"
                       }`}
                     >

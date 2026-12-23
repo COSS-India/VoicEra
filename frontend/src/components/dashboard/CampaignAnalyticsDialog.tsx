@@ -93,7 +93,7 @@ export function CampaignAnalyticsDialog({
             Enter a campaign ID to load analytics, calls, and downloads.
           </span>
           <div className="flex flex-wrap items-end gap-2">
-            <label className="flex min-w-[16rem] flex-1 flex-col gap-1.5">
+            <label className="flex min-w-[min(16rem,100%)] flex-1 flex-col gap-1.5">
               <span className="font-mono text-[10px] uppercase tracking-[.1em] text-v-muted">
                 Campaign ID
               </span>
