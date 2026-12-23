@@ -1,6 +1,7 @@
 "use client";
 
-import type { Dispatch, SetStateAction } from "react";
+import { useEffect, type Dispatch, type SetStateAction } from "react";
+import { normalizeSwitchMode, syncHoldPhrasesByLang } from "@/lib/agent-mapper";
 import { AgentStackFields } from "@/components/wizard/AgentStackFields";
 import { patchLanguageStack, syncLanguageStacks, type LanguageStack } from "@/lib/language-stacks";
 import type { AgentForm } from "@/lib/wizard-data";
@@ -13,6 +14,14 @@ interface LanguageProvidersStepProps {
 }
 
 export function LanguageProvidersStep({ form, setForm, catalogs }: LanguageProvidersStepProps) {
+  useEffect(() => {
+    if (catalogs.loading) return;
+    if (catalogs.lidDeployed) return;
+    const mode = normalizeSwitchMode(form.switchMode);
+    if (mode === "dls") return;
+    setForm((f) => ({ ...f, switchMode: "dls" }));
+  }, [catalogs.loading, catalogs.lidDeployed, form.switchMode, setForm]);
+
   const handleLangsChange = (langs: string[]) => {
     setForm((f) => {
       let primaryLang = f.primaryLang;
@@ -28,6 +37,11 @@ export function LanguageProvidersStep({ form, setForm, catalogs }: LanguageProvi
         primaryLang: synced.primaryLang,
         languageStacks: synced.languageStacks,
         activeLang: synced.activeLang,
+        holdPhrasesByLang: syncHoldPhrasesByLang(
+          langs,
+          f.holdPhrasesByLang,
+          synced.primaryLang,
+        ),
       };
     });
   };
@@ -54,6 +68,12 @@ export function LanguageProvidersStep({ form, setForm, catalogs }: LanguageProvi
         onPrimaryLangChange={handlePrimaryLangChange}
         onActiveLangChange={(lang) => setForm((f) => ({ ...f, activeLang: lang }))}
         onStackChange={handleStackChange}
+        switchMode={form.switchMode}
+        onSwitchModeChange={(mode) => setForm((f) => ({ ...f, switchMode: mode }))}
+        lidMinSeconds={form.lidMinSeconds}
+        onLidMinSecondsChange={(seconds) =>
+          setForm((f) => ({ ...f, lidMinSeconds: seconds }))
+        }
         catalogs={catalogs}
         sections={["languages", "llm", "stt", "tts"]}
         welcome={form.welcome}

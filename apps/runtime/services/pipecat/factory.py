@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from loguru import logger
 from pipecat.audio.vad.silero import SileroVADAnalyzer
 from pipecat.pipeline.pipeline import Pipeline
 from pipecat.pipeline.worker import PipelineParams, PipelineWorker, ProcessorUnusablePolicy
@@ -27,8 +28,17 @@ from pipecat.turns.user_turn_strategies import UserTurnStrategies
 from starlette.websockets import WebSocket
 
 from apps.runtime.services.knowledge.setup import configure_knowledge_base
-from apps.runtime.services.pipecat.call_ending import configure_call_ending
+from apps.runtime.services.language_switch.pool import configured_languages
 from apps.runtime.services.language_switch.tools import configure_language_switching
+from apps.runtime.services.lid import (
+    HttpLidBackend,
+    LidGateProcessor,
+    agent_switch_mode,
+    apply_agent_lid_overrides,
+    load_lid_settings,
+    uses_lid_gate,
+)
+from apps.runtime.services.pipecat.call_ending import configure_call_ending
 from apps.runtime.services.pipecat.config import PipelineConfig
 from apps.runtime.services.pipecat.metrics.writer import CallMetricsWriter
 from apps.runtime.services.pipecat.vad import (
@@ -157,12 +167,54 @@ def build_pipeline_components(
         agent_id=agent.get("agent_id"),
     )
 
-    pipeline_processors = [
+    pipeline_processors: list[Any] = [
         transport.input(),
         vad_switcher,
-        stt,
-        user_aggregator,
     ]
+
+    # Optional audio LID gate before STT for lid and hybrid agents.
+    agent_langs = configured_languages(agent)
+    switch_mode = agent_switch_mode(agent)
+    if uses_lid_gate(switch_mode) and len(agent_langs) > 1:
+        lid_settings = load_lid_settings()
+        if lid_settings is None:
+            logger.warning(
+                "switch_mode={} but no LID slot is deployed on model-server; {}",
+                switch_mode,
+                "continuing with DLS"
+                if switch_mode == "hybrid"
+                else "continuing without audio LID",
+            )
+        else:
+            lid_settings = apply_agent_lid_overrides(lid_settings, agent)
+            logger.info(
+                "LID gate url={}{} min_seconds={} languages={}",
+                lid_settings.url,
+                lid_settings.path,
+                lid_settings.min_seconds,
+                agent_langs,
+            )
+            pipeline_processors.append(
+                LidGateProcessor(
+                    settings=lid_settings,
+                    backend=HttpLidBackend(
+                        base_url=lid_settings.url,
+                        path=lid_settings.path,
+                        timeout_seconds=lid_settings.timeout_seconds,
+                    ),
+                    configured_languages=agent_langs,
+                    stt_switcher=stt,
+                    sample_rate=sample_rate,
+                    vad_params=speaking_vad,
+                )
+            )
+
+    pipeline_processors.extend(
+        [
+            stt,
+            user_aggregator,
+        ]
+    )
     if kb_context_processor is not None:
         pipeline_processors.append(kb_context_processor)
     # Official order: … → tts → transport.output() → audiobuffer → …

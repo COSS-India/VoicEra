@@ -47,10 +47,10 @@ export const LLM_PROVIDERS: { id: string; label: string; note: string; models: S
     ],
   },
   {
-    id: "agrillm",
-    label: "Agrillm",
+    id: "mahavistaar",
+    label: "MahaVISTAAR",
     note: "Tuned specifically on Indic call-center transcripts.",
-    models: [{ value: "agrillm-indic-1", label: "agrillm-indic-1" }],
+    models: [{ value: "mahavistaar-indic-1", label: "mahavistaar-indic-1" }],
   },
   {
     id: "custom",
@@ -236,6 +236,10 @@ export interface AgentForm {
   langs: string[];
   /** Default language for prompts and multilingual settings — independent of `langs` order. */
   primaryLang: string;
+  /** Mid-call language switch: DLS, audio LID, or hybrid. */
+  switchMode: "lid" | "dls" | "hybrid";
+  /** Minimum speech seconds before audio LID runs (lid/hybrid only). */
+  lidMinSeconds: number;
   /** Full STT/TTS/LLM stack per configured language — mirrors `config.models[lang]`. */
   languageStacks: Record<string, LanguageStack>;
   /** Which language badge is selected in the stack editor. */
@@ -246,7 +250,8 @@ export interface AgentForm {
   checkStillThere: boolean;
   silenceTimeout: number;
   callLimit: number;
-  holdPhrases: string[];
+  /** Hold phrases keyed by language id (edited via dropdown in call details). */
+  holdPhrasesByLang: Record<string, string[]>;
   holdMessageTimeoutSeconds: number;
   onlineDetectionMessage: string;
   onlineDetectionSeconds: number;
@@ -276,6 +281,8 @@ export const DEFAULT_FORM: AgentForm = {
   kbDocs: [],
   langs: ["hi"],
   primaryLang: "hi",
+  switchMode: "dls",
+  lidMinSeconds: 1.0,
   languageStacks: { hi: { ...EMPTY_LANGUAGE_STACK } },
   activeLang: "hi",
   bufferMs: 50,
@@ -284,7 +291,7 @@ export const DEFAULT_FORM: AgentForm = {
   checkStillThere: true,
   silenceTimeout: 30,
   callLimit: 600,
-  holdPhrases: ["Ek minute dekh raha hoon"],
+  holdPhrasesByLang: { hi: ["Ek minute dekh raha hoon"] },
   holdMessageTimeoutSeconds: 5,
   onlineDetectionMessage: "Are you still there?",
   onlineDetectionSeconds: 90,

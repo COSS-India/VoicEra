@@ -50,12 +50,103 @@ def test_validate_hi_ml_models():
     )
     validated = validate_agent_config(config)
     assert validated.language.primary == "hi"
+    assert validated.language.switch_mode == "dls"
     assert set(validated.models) == {"hi", "ml"}
     assert validated.models["hi"].tts_config["voice"] == "alloy"
     assert validated.models["ml"].tts_config["voice"] == "shimmer"
     dumped = validated.model_dump(mode="python")
     assert "language_models" not in dumped
     assert "stt_config" not in dumped["models"]
+
+
+def test_language_switch_mode_lid():
+    config = AgentConfigPayload.model_validate(
+        {
+            "prompts": {
+                "system_prompt": "Helpful agent",
+                "greeting_message": "Namaste",
+            },
+            "language": {
+                "primary": "hi",
+                "secondary": ["ml"],
+                "switch_mode": "lid",
+            },
+            "models": {
+                "hi": _openai_stack(language="hi", voice="alloy"),
+                "ml": _openai_stack(language="ml", voice="shimmer"),
+            },
+        }
+    )
+    validated = validate_agent_config(config)
+    assert validated.language.switch_mode == "lid"
+
+
+def test_language_switch_mode_hybrid():
+    config = AgentConfigPayload.model_validate(
+        {
+            "prompts": {
+                "system_prompt": "Helpful agent",
+                "greeting_message": "Namaste",
+            },
+            "language": {
+                "primary": "hi",
+                "secondary": ["ml"],
+                "switch_mode": "hybrid",
+            },
+            "models": {
+                "hi": _openai_stack(language="hi", voice="alloy"),
+                "ml": _openai_stack(language="ml", voice="shimmer"),
+            },
+        }
+    )
+    validated = validate_agent_config(config)
+    assert validated.language.switch_mode == "hybrid"
+    assert validated.language.lid_min_seconds == 1.0
+
+
+def test_language_lid_min_seconds():
+    config = AgentConfigPayload.model_validate(
+        {
+            "prompts": {
+                "system_prompt": "Helpful agent",
+                "greeting_message": "Namaste",
+            },
+            "language": {
+                "primary": "hi",
+                "secondary": ["ml"],
+                "switch_mode": "lid",
+                "lid_min_seconds": 2.5,
+            },
+            "models": {
+                "hi": _openai_stack(language="hi", voice="alloy"),
+                "ml": _openai_stack(language="ml", voice="shimmer"),
+            },
+        }
+    )
+    validated = validate_agent_config(config)
+    assert validated.language.lid_min_seconds == 2.5
+
+
+def test_language_switch_mode_legacy_llm_tool_maps_to_dls():
+    config = AgentConfigPayload.model_validate(
+        {
+            "prompts": {
+                "system_prompt": "Helpful agent",
+                "greeting_message": "Namaste",
+            },
+            "language": {
+                "primary": "hi",
+                "secondary": ["ml"],
+                "switch_mode": "llm_tool",
+            },
+            "models": {
+                "hi": _openai_stack(language="hi", voice="alloy"),
+                "ml": _openai_stack(language="ml", voice="shimmer"),
+            },
+        }
+    )
+    validated = validate_agent_config(config)
+    assert validated.language.switch_mode == "dls"
 
 
 def test_validate_legacy_flat_models_only():

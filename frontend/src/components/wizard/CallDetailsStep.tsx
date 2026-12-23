@@ -1,14 +1,18 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { Plus, X } from "lucide-react";
-import { Input } from "@/components/ui/Field";
+import { Input, Select } from "@/components/ui/Field";
 import { Switch } from "@/components/ui/Switch";
 import { InfoTip } from "@/components/ui/Tooltip";
+import type { LanguagesMap } from "@/lib/catalog-types";
+import { languageLabel } from "@/lib/use-wizard-catalogs";
 import { TIPS, type AgentForm } from "@/lib/wizard-data";
 
 interface CallDetailsStepProps {
   form: AgentForm;
   onChange: <K extends keyof AgentForm>(key: K, value: AgentForm[K]) => void;
+  languages?: LanguagesMap;
 }
 
 function SectionHeader({ title, subtitle, tip }: { title: string; subtitle: string; tip: string }) {
@@ -84,22 +88,38 @@ function NumberField({
   );
 }
 
-export function CallDetailsStep({ form, onChange }: CallDetailsStepProps) {
+export function CallDetailsStep({ form, onChange, languages = {} }: CallDetailsStepProps) {
+  const holdLangs = form.langs.length > 0 ? form.langs : [form.primaryLang || "hi"];
+  const [holdLang, setHoldLang] = useState(() =>
+    holdLangs.includes(form.primaryLang) ? form.primaryLang : holdLangs[0]!,
+  );
+
+  useEffect(() => {
+    if (!holdLangs.includes(holdLang)) {
+      setHoldLang(
+        holdLangs.includes(form.primaryLang) ? form.primaryLang : holdLangs[0]!,
+      );
+    }
+  }, [form.langs, form.primaryLang, holdLang]); // holdLangs derived from form.langs
+
+  const holdPhrases = form.holdPhrasesByLang[holdLang] ?? [""];
+
+  function updateHoldPhrases(next: string[]) {
+    onChange("holdPhrasesByLang", { ...form.holdPhrasesByLang, [holdLang]: next });
+  }
+
   function updateHold(index: number, value: string) {
-    const next = [...form.holdPhrases];
+    const next = [...holdPhrases];
     next[index] = value;
-    onChange("holdPhrases", next);
+    updateHoldPhrases(next);
   }
 
   function addHold() {
-    onChange("holdPhrases", [...form.holdPhrases, ""]);
+    updateHoldPhrases([...holdPhrases, ""]);
   }
 
   function removeHold(index: number) {
-    onChange(
-      "holdPhrases",
-      form.holdPhrases.filter((_, i) => i !== index),
-    );
+    updateHoldPhrases(holdPhrases.filter((_, i) => i !== index));
   }
 
   return (
@@ -154,14 +174,33 @@ export function CallDetailsStep({ form, onChange }: CallDetailsStepProps) {
       </div>
 
       <div className="flex flex-col gap-3 rounded-v-md border border-v-line bg-white p-5">
-        <SectionHeader
-          title="Hold phrases"
-          subtitle="Played back if the agent takes a moment to respond, so the line doesn't feel dead."
-          tip={TIPS.holds}
-        />
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <SectionHeader
+            title="Hold phrases"
+            subtitle="Played back if the agent takes a moment to respond, so the line doesn't feel dead."
+            tip={TIPS.holds}
+          />
+          {holdLangs.length > 1 ? (
+            <label className="flex min-w-[10rem] flex-col gap-1 text-[12px] font-medium text-v-muted">
+              Language
+              <Select
+                size="sm"
+                aria-label="Hold phrases language"
+                value={holdLang}
+                onChange={(e) => setHoldLang(e.target.value)}
+              >
+                {holdLangs.map((lang) => (
+                  <option key={lang} value={lang}>
+                    {languageLabel(languages, lang)}
+                  </option>
+                ))}
+              </Select>
+            </label>
+          ) : null}
+        </div>
         <div className="flex flex-col gap-2.5">
-          {form.holdPhrases.map((phrase, i) => (
-            <div key={i} className="flex items-center gap-2">
+          {holdPhrases.map((phrase, i) => (
+            <div key={`${holdLang}-${i}`} className="flex items-center gap-2">
               <Input
                 value={phrase}
                 onChange={(e) => updateHold(i, e.target.value)}

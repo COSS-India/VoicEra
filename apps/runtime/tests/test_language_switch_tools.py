@@ -57,6 +57,49 @@ def test_tool_registered_for_multi_language():
     assert context.tools.standard_tools[0].name == "switch_language"
 
 
+def test_tool_registered_when_switch_mode_hybrid():
+    context = LLMContext([])
+    agent = {
+        "config": {
+            "language": {
+                "primary": "hi",
+                "secondary": ["mr"],
+                "switch_mode": "hybrid",
+            },
+        }
+    }
+    configure_language_switching(
+        agent,
+        context=context,
+        stt_switcher=_switcher(),
+        tts_switcher=_switcher(),
+        llm_switcher=_switcher(),
+    )
+    assert isinstance(context.tools, ToolsSchema)
+    assert context.tools.standard_tools[0].name == "switch_language"
+
+
+def test_tool_not_registered_when_switch_mode_lid():
+    context = LLMContext([])
+    agent = {
+        "config": {
+            "language": {
+                "primary": "hi",
+                "secondary": ["mr"],
+                "switch_mode": "lid",
+            },
+        }
+    }
+    configure_language_switching(
+        agent,
+        context=context,
+        stt_switcher=_switcher(),
+        tts_switcher=_switcher(),
+        llm_switcher=_switcher(),
+    )
+    assert context.tools is NOT_GIVEN
+
+
 @pytest.mark.asyncio
 async def test_switch_language_queues_frame_downstream():
     context = LLMContext([])

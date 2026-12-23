@@ -28,26 +28,26 @@ import httpx
 from openai import OpenAI, OpenAIError
 
 from . import registry
-from .adapters.agrillm.catalog import (
+from .adapters.mahavistaar.catalog import (
     BHARAT_VISTAAR_CHAT_MODEL,
 )
-from .adapters.agrillm.catalog import (
-    DEFAULT_LLM_MODEL as AGRILLM_DEFAULT_MODEL,
+from .adapters.mahavistaar.catalog import (
+    DEFAULT_LLM_MODEL as MAHAVISTAAR_DEFAULT_MODEL,
 )
-from .adapters.agrillm.catalog import (
-    generate_jwt as agrillm_generate_jwt,
+from .adapters.mahavistaar.catalog import (
+    generate_jwt as mahavistaar_generate_jwt,
 )
-from .adapters.agrillm.catalog import (
-    resolve_auth_secret as agrillm_resolve_auth_secret,
+from .adapters.mahavistaar.catalog import (
+    resolve_auth_secret as mahavistaar_resolve_auth_secret,
 )
-from .adapters.agrillm.catalog import (
-    resolve_backend as agrillm_resolve_backend,
+from .adapters.mahavistaar.catalog import (
+    resolve_backend as mahavistaar_resolve_backend,
 )
-from .adapters.agrillm.catalog import (
-    resolve_base_url as agrillm_resolve_base_url,
+from .adapters.mahavistaar.catalog import (
+    resolve_base_url as mahavistaar_resolve_base_url,
 )
-from .adapters.agrillm.catalog import (
-    resolve_completions_path as agrillm_resolve_completions_path,
+from .adapters.mahavistaar.catalog import (
+    resolve_completions_path as mahavistaar_resolve_completions_path,
 )
 from .availability import deployed_llm_model_ids, is_authenticated
 from .cloud.atlascloud.catalog import BASE_URL as ATLASCLOUD_BASE_URL
@@ -74,7 +74,7 @@ OPENAI_COMPATIBLE_PROVIDERS: dict[str, tuple[str | None, str]] = {
     "openrouter": (OPENROUTER_BASE_URL, OPENROUTER_DEFAULT_MODEL),
     "atlascloud": (ATLASCLOUD_BASE_URL, ATLASCLOUD_DEFAULT_MODEL),
 }
-NON_OPENAI_PROVIDERS = ("aws_bedrock", "google_vertex", "agrillm")
+NON_OPENAI_PROVIDERS = ("aws_bedrock", "google_vertex", "mahavistaar")
 LOCAL_MODEL_SERVER_PROVIDER = "voicera_model_server"
 
 ResolveAuth = Callable[[str, str], dict[str, Any]]
@@ -92,9 +92,9 @@ def available_providers(
     order (OpenAI-compatible first, then the other SDK-driven providers,
     then the self-hosted model-server) — the full candidate list, not just
     the first hit, so a caller can fall through to the next one if a
-    higher-priority provider fails at call time (e.g. Agrillm configured
+    higher-priority provider fails at call time (e.g. MahaVISTAAR configured
     with a Vistaar/Voice-Bhili model, which can't serve arbitrary one-shot
-    prompts — see call_agrillm).
+    prompts — see call_mahavistaar).
 
     `list_configured_providers` is injected (e.g. app.services.auth_service
     .list_configured_providers) rather than imported directly — see module
@@ -243,7 +243,7 @@ def call_local_model_server(
     return result, resolved_model
 
 
-def call_agrillm(
+def call_mahavistaar(
     org_id: str,
     requested_model: str | None,
     system: str,
@@ -253,10 +253,10 @@ def call_agrillm(
     jwt_subject: str = "one-shot-llm",
     max_tokens: int | None = None,
 ) -> tuple[str, str]:
-    """Call Agrillm's Vistaar or Bharat Vistaar backend for a single completion.
+    """Call MahaVISTAAR's Vistaar or Bharat Vistaar backend for a single completion.
 
-    Agrillm isn't OpenAI-compatible — two genuinely different protocols live
-    under one provider id (see apps/providers/adapters/agrillm/{llm,
+    MahaVISTAAR isn't OpenAI-compatible — two genuinely different protocols live
+    under one provider id (see apps/providers/adapters/mahavistaar/{llm,
     bharat_vistaar_llm}.py): Bharat Vistaar is an OpenAI-styled chat/
     completions API (messages array), while Vistaar/Voice-Bhili is a
     single-turn query API with no messages concept at all. Forcing both
@@ -268,21 +268,21 @@ def call_agrillm(
     those files implement — this needs one full response, not a live token
     stream.
     """
-    model = requested_model or AGRILLM_DEFAULT_MODEL
-    backend = agrillm_resolve_backend(model)
-    auth = resolve_auth(org_id, "agrillm")
-    auth_secret_field = agrillm_resolve_auth_secret(model)
+    model = requested_model or MAHAVISTAAR_DEFAULT_MODEL
+    backend = mahavistaar_resolve_backend(model)
+    auth = resolve_auth(org_id, "mahavistaar")
+    auth_secret_field = mahavistaar_resolve_auth_secret(model)
     private_key = str(auth.get(auth_secret_field) or "").strip()
     if not private_key:
         raise OneShotLLMError(
-            f"Provider 'agrillm' has no {auth_secret_field!r} on file for model {model!r}"
+            f"Provider 'mahavistaar' has no {auth_secret_field!r} on file for model {model!r}"
         )
 
     if backend == "bharatvistaar":
-        base_url = agrillm_resolve_base_url(model)
-        completions_path = agrillm_resolve_completions_path(model)
+        base_url = mahavistaar_resolve_base_url(model)
+        completions_path = mahavistaar_resolve_completions_path(model)
         url = f"{base_url}{completions_path}"
-        token = agrillm_generate_jwt(private_key, backend=backend, subject=jwt_subject)
+        token = mahavistaar_generate_jwt(private_key, backend=backend, subject=jwt_subject)
         headers = {
             "Content-Type": "application/json",
             "Authorization": f"Bearer {token}",
@@ -303,13 +303,13 @@ def call_agrillm(
             response.raise_for_status()
             data = response.json()
         except httpx.HTTPError as exc:
-            raise OneShotLLMError(f"agrillm (bharatvistaar) request failed: {exc}") from exc
+            raise OneShotLLMError(f"mahavistaar (bharatvistaar) request failed: {exc}") from exc
         except ValueError as exc:
             # response.json() raises the stdlib json module's JSONDecodeError
             # (a ValueError subclass), not httpx.HTTPError — a malformed body
             # must still surface as OneShotLLMError so call_first_available's
             # fallback loop advances to the next provider instead of dying.
-            raise OneShotLLMError(f"agrillm (bharatvistaar) returned a non-JSON response: {exc}") from exc
+            raise OneShotLLMError(f"mahavistaar (bharatvistaar) returned a non-JSON response: {exc}") from exc
         # Non-streaming response contract isn't documented in this repo —
         # tolerate the two shapes that make sense for an OpenAI-styled API:
         # a plain OpenAI chat/completions shape, or a bare {"response": ...}.
@@ -324,15 +324,15 @@ def call_agrillm(
             if not result:
                 result = str(data.get("response") or "").strip()
         if not result:
-            raise OneShotLLMError("agrillm (bharatvistaar) returned an empty response")
+            raise OneShotLLMError("mahavistaar (bharatvistaar) returned an empty response")
         if finish_reason == "length":
             raise OneShotLLMError(
-                f"agrillm (bharatvistaar) truncated its response at max_tokens={max_tokens} "
+                f"mahavistaar (bharatvistaar) truncated its response at max_tokens={max_tokens} "
                 "(finish_reason=length) — output was cut off mid-completion, not corrupted"
             )
         return result, model
 
-    # vistaar / voice_bhili: this is Agrillm's fixed-pair (source_lang/
+    # vistaar / voice_bhili: this is MahaVISTAAR's fixed-pair (source_lang/
     # target_lang) translation API, not a general chat-completion backend —
     # it has no way to honor an arbitrary system+user prompt (e.g. a
     # caller-requested target language embedded in the prompt text). Faking
@@ -340,7 +340,7 @@ def call_agrillm(
     # would silently mistranslate any request that isn't actually Marathi,
     # so this path refuses instead of guessing.
     raise OneShotLLMError(
-        "agrillm (vistaar/voice_bhili) does not support one-shot completions "
+        "mahavistaar (vistaar/voice_bhili) does not support one-shot completions "
         "with arbitrary prompts; only Bharat Vistaar models are supported here"
     )
 
@@ -505,8 +505,8 @@ def _dispatch(
         result, model = call_vertex(org_id, None, system, user, resolve_auth=resolve_auth, max_tokens=max_tokens)
         return model, result
 
-    if provider == "agrillm":
-        result, model = call_agrillm(
+    if provider == "mahavistaar":
+        result, model = call_mahavistaar(
             org_id,
             None,
             system,
@@ -536,9 +536,9 @@ def call_first_available(
 ) -> tuple[str, str, str] | None:
     """Tries every provider available_providers() returns, in priority
     order, falling through to the next candidate if one raises
-    OneShotLLMError — e.g. an org whose only configured provider is Agrillm
+    OneShotLLMError — e.g. an org whose only configured provider is MahaVISTAAR
     Vistaar/Voice-Bhili (which can't serve arbitrary one-shot prompts, see
-    call_agrillm) still reaches a self-hosted model-server fallback if one
+    call_mahavistaar) still reaches a self-hosted model-server fallback if one
     is reachable, instead of failing outright on the first candidate.
 
     Returns (provider, model, result), or None if no provider is

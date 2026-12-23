@@ -19,7 +19,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 SETUP = find_setup()
-SLOTS = ("stt", "tts", "llm")
+SLOTS = ("stt", "tts", "llm", "lid")
 
 needs_setup = pytest.mark.skipif(SETUP is None, reason="setup.sh not in this checkout")
 
@@ -73,7 +73,7 @@ def test_no_model_id_is_assigned_without_asking(slot):
 def test_selected_model_reaches_both_env_and_profiles():
     """The choice has to drive what Compose starts and what the gateway believes."""
     src = setup_source()
-    for var in ("STT_MODEL", "TTS_MODEL", "LLM_MODEL", "COMPOSE_PROFILES"):
+    for var in ("STT_MODEL", "TTS_MODEL", "LLM_MODEL", "LID_MODEL", "COMPOSE_PROFILES"):
         # Either writer counts. This looked for the literal sed expression
         # `^VAR=.*`, which tied the test to the mechanism rather than to the
         # requirement -- and the mechanism was the thing that turned out to be
@@ -112,3 +112,16 @@ def test_weight_fetchers_are_runnable(kind, model_id):
 def test_setup_runs_the_model_s_own_fetcher():
     assert "fetch.sh" in setup_source(), \
         "setup.sh no longer runs the selected model's fetch.sh"
+
+
+@needs_setup
+def test_setup_lets_cpu_hosts_skip_nvidia_for_lid():
+    """LID is CPU; requiring nvidia-smi for every non-empty profile blocked
+    LID-only installs on machines without a GPU."""
+    src = setup_source()
+    assert "MODEL_SERVER_DEVICE" in src, \
+        "setup.sh never offers cpu|gpu host compute"
+    assert 'MODEL_SERVER_DEVICE:-gpu}" = "gpu"' in src, \
+        "setup.sh no longer gates the NVIDIA check on MODEL_SERVER_DEVICE=gpu"
+    assert "STT/TTS/LLM need MODEL_SERVER_DEVICE=gpu" in src, \
+        "setup.sh no longer rejects GPU slots on a CPU host"

@@ -204,7 +204,7 @@ It brings together open and interoperable integrations across speech and languag
 
 * **Bhashini** — Indian-language STT and TTS
 * **AI4Bharat** — Indic speech and language models
-* **Agrillm Vistaar** — LLM support for underserved languages
+* **MahaVISTAAR** — LLM support for underserved languages
 * **Cloud providers** — additional STT, TTS, and LLM options
 
 The architecture makes it possible to combine these models, self-host them, or replace them as better language technologies emerge.
