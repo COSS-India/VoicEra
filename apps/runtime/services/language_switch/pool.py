@@ -160,8 +160,10 @@ def _build_switcher_for_kind(
     stacks: dict[str, dict[str, Any]],
 ) -> Any:
     from apps.runtime.services.language_switch.switcher import (
+        SINGLE_SERVICE_SWITCHING,
         ModelLLMSwitcher,
         ModelServiceSwitcher,
+        attach_single_service_language,
     )
 
     service_order, routes = _build_routes_and_services(
@@ -169,6 +171,15 @@ def _build_switcher_for_kind(
         ordered_langs=ordered_langs,
         stacks=stacks,
     )
+
+    if len(service_order) == 1 and SINGLE_SERVICE_SWITCHING:
+        service = attach_single_service_language(
+            service_order[0], kind=kind, routes=routes, primary_language=primary
+        )
+        logger.info(
+            "Built {} single-service language routing languages={}", kind, ordered_langs
+        )
+        return service
 
     if kind == "llm":
         switcher = ModelLLMSwitcher(

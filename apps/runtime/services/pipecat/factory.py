@@ -5,7 +5,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from pipecat.audio.turn.smart_turn.local_smart_turn_v3 import LocalSmartTurnAnalyzerV3
 from pipecat.audio.vad.silero import SileroVADAnalyzer
 from pipecat.pipeline.pipeline import Pipeline
 from pipecat.pipeline.worker import PipelineParams, PipelineWorker, ProcessorUnusablePolicy
@@ -32,9 +31,18 @@ from apps.runtime.services.pipecat.call_ending import CallEndingUserMuteStrategy
 from apps.runtime.services.language_switch.tools import configure_language_switching
 from apps.runtime.services.pipecat.config import PipelineConfig
 from apps.runtime.services.pipecat.metrics.writer import CallMetricsWriter
+from apps.runtime.services.pipecat.observer_filter import install as install_observer_filter
+from apps.runtime.services.pipecat.smart_turn import (
+    SharedSmartTurnAnalyzerV3,
+    default_stop_strategies,
+)
 from apps.runtime.services.pipecat.turns import FinalizedTranscriptUserTurnStopStrategy
 from apps.runtime.services.pipecat.vad import vad_params_from_behaviour
 from apps.runtime.services.storage.transcript import TranscriptWriter
+
+
+# Once per process: raw audio frames skip observers that never read them.
+install_observer_filter()
 
 
 @dataclass
@@ -120,13 +128,14 @@ def build_pipeline_components(
             ],
             stop=[
                 FinalizedTranscriptUserTurnStopStrategy(
-                    turn_analyzer=LocalSmartTurnAnalyzerV3()
+                    turn_analyzer=SharedSmartTurnAnalyzerV3()
                 )
             ],
         )
     else:
         user_params.user_turn_strategies = UserTurnStrategies(
             start=[VADUserTurnStartStrategy()],
+            stop=default_stop_strategies(),
         )
     user_aggregator, assistant_aggregator = LLMContextAggregatorPair(
         context, user_params=user_params
