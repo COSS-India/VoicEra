@@ -37,4 +37,6 @@ RUN mkdir -p "${NLTK_DATA}" \
 
 EXPOSE 7860
 
-CMD ["uvicorn", "apps.runtime.app:app", "--host", "0.0.0.0", "--port", "7860"]
+# No permessage-deflate: call audio is raw PCM, which does not compress, so the
+# server spent ~3% of its CPU compressing it for nothing.
+CMD ["uvicorn", "apps.runtime.app:app", "--host", "0.0.0.0", "--port", "7860", "--ws-per-message-deflate", "false"]

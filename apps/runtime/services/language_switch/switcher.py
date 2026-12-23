@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+from types import SimpleNamespace
 from typing import Any, Literal, cast
 
 from loguru import logger
@@ -24,6 +26,28 @@ from apps.runtime.services.language_switch.frames import LanguageSwitchFrame
 from apps.runtime.services.language_switch.routes import LanguageRoute
 
 ServiceKind = Literal["stt", "tts", "llm"]
+
+# When every language of an agent maps to one service (one provider and model,
+# e.g. Bodhan for all languages), Pipecat's ServiceSwitcher adds nothing but
+# cost: it is a ParallelPipeline that sends every frame through filtered
+# branches. ~8% of a runtime process's CPU at 300 calls. In that case the
+# service goes into the pipeline itself, with the same language routing
+# attached (attach_single_service_language). 0 = always use the switcher.
+SINGLE_SERVICE_SWITCHING = os.getenv("RUNTIME_SINGLE_SERVICE_SWITCHING", "1").strip() != "0"
+
+
+def _settings_update(kind: ServiceKind, route: LanguageRoute) -> Any:
+    if kind == "stt":
+        return STTUpdateSettingsFrame(service=route.service, delta=route.settings_delta)
+    if kind == "tts":
+        return TTSUpdateSettingsFrame(service=route.service, delta=route.settings_delta)
+    return LLMUpdateSettingsFrame(service=route.service, delta=route.settings_delta)
+
+
+def _sync_external_language(llm: Any, language: str) -> None:
+    sync = getattr(llm, "sync_external_language", None)
+    if callable(sync):
+        sync(language)
 
 
 class _LanguageRoutingMixin:
@@ -72,20 +96,7 @@ class _LanguageRoutingMixin:
         """Hook for subclasses (e.g. LLM tool-handler sync)."""
 
     def _update_frame(self, route: LanguageRoute) -> Any:
-        if self._kind == "stt":
-            return STTUpdateSettingsFrame(
-                service=route.service,
-                delta=route.settings_delta,
-            )
-        if self._kind == "tts":
-            return TTSUpdateSettingsFrame(
-                service=route.service,
-                delta=route.settings_delta,
-            )
-        return LLMUpdateSettingsFrame(
-            service=route.service,
-            delta=route.settings_delta,
-        )
+        return _settings_update(self._kind, route)
 
 
 class ModelServiceSwitcher(_LanguageRoutingMixin, ServiceSwitcher):
@@ -143,9 +154,7 @@ class ModelLLMSwitcher(_LanguageRoutingMixin, LLMSwitcher):
         # Marker DLS LLMs keep a local language; LID/tool switches never reach
         # them as frames, so mirror the pipeline language onto every member.
         for llm in self.llms:
-            sync = getattr(llm, "sync_external_language", None)
-            if callable(sync):
-                sync(language)
+            _sync_external_language(llm, language)
 
     async def process_frame(self, frame: Any, direction: FrameDirection) -> None:
         if isinstance(frame, LanguageSwitchFrame):
@@ -154,3 +163,69 @@ class ModelLLMSwitcher(_LanguageRoutingMixin, LLMSwitcher):
             return
         # LLMSwitcher.process_frame syncs tools on LLMContextFrame to all members.
         await super().process_frame(frame, direction)
+
+
+class _SingleServiceLanguage:
+    """Language routing for one service that sits in the pipeline by itself."""
+
+    def __init__(
+        self,
+        service: Any,
+        *,
+        kind: ServiceKind,
+        routes: dict[str, LanguageRoute],
+        primary_language: str,
+    ) -> None:
+        self._service = service
+        self._kind = kind
+        self._routes = routes
+        self._process_frame = service.process_frame  # the service's own
+        service.active_language = primary_language
+
+    async def apply_language(self, language: str) -> bool:
+        """Make ``language`` active. True if active afterwards; False if unknown."""
+        lang = (language or "").strip()
+        if not lang or lang not in self._routes:
+            return False
+        if lang == self._service.active_language:
+            return True
+        update = _settings_update(self._kind, self._routes[lang])
+        await self._process_frame(update, FrameDirection.DOWNSTREAM)
+        self._service.active_language = lang
+        if self._kind == "llm":
+            _sync_external_language(self._service, lang)
+        logger.info("{} active language -> {}", self._service.name, lang)
+        return True
+
+    async def process_frame(self, frame: Any, direction: FrameDirection) -> None:
+        if isinstance(frame, LanguageSwitchFrame):
+            await self.apply_language(frame.language)
+            await self._service.push_frame(frame, direction)
+            return
+        await self._process_frame(frame, direction)
+
+
+def attach_single_service_language(
+    service: Any,
+    *,
+    kind: ServiceKind,
+    routes: dict[str, LanguageRoute],
+    primary_language: str,
+) -> Any:
+    """Give a lone service the switcher interface and return it for the pipeline.
+
+    Behaves like a one-member ``ModelServiceSwitcher`` / ``ModelLLMSwitcher``:
+    ``LanguageSwitchFrame`` applies the language's settings delta and moves on;
+    ``apply_language``, ``active_language``, ``services`` and
+    ``strategy.active_service`` work as they do on a switcher (LID gate, metrics,
+    call wiring). There is just no ParallelPipeline around the service.
+    """
+    router = _SingleServiceLanguage(
+        service, kind=kind, routes=routes, primary_language=primary_language
+    )
+    service.process_frame = router.process_frame
+    service.apply_language = router.apply_language
+    service.services = [service]
+    service.strategy = SimpleNamespace(active_service=service)
+    service.language_router = router
+    return service
