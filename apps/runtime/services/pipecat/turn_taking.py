@@ -58,13 +58,14 @@ def turn_stop_strategies(languages: Iterable[Any], behaviour: dict[str, Any]) ->
     override = _override(behaviour)
     if uses_smart_turn(languages):
         from pipecat.audio.turn.smart_turn.base_smart_turn import SmartTurnParams
-        from pipecat.audio.turn.smart_turn.local_smart_turn_v3 import LocalSmartTurnAnalyzerV3
+
+        from apps.runtime.services.pipecat.smart_turn import SharedSmartTurnAnalyzerV3
 
         wait = override or SMART_TURN_MAX_WAIT_SECS
         logger.info("Turn ending: Smart Turn, max wait {:.1f}s (languages {})", wait, languages)
         return [
             TurnAnalyzerUserTurnStopStrategy(
-                turn_analyzer=LocalSmartTurnAnalyzerV3(params=SmartTurnParams(stop_secs=wait))
+                turn_analyzer=SharedSmartTurnAnalyzerV3(params=SmartTurnParams(stop_secs=wait))
             )
         ]
     timeout = override or SPEECH_TIMEOUT_SECS

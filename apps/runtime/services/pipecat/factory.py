@@ -31,6 +31,7 @@ from apps.runtime.services.pipecat.call_ending import configure_call_ending
 from apps.runtime.services.language_switch.tools import configure_language_switching
 from apps.runtime.services.pipecat.config import PipelineConfig
 from apps.runtime.services.pipecat.metrics.writer import CallMetricsWriter
+from apps.runtime.services.pipecat.observer_filter import install as install_observer_filter
 from apps.runtime.services.pipecat.turn_taking import turn_stop_strategies
 from apps.runtime.services.pipecat.speech_text import SpeechTextFilter
 from apps.runtime.services.language_switch.pool import configured_languages
@@ -48,6 +49,10 @@ from apps.runtime.services.privacy.redaction import is_enabled as pii_redaction_
 from apps.runtime.services.privacy.rtvi import RedactingRTVIProcessor
 from apps.runtime.services.storage.recording import CallRecording, TimedAudioBufferProcessor
 from apps.runtime.services.storage.transcript import TranscriptWriter
+
+
+# Once per process: raw audio frames skip observers that never read them.
+install_observer_filter()
 
 
 @dataclass
