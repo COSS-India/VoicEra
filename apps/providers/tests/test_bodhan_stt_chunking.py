@@ -19,20 +19,25 @@ FRAME_20MS = b"\x01\x00" * 320  # 20 ms of 16 kHz 16-bit mono
 def _service(monkeypatch):
     svc = bodhan_stt.BodhanSTTService(api_key="test-key", language="hi")
     svc._sample_rate = 16000
+    svc._session_ready = True  # tests below the session handshake start configured
     sent: list[dict] = []
 
     async def capture(message: dict):
         sent.append(message)
 
     # Below BodhanSTTService._ws_send: lookahead injection still runs, nothing hits the network.
-    monkeypatch.setattr(bodhan_stt.OpenAIRealtimeSTTService, "_ws_send", lambda self, m: capture(m))
+    monkeypatch.setattr(
+        bodhan_stt.OpenAIRealtimeSTTService, "_ws_send", lambda self, m: capture(m)
+    )
     return svc, sent
 
 
 def _appends(sent: list[dict]) -> list[int]:
     """Bytes of 24 kHz audio in each append, in order."""
     return [
-        len(base64.b64decode(m["audio"])) for m in sent if m["type"] == "input_audio_buffer.append"
+        len(base64.b64decode(m["audio"]))
+        for m in sent
+        if m["type"] == "input_audio_buffer.append"
     ]
 
 
@@ -98,5 +103,43 @@ def test_clear_drops_buffered_audio(monkeypatch):
         await svc._clear_audio_buffer()
         assert not svc._tx_buf
         assert [m["type"] for m in sent] == ["input_audio_buffer.clear"]
+
+    asyncio.run(run())
+
+
+def test_no_audio_before_the_session_is_configured(monkeypatch):
+    """Bodhan drops the connection if audio arrives before session.update."""
+
+    async def run():
+        svc, sent = _service(monkeypatch)
+        svc._session_ready = False
+        for _ in range(20):  # 400 ms while the session is being set up
+            await svc._send_audio(FRAME_20MS)
+        await svc._commit_audio_buffer()
+        assert sent == []  # no append and no commit yet
+        monkeypatch.setattr(
+            bodhan_stt.OpenAIRealtimeSTTService,
+            "_handle_session_updated",
+            lambda self, evt: _ready(self),
+        )
+        await svc._handle_session_updated({"type": "session.updated"})
+        assert [m["type"] for m in sent] == [
+            "input_audio_buffer.append"
+        ]  # held audio goes first
+        assert not svc._tx_buf
+
+    async def _ready(self):
+        self._session_ready = True
+
+    asyncio.run(run())
+
+
+def test_audio_held_before_the_session_is_capped(monkeypatch):
+    async def run():
+        svc, _ = _service(monkeypatch)
+        svc._session_ready = False
+        for _ in range(250):  # 5 s, more than the 2 s kept
+            await svc._send_audio(FRAME_20MS)
+        assert len(svc._tx_buf) == bodhan_stt.MAX_PRE_SESSION_MS * 16000 // 1000 * 2
 
     asyncio.run(run())

@@ -47,6 +47,11 @@ except ModuleNotFoundError as exc:  # pragma: no cover - runtime extra
 # fewer) and resample 8x less often. Whatever is buffered is sent before every
 # commit, so the end of a turn is not delayed. 0 = send each frame as it comes.
 SEND_CHUNK_MS = int(os.getenv("BODHAN_SEND_CHUNK_MS", "160"))
+# Bodhan refuses audio that arrives before the session.update carrying the
+# language ("send session.update with audio.input.transcription.language before
+# audio") and the connection is dropped. Pipecat streams audio as soon as the
+# socket opens, so audio is held until session.updated, at most this much.
+MAX_PRE_SESSION_MS = 2000
 
 
 class BodhanSTTService(OpenAIRealtimeSTTService):
@@ -113,25 +118,39 @@ class BodhanSTTService(OpenAIRealtimeSTTService):
         return max(0, SEND_CHUNK_MS) * rate // 1000 * 2
 
     async def _send_audio(self, audio: bytes):
-        """Buffer pipeline audio and send it in ``SEND_CHUNK_MS`` pieces."""
-        size = self._chunk_bytes()
-        if size <= 0:
-            await super()._send_audio(audio)
-            return
+        """Buffer pipeline audio and send it in ``SEND_CHUNK_MS`` pieces.
+
+        Nothing is sent until the session is configured; until then the newest
+        ``MAX_PRE_SESSION_MS`` of audio is kept and goes out first.
+        """
         self._tx_buf.extend(audio)
-        if len(self._tx_buf) >= size:
-            data = bytes(self._tx_buf)
-            self._tx_buf.clear()
-            await super()._send_audio(data)
+        if not self._session_ready:
+            cap = MAX_PRE_SESSION_MS * (self.sample_rate or 16000) // 1000 * 2
+            if len(self._tx_buf) > cap:
+                del self._tx_buf[: len(self._tx_buf) - cap]
+            return
+        if len(self._tx_buf) >= self._chunk_bytes():
+            await self._flush_audio()
 
     async def _flush_audio(self) -> None:
-        if self._tx_buf:
+        if self._tx_buf and self._session_ready:
             data = bytes(self._tx_buf)
             self._tx_buf.clear()
             await super()._send_audio(data)
 
+    async def _handle_session_updated(self, evt: dict):
+        """The session is configured: send what was held back."""
+        await super()._handle_session_updated(evt)
+        await self._flush_audio()
+
     async def _commit_audio_buffer(self):
-        """Send the buffered tail first, so the committed turn is complete."""
+        """Send the buffered tail first, so the committed turn is complete.
+
+        Before the session is ready nothing has been sent, so there is nothing
+        to commit yet; the held audio goes out with the next turn.
+        """
+        if not self._session_ready:
+            return
         await self._flush_audio()
         await super()._commit_audio_buffer()
 

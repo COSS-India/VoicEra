@@ -148,6 +148,7 @@ async def realtime_ws(request):
     COUNTS["stt_open"] += 1
     await ws.send_json({"type": "session.created", "session": {"id": str(uuid.uuid4())}})
     speech_s, delta_sent, text, n = 0.0, False, next(FINALS), 0
+    configured = False
     async for msg in ws:
         if msg.type != WSMsgType.TEXT:
             if msg.type in (WSMsgType.CLOSE, WSMsgType.ERROR):
@@ -158,6 +159,21 @@ async def realtime_ws(request):
         except Exception:
             continue
         kind = d.get("type")
+        if kind in ("input_audio_buffer.append", "input_audio_buffer.commit") and not configured:
+            # Bodhan refuses audio before the session carries a language.
+            await ws.send_json(
+                {
+                    "type": "error",
+                    "error": {
+                        "type": "invalid_request_error",
+                        "code": "invalid_value",
+                        "message": "send session.update with "
+                        "audio.input.transcription.language before audio",
+                    },
+                }
+            )
+            await ws.close()
+            break
         if kind == "input_audio_buffer.append":
             pcm = base64.b64decode(d.get("audio", ""))
             if pcm and audioop.rms(pcm, 2) > SPEECH_RMS:
@@ -188,6 +204,7 @@ async def realtime_ws(request):
         elif kind == "input_audio_buffer.clear":
             speech_s, delta_sent = 0.0, False
         elif kind == "session.update":
+            configured = True
             await ws.send_json({"type": "session.updated", "session": d.get("session", {})})
     COUNTS["stt_open"] -= 1
     return ws
