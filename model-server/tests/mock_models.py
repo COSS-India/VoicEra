@@ -62,7 +62,10 @@ FINALS = itertools.cycle(
     ]
 )
 COUNTS = {"stt_streams": 0, "stt_open": 0, "stt_finals": 0, "tts": 0, "llm": 0}
-WAV_MODELS = {"IndicSpeak-v2"}  # Bodhan answers with a streamed WAV, not bare PCM
+WAV_MODELS = {"IndicSpeak-v2"}
+# Seconds of speech in each committed/flushed turn, as STT received it. Compared
+# across caller frame sizes it shows whether turn edges get clipped.
+TURN_SPEECH_MS: list[int] = []  # Bodhan answers with a streamed WAV, not bare PCM
 
 REPLY = (
     "Sure, I can help with that. Your application is being processed, "
@@ -117,6 +120,7 @@ async def asr_ws(request):
                         "language": lang,
                     }
                 )
+                TURN_SPEECH_MS.append(round(speech_s * 1000))
                 speech_s, interim_sent, text = 0.0, False, next(FINALS)
                 COUNTS["stt_finals"] += 1
             elif act == "hello":
@@ -179,6 +183,7 @@ async def realtime_ws(request):
                 }
             )
             COUNTS["stt_finals"] += 1
+            TURN_SPEECH_MS.append(round(speech_s * 1000))
             speech_s, delta_sent, text, n = 0.0, False, next(FINALS), n + 1
         elif kind == "input_audio_buffer.clear":
             speech_s, delta_sent = 0.0, False
@@ -327,8 +332,16 @@ async def _report(app):
     async def loop():
         while True:
             await asyncio.sleep(30)
+            turns = sorted(TURN_SPEECH_MS)
+            TURN_SPEECH_MS.clear()
+            speech = ""
+            if turns:
+                q = [turns[int((len(turns) - 1) * f)] for f in (0.1, 0.5, 0.9)]
+                speech = f" turn_speech_ms n={len(turns)} p10={q[0]} p50={q[1]} p90={q[2]}"
             print(
-                f"[mock pid {os.getpid()}] " + " ".join(f"{k}={v}" for k, v in COUNTS.items()),
+                f"[mock pid {os.getpid()}] "
+                + " ".join(f"{k}={v}" for k, v in COUNTS.items())
+                + speech,
                 flush=True,
             )
 
