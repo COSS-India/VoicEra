@@ -13,6 +13,7 @@ import argparse
 import json
 import secrets
 import sys
+import time
 import urllib.error
 import urllib.request
 
@@ -72,6 +73,18 @@ def main() -> None:
     a = ap.parse_args()
     api = a.api.rstrip("/")
     password = a.password or secrets.token_urlsafe(16)
+
+    # The API takes a while to start after `up -d`.
+    for _ in range(60):
+        try:
+            urllib.request.urlopen(
+                api.rsplit("/api/", 1)[0] + "/docs", timeout=3
+            ).close()
+            break
+        except (urllib.error.URLError, OSError):
+            time.sleep(2)
+    else:
+        sys.exit(f"API not reachable at {api} after 2 minutes")
 
     status, out = call(
         "POST",

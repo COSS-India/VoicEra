@@ -21,7 +21,7 @@ echo "RUNTIME_REPLICAS=50" >> .env; echo "API_WORKERS=8" >> .env
 C="docker compose -f docker-compose.yaml -f docker-compose.scale.yaml -f scripts/loadtest/docker-compose.loadtest.yaml"
 $C build api runtime
 $C up -d mock postgres ferretdb redis api runtime runtime-lb
-python3 scripts/loadtest/seed_agent.py          # prints org_id and agent_id
+python3 scripts/loadtest/seed_agent.py          # waits for the API, prints org_id and agent_id
 ```
 
 Then run `model-server/tests/bench_e2e_calls.py run` against
@@ -32,5 +32,5 @@ Then run `model-server/tests/bench_e2e_calls.py run` against
 | `RUNTIME_REPLICAS` | 10 | ~10 calls per replica at 20 ms caller frames |
 | `API_WORKERS` | 4 | call setup; 4 carried 300 calls |
 | `MOCK_PROCS` | 8 | stand-in processes |
-| `RUNTIME_HOST_PORT` / `API_HOST_PORT` | 17860 / 18000 | bound to 127.0.0.1 |
+| `LOADTEST_RUNTIME_PORT` / `LOADTEST_API_PORT` / `LOADTEST_DB_PORT` | 17860 / 18000 / 27118 | bound to 127.0.0.1; separate from the `*_HOST_PORT` a normal stack uses |
 | `STT_FINAL_MS`, `TTS_TTFB_MS`, `LLM_TTFT_MS` | 120 / 80 / 150 | stand-in delays, set on the `mock` service |
