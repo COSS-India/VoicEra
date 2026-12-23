@@ -187,7 +187,7 @@ class FakeBackend:
     def __init__(self):
         self.calls = []
 
-    async def get_provider_auth(self, provider, org_id):
+    async def get_provider_auth_internal(self, provider, org_id):
         self.calls.append((provider, org_id))
         return {"token": TOKEN}
 

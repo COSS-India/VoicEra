@@ -58,7 +58,7 @@ class FakeBackend:
         self.auth = {"token": TOKEN} if auth is None else auth
         self.calls: list[tuple[str, str]] = []
 
-    async def get_provider_auth(self, provider: str, org_id: str) -> dict:
+    async def get_provider_auth_internal(self, provider: str, org_id: str) -> dict:
         self.calls.append((provider, org_id))
         if isinstance(self.auth, Exception):
             raise self.auth

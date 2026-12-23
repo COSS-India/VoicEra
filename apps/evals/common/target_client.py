@@ -50,7 +50,7 @@ async def _read_token(target: Target, backend: Any) -> str:
     if not org:
         raise TargetApiError("EVAL_ORG_ID is not set")
     try:
-        auth = await backend.get_provider_auth(target.token_ref, org)
+        auth = await backend.get_provider_auth_internal(target.token_ref, org)
     except BackendError:
         raise TargetApiError(
             f"Cannot read provider auth {target.token_ref} for org {org}"

@@ -98,7 +98,7 @@ async def main(call_id: str | None, agent_id: str | None) -> None:
     token_ref = token_ref_for(TARGET_ID)
     org, agent_id, call_id, token = await login_and_store_token(call_id, agent_id)
     try:
-        # The real provider-auth lookup: bot token via INTERNAL_API_KEY, then GET /auth/<token_ref>.
+        # The real provider-auth lookup: GET /auth/internal/<token_ref> with INTERNAL_API_KEY.
         os.environ["API_BASE_URL"] = API + "/api/v1"
         os.environ["INTERNAL_API_KEY"] = env_value("INTERNAL_API_KEY")
         os.environ["EVAL_ORG_ID"] = org
