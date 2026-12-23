@@ -47,12 +47,12 @@ SERVICE_CREDENTIALS: dict[str, dict[str, Any]] = {
 }
 
 
-_TARGET_PROVIDER_RE = re.compile(r"voicera_target\.[a-z0-9][a-z0-9_-]{0,39}")
+_VOICERA_TARGET_RE = re.compile(r"voicera_target\.[a-z0-9][a-z0-9_-]{0,39}")
 
 
 def provider_auth_catalog(provider: str) -> dict[str, Any]:
     """Auth catalog for ``provider``: a service credential, else media + telephony registries."""
-    if _TARGET_PROVIDER_RE.fullmatch(provider):
+    if _VOICERA_TARGET_RE.fullmatch(provider):
         entry = deepcopy(SERVICE_CREDENTIALS["voicera_target"])
         entry["provider"] = provider
         return entry
