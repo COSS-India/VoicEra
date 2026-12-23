@@ -18,6 +18,16 @@ each after the bot has finished speaking, and measures what a caller hears:
                   with a 60 ms jitter buffer; every moment the player would run
                   dry before the next chunk arrives is a stall. A stall over
                   200 ms is what a caller hears as stuttering.
+  barge-in        with --barge-in F, on a share F of bot replies the caller
+                  starts its next line 0.6-1.2 s into the reply. "stop" is the
+                  time from the caller starting to talk to the last bot audio
+                  (the runtime sends audio at playback speed, so that is when a
+                  caller hears the bot stop); "kept talking" counts replies
+                  still playing 3 s later.
+  transcripts     with --wer, the final user transcripts the runtime sends to
+                  the browser (RTVI user-transcription) are scored against each
+                  clip's known text: word error rate over all lines spoken.
+                  Only meaningful against a real STT.
 
 Levels run one after another. At each level N callers start, spread over the
 settle period, then every call that starts in the measured window counts.
@@ -43,6 +53,7 @@ import json
 import multiprocessing as mp
 import os
 import random
+import re
 import time
 import urllib.request
 
@@ -53,6 +64,8 @@ SILENCE = b"\0" * FRAME_BYTES
 JITTER_BUFFER_S = 0.06  # browser player head start
 NEW_SEGMENT_GAP_S = 1.5  # a gap longer than this after playback ends = new bot utterance
 BOT_DONE_GAP_S = 0.7  # bot counts as finished this long after its audio has played out
+BARGE_STOP_GAP_S = 0.3  # no bot audio for this long after a barge-in = the bot stopped
+BARGE_GIVE_UP_S = 3.0  # still talking this long after a barge-in = it did not stop
 REPLY_TIMEOUT_S = 15.0
 GREETING_TIMEOUT_S = 20.0
 AUDIBLE_STALL_S = 0.2
@@ -239,8 +252,10 @@ class BotAudio:
         self.playhead = None
         self.segments = []  # dicts: start, audio, stall, stalls, audible
         self.cur = None
+        self.last_rx = 0.0  # arrival time of the latest bot audio
 
     def chunk(self, now, secs):
+        self.last_rx = now
         if self.playhead is None or now > self.playhead + NEW_SEGMENT_GAP_S:
             self.cur = {"start": now, "audio": 0.0, "stall": 0.0, "stalls": 0, "audible": 0}
             self.segments.append(self.cur)
@@ -273,6 +288,8 @@ async def one_call(cfg, clips, rng, stop_at):
         "greeting": None,
         "replies": [],
         "no_reply": [],
+        "barge": [],  # (time, seconds until the bot went quiet, or None)
+        "heard": [],  # per spoken line: time, expected text, final transcripts
         "segments": [],
         "client_late": 0,
     }
@@ -294,6 +311,15 @@ async def one_call(cfg, clips, rng, stop_at):
                     kind, audio, rate, ch = dec_frame(bytes(msg))
                     if kind == "audio" and audio:
                         bot.chunk(time.time(), len(audio) / 2 / (rate or RATE) / (ch or 1))
+                    elif (
+                        kind == "message"
+                        and isinstance(audio, dict)
+                        and audio.get("type") == "user-transcription"
+                        and rec["heard"]
+                    ):
+                        data = audio.get("data") or {}
+                        if data.get("final") and data.get("text"):
+                            rec["heard"][-1]["got"].append(str(data["text"]))
         except Exception:
             pass
         finally:
@@ -314,6 +340,7 @@ async def one_call(cfg, clips, rng, stop_at):
         turns = cfg["turns"]
         phase, mark, deadline = "wait_bot", t0, t0 + GREETING_TIMEOUT_S
         turn, utt, pos, utt_end, pause_until = 0, None, 0, None, 0.0
+        barge_after, barge_t = None, None  # planned offset into a reply; open barge-in
         next_t = time.perf_counter()
         while not closed.is_set():
             wall = time.time()
@@ -323,13 +350,35 @@ async def one_call(cfg, clips, rng, stop_at):
                 if pos >= len(utt):
                     phase, utt_end = "wait_bot", wall + FRAME_MS / 1000
                     mark, deadline = utt_end, utt_end + REPLY_TIMEOUT_S
+                    if rng.random() < cfg["barge_in"]:
+                        barge_after = rng.uniform(0.6, 1.2)
             else:
                 frame = SILENCE
             await ws.send(enc_audio(frame))
 
+            if barge_t is not None:
+                if wall - bot.last_rx > BARGE_STOP_GAP_S:
+                    rec["barge"].append((barge_t, max(0.0, bot.last_rx - barge_t)))
+                    barge_t = None
+                elif wall - barge_t > BARGE_GIVE_UP_S:
+                    rec["barge"].append((barge_t, None))
+                    barge_t = None
+
             if phase == "wait_bot":
                 first = bot.first_start_after(mark)
-                if first is not None and bot.done_after(mark, wall):
+                if (
+                    barge_after is not None
+                    and first is not None
+                    and wall >= first + barge_after
+                    and turn < turns
+                ):
+                    # Talk over the bot's reply with the next line.
+                    rec["replies"].append((first, first - utt_end))
+                    meta, utt = clips[turn % len(clips)]
+                    rec["heard"].append({"t": wall, "expected": meta.get("text", ""), "got": []})
+                    pos, turn, phase = 0, turn + 1, "speak"
+                    barge_after, barge_t = None, wall
+                elif first is not None and bot.done_after(mark, wall):
                     if utt_end is None:
                         rec["greeting"] = (first, first - t0)
                     else:
@@ -347,7 +396,8 @@ async def one_call(cfg, clips, rng, stop_at):
                         break
                     pause_until = wall + rng.uniform(0.3, 0.8)
             elif phase == "pause" and wall >= pause_until:
-                utt = clips[turn % len(clips)][1]
+                meta, utt = clips[turn % len(clips)]
+                rec["heard"].append({"t": wall, "expected": meta.get("text", ""), "got": []})
                 pos, turn, phase = 0, turn + 1, "speak"
 
             next_t += FRAME_MS / 1000
@@ -417,6 +467,38 @@ def worker(args):
 # --------------------------------------------------------------------------
 
 
+_PUNCT = re.compile(r"[\"'.,!?;:()\[\]{}\-\u0964\u0965\u2018\u2019\u201c\u201d]")
+
+
+def _words(text):
+    return _PUNCT.sub(" ", text.lower()).split()
+
+
+def _edits(ref, hyp):
+    """Word-level Levenshtein distance."""
+    prev = list(range(len(hyp) + 1))
+    for i, r in enumerate(ref, 1):
+        cur = [i] + [0] * len(hyp)
+        for j, h in enumerate(hyp, 1):
+            cur[j] = min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (r != h))
+        prev = cur
+    return prev[-1]
+
+
+def wer(heard):
+    """(word error rate, lines scored, lines with no transcript) over ``heard``."""
+    edits = ref_words = empty = 0
+    for h in heard:
+        ref = _words(h["expected"])
+        if not ref:
+            continue
+        hyp = _words(" ".join(h["got"]))
+        empty += not hyp
+        edits += _edits(ref, hyp)
+        ref_words += len(ref)
+    return (edits / ref_words if ref_words else None), len(heard), empty
+
+
 def pct(xs, p):
     xs = sorted(x for x in xs if x is not None)
     if not xs:
@@ -457,9 +539,13 @@ def run(a):
         "stall ms p50",
         "p95",
         "stutter",
+        "barge",
+        "stop p50",
+        "p95",
+        "kept talking",
         "client",
     )
-    widths = (6, 8, 6, 10, 6, 8, 10, 6, 9, 13, 6, 8, 7)
+    widths = (6, 8, 6, 10, 6, 8, 10, 6, 9, 13, 6, 8, 6, 9, 6, 13, 7)
     print(" ".join(c.rjust(w) for c, w in zip(cols, widths, strict=True)))
     print("-" * (sum(widths) + len(widths)))
     report = {"url": a.url, "org": a.org, "agent": a.agent, "turns": a.turns, "levels": []}
@@ -470,6 +556,7 @@ def run(a):
         "turns": a.turns,
         "stagger": a.settle * 0.8,
         "langs": set(a.langs.split(",")),
+        "barge_in": a.barge_in,
     }
     for n in [int(x) for x in a.levels.split(",")]:
         start_at = time.time() + 2
@@ -500,6 +587,9 @@ def run(a):
         ]
         stall_ms = [sg["stall"] * 1000 for sg in segs]
         audible = sum(1 for sg in segs if sg["audible"])
+        barges = [v for r in allrec for t, v in r["barge"] if inwin(t)]
+        stops = [v for v in barges if v is not None]
+        kept = len(barges) - len(stops)
         late = sum(r["client_late"] for r in allrec)
         lag99 = pct(lag, 99)
         client = "OK" if (lag99 or 0) < 0.02 and late == 0 else "LATE"
@@ -516,9 +606,17 @@ def run(a):
             "-" if not stall_ms else f"{pct(stall_ms, 50):.0f}",
             "-" if not stall_ms else f"{pct(stall_ms, 95):.0f}",
             f"{audible / max(1, len(segs)) * 100:.0f}%",
+            len(barges),
+            "-" if not stops else f"{pct(stops, 50):.2f}",
+            "-" if not stops else f"{pct(stops, 95):.2f}",
+            "-" if not barges else f"{kept / len(barges) * 100:.0f}%",
             client,
         )
         print(" ".join(str(c).rjust(w) for c, w in zip(row, widths, strict=True)), flush=True)
+        if a.wer:
+            rate, lines, empty = wer([h for r in allrec for h in r["heard"] if inwin(h["t"])])
+            shown = "-" if rate is None else f"{rate * 100:.1f}%"
+            print(f"       transcripts: WER {shown} over {lines} lines, {empty} with no transcript")
         if errs:
             from collections import Counter
 
@@ -537,7 +635,8 @@ def run(a):
         f"\ngreet/reply in seconds. stall ms = player gaps per bot utterance. "
         f"stutter = share of bot utterances with a gap >= {AUDIBLE_STALL_S * 1000:.0f} ms. "
         f"client LATE = this load generator itself fell behind, "
-        f"so that row is not trustworthy."
+        f"so that row is not trustworthy. stop = seconds from talking over the bot "
+        f"to the bot going quiet; kept talking = still playing {BARGE_GIVE_UP_S:.0f} s later."
     )
     if a.out:
         with open(a.out, "w") as f:
@@ -571,6 +670,17 @@ def main():
     r.add_argument("--per-proc", type=int, default=10, help="callers per client process")
     r.add_argument(
         "--frame-ms", type=int, default=20, help="caller audio frame size; browsers send 20 ms"
+    )
+    r.add_argument(
+        "--barge-in",
+        type=float,
+        default=0.0,
+        help="share of bot replies the caller talks over (0-1)",
+    )
+    r.add_argument(
+        "--wer",
+        action="store_true",
+        help="score final user transcripts against the clips' text (real STT only)",
     )
     r.add_argument("--out")
     a = ap.parse_args()

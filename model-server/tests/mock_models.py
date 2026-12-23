@@ -7,8 +7,12 @@ Speaks the same protocols the runtime uses, on one port:
                              interim text once a stream has had ~0.5 s of speech
                              (MinWords needs a few words to start a turn), a
                              final ~STT_FINAL_MS after each flush_eos
+  WS   /v1/realtime          OpenAI Realtime transcription (Bodhan indic-transcribe-
+                             realtime): session.created/updated, a delta after ~0.5 s
+                             of speech, completed ~STT_FINAL_MS after each commit
   POST /v1/audio/speech      OpenAI speech: raw 24 kHz PCM, x-sample-rate header,
-                             first audio after TTS_TTFB_MS, then faster than real time
+                             first audio after TTS_TTFB_MS, then faster than real time.
+                             A streamed WAV instead for model IndicSpeak-v2 (Bodhan)
   POST /v1/chat/completions  OpenAI chat, streamed (SSE) or not; a fixed short reply
   GET  /v1/models, /health
 
@@ -21,6 +25,7 @@ bottleneck: whatever limits the calls is the runtime, the API, or the network.
 import argparse
 import asyncio
 import audioop
+import base64
 import itertools
 import json
 import math
@@ -57,6 +62,10 @@ FINALS = itertools.cycle(
     ]
 )
 COUNTS = {"stt_streams": 0, "stt_open": 0, "stt_finals": 0, "tts": 0, "llm": 0}
+WAV_MODELS = {"IndicSpeak-v2"}
+# Seconds of speech in each committed/flushed turn, as STT received it. Compared
+# across caller frame sizes it shows whether turn edges get clipped.
+TURN_SPEECH_MS: list[int] = []  # Bodhan answers with a streamed WAV, not bare PCM
 
 REPLY = (
     "Sure, I can help with that. Your application is being processed, "
@@ -111,6 +120,7 @@ async def asr_ws(request):
                         "language": lang,
                     }
                 )
+                TURN_SPEECH_MS.append(round(speech_s * 1000))
                 speech_s, interim_sent, text = 0.0, False, next(FINALS)
                 COUNTS["stt_finals"] += 1
             elif act == "hello":
@@ -130,6 +140,91 @@ async def asr_ws(request):
     return ws
 
 
+async def realtime_ws(request):
+    """OpenAI Realtime transcription, as Bodhan serves it (no server VAD)."""
+    ws = web.WebSocketResponse(max_msg_size=0, heartbeat=None)
+    await ws.prepare(request)
+    COUNTS["stt_streams"] += 1
+    COUNTS["stt_open"] += 1
+    await ws.send_json({"type": "session.created", "session": {"id": str(uuid.uuid4())}})
+    speech_s, delta_sent, text, n = 0.0, False, next(FINALS), 0
+    configured = False
+    async for msg in ws:
+        if msg.type != WSMsgType.TEXT:
+            if msg.type in (WSMsgType.CLOSE, WSMsgType.ERROR):
+                break
+            continue
+        try:
+            d = json.loads(msg.data)
+        except Exception:
+            continue
+        kind = d.get("type")
+        if kind in ("input_audio_buffer.append", "input_audio_buffer.commit") and not configured:
+            # Bodhan refuses audio before the session carries a language.
+            await ws.send_json(
+                {
+                    "type": "error",
+                    "error": {
+                        "type": "invalid_request_error",
+                        "code": "invalid_value",
+                        "message": "send session.update with "
+                        "audio.input.transcription.language before audio",
+                    },
+                }
+            )
+            await ws.close()
+            break
+        if kind == "input_audio_buffer.append":
+            pcm = base64.b64decode(d.get("audio", ""))
+            if pcm and audioop.rms(pcm, 2) > SPEECH_RMS:
+                speech_s += len(pcm) / 48000  # 24 kHz, 16-bit
+                if speech_s > 0.5 and not delta_sent:
+                    delta_sent = True
+                    await ws.send_json(
+                        {
+                            "type": "conversation.item.input_audio_transcription.delta",
+                            "item_id": f"item_{n}",
+                            "delta": " ".join(text.split()[:4]),
+                        }
+                    )
+        elif kind == "input_audio_buffer.commit":
+            item = f"item_{n}"
+            await ws.send_json({"type": "input_audio_buffer.committed", "item_id": item})
+            await asyncio.sleep(STT_FINAL_MS / 1000)
+            await ws.send_json(
+                {
+                    "type": "conversation.item.input_audio_transcription.completed",
+                    "item_id": item,
+                    "transcript": text if speech_s > 0.3 else "",
+                }
+            )
+            COUNTS["stt_finals"] += 1
+            TURN_SPEECH_MS.append(round(speech_s * 1000))
+            speech_s, delta_sent, text, n = 0.0, False, next(FINALS), n + 1
+        elif kind == "input_audio_buffer.clear":
+            speech_s, delta_sent = 0.0, False
+        elif kind == "session.update":
+            configured = True
+            await ws.send_json({"type": "session.updated", "session": d.get("session", {})})
+    COUNTS["stt_open"] -= 1
+    return ws
+
+
+def _wav_header(rate: int) -> bytes:
+    """A streaming WAV header: real fmt chunk, unknown (max) sizes."""
+    fmt = struct.pack("<HHIIHH", 1, 1, rate, rate * 2, 2, 16)
+    return (
+        b"RIFF"
+        + struct.pack("<I", 0xFFFFFFFF)
+        + b"WAVE"
+        + b"fmt "
+        + struct.pack("<I", 16)
+        + fmt
+        + b"data"
+        + struct.pack("<I", 0xFFFFFFFF)
+    )
+
+
 # ---------------------------------------------------------------- TTS
 async def speech(request):
     COUNTS["tts"] += 1
@@ -137,11 +232,17 @@ async def speech(request):
     words = max(1, len(str(body.get("input", "")).split()))
     secs = max(0.6, words * 0.33)
     total = int(secs * TTS_RATE) * 2
-    resp = web.StreamResponse(
-        status=200, headers={"Content-Type": "audio/pcm", "x-sample-rate": str(TTS_RATE)}
+    wav = body.get("model") in WAV_MODELS
+    headers = (
+        {"Content-Type": "audio/wav"}
+        if wav
+        else {"Content-Type": "audio/pcm", "x-sample-rate": str(TTS_RATE)}
     )
+    resp = web.StreamResponse(status=200, headers=headers)
     await resp.prepare(request)
     await asyncio.sleep(TTS_TTFB_MS / 1000)
+    if wav:
+        await resp.write(_wav_header(TTS_RATE))
     chunk = TTS_RATE // 10 * 2  # 100 ms of audio per write
     sent = 0
     while sent < total:
@@ -248,8 +349,16 @@ async def _report(app):
     async def loop():
         while True:
             await asyncio.sleep(30)
+            turns = sorted(TURN_SPEECH_MS)
+            TURN_SPEECH_MS.clear()
+            speech = ""
+            if turns:
+                q = [turns[int((len(turns) - 1) * f)] for f in (0.1, 0.5, 0.9)]
+                speech = f" turn_speech_ms n={len(turns)} p10={q[0]} p50={q[1]} p90={q[2]}"
             print(
-                f"[mock pid {os.getpid()}] " + " ".join(f"{k}={v}" for k, v in COUNTS.items()),
+                f"[mock pid {os.getpid()}] "
+                + " ".join(f"{k}={v}" for k, v in COUNTS.items())
+                + speech,
                 flush=True,
             )
 
@@ -262,6 +371,7 @@ def make_app():
     app.add_routes(
         [
             web.get("/v1/asr/ws", asr_ws),
+            web.get("/v1/realtime", realtime_ws),
             web.post("/v1/audio/speech", speech),
             web.post("/v1/chat/completions", chat),
             web.get("/v1/models", models),
