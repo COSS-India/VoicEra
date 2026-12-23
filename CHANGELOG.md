@@ -174,6 +174,9 @@ several subsystems are new.
   pre-run summary, confirms runs (`awaiting_confirmation` → `running`), and
   enforces per-instance concurrency (`InstanceSlots`), per-run call limits with
   a saved `stop_reason` (`CallLimiter`), and per-call duration caps.
+- **Evals per-target tokens** — target tokens are stored per target as
+  `voicera_target.<target_id>`; `TargetClient` refuses a `token_ref` that does
+  not match the target.
 
 ### Changed
 

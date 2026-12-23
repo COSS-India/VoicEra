@@ -27,6 +27,7 @@ from apps.evals.tools._pick import (
 )
 
 API = os.environ.get("LOCAL_API_URL", "http://localhost:8000")
+TARGET_ID = "local-stack"
 
 
 def env_value(key: str) -> str:
@@ -39,7 +40,7 @@ def env_value(key: str) -> str:
 async def login_and_store_token(
     call_id: str | None, agent_id: str | None
 ) -> tuple[str, str, str | None, str]:
-    """Step 1: log in, save the token as provider auth `voicera_target`."""
+    """Step 1: log in, save the token as provider auth `voicera_target.local-stack`."""
     email = input("Dashboard email: ")
     password = getpass.getpass("Password: ")
     async with httpx.AsyncClient(base_url=API + "/api/v1", timeout=20) as api:
@@ -49,7 +50,7 @@ async def login_and_store_token(
         api.headers["Authorization"] = f"Bearer {token}"
         agent_id, call_id = await resolve_agent_and_call(api, org, call_id, agent_id)
         print("1b. agent ->", agent_id, "| call ->", call_id or "none (new web call)")
-        await store_target_token(api, token)
+        await store_target_token(api, token, TARGET_ID)
     return org, agent_id, call_id, token
 
 
@@ -87,12 +88,17 @@ async def exercise(client, call_id: str | None) -> None:
 async def main(call_id: str | None, agent_id: str | None) -> None:
     from apps.evals.common.config import AllowEntry, AllowList, load_config
     from apps.evals.common.storage import EXTCALLS, open_store
-    from apps.evals.common.target_client import TargetClient, TargetRefusedError
+    from apps.evals.common.target_client import (
+        TargetClient,
+        TargetRefusedError,
+        token_ref_for,
+    )
     from apps.evals.contracts import Target
 
+    token_ref = token_ref_for(TARGET_ID)
     org, agent_id, call_id, token = await login_and_store_token(call_id, agent_id)
     try:
-        # The real provider-auth lookup: bot token via INTERNAL_API_KEY, then GET /auth/voicera_target.
+        # The real provider-auth lookup: bot token via INTERNAL_API_KEY, then GET /auth/<token_ref>.
         os.environ["API_BASE_URL"] = API + "/api/v1"
         os.environ["INTERNAL_API_KEY"] = env_value("INTERNAL_API_KEY")
         os.environ["EVAL_ORG_ID"] = org
@@ -104,13 +110,13 @@ async def main(call_id: str | None, agent_id: str | None) -> None:
         store = open_store()
 
         target = Target(
-            target_id="local-stack",
+            target_id=TARGET_ID,
             label="Local stack",
             runtime_ws_base="ws://localhost:7860",
             api_base_url=API,
             org_id=org,
             agent_id=agent_id,
-            token_ref="voicera_target",
+            token_ref=token_ref,
         )
         cfg = load_config()
         try:
@@ -139,10 +145,10 @@ async def main(call_id: str | None, agent_id: str | None) -> None:
     finally:
         async with httpx.AsyncClient(base_url=API + "/api/v1") as api:
             r = await api.delete(
-                "/auth/voicera_target",
+                f"/auth/{token_ref}",
                 headers={"Authorization": f"Bearer {token}"},
             )
-        print("8. voicera_target removed ->", r.status_code)
+        print(f"8. {token_ref} removed ->", r.status_code)
 
 
 if __name__ == "__main__":

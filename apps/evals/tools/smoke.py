@@ -245,7 +245,7 @@ async def fn3() -> None:
         api_base_url=f"http://{host}/",
         org_id="org_123",
         agent_id="agent_456",
-        token_ref="voicera_target",
+        token_ref="voicera_target.local-stub",
     )
 
     # unlisted target: refused before any token read
@@ -274,7 +274,7 @@ async def fn3() -> None:
     async with await TargetClient.open(target, cfg, store=store, backend=backend) as c:
         check(
             "FN-3 token read from eval org provider auth",
-            backend.calls == [("voicera_target", "eval_org")],
+            backend.calls == [("voicera_target.local-stub", "eval_org")],
         )
         agent = await c.get_agent()
         c.check_agent(agent)

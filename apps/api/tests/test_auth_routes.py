@@ -230,10 +230,33 @@ def test_unknown_auth_field_is_422(_upsert_m):
 
 def test_service_credential_not_in_catalog_but_fetchable():
     client = _make_client(_admin_user)
-    assert "voicera_target" not in client.get("/api/v1/auth/catalog").json()
-    response = client.get("/api/v1/auth/catalog/voicera_target")
-    assert response.status_code == 200
-    assert response.json()["secrets"] == ["token"]
+    catalog = client.get("/api/v1/auth/catalog").json()
+    assert not any(k.startswith("voicera_target") for k in catalog)
+    for name in ("voicera_target.staging", "voicera_target.adopter-1"):
+        response = client.get(f"/api/v1/auth/catalog/{name}")
+        assert response.status_code == 200
+        body = response.json()
+        assert body["provider"] == name
+        assert body["secrets"] == ["token"]
+
+
+def test_voicera_target_invalid_names_404():
+    client = _make_client(_admin_user)
+    bad_names = (
+        "voicera_target",
+        "voicera_target.",
+        "voicera_target.A",
+        "voicera_target..x",
+        "voicera_target.a/b",
+        f"voicera_target.{'a' * 41}",
+    )
+    for name in bad_names:
+        assert client.get(f"/api/v1/auth/catalog/{name}").status_code == 404
+        resp = client.post(
+            "/api/v1/auth",
+            json={"provider": name, "auth": {"token": "x"}},
+        )
+        assert resp.status_code == 404
 
 
 @patch("app.routers.auth.auth_service.upsert_provider_auth", side_effect=_upsert)
@@ -243,17 +266,17 @@ def test_voicera_target_store_read_mask_delete(_delete_m, _get_m, _upsert_m):
     admin = _make_client(_admin_user)
     created = admin.post(
         "/api/v1/auth",
-        json={"provider": "voicera_target", "auth": {"token": "tok-secret-1234"}},
+        json={"provider": "voicera_target.staging", "auth": {"token": "tok-secret-1234"}},
     )
     assert created.status_code == 201
-    assert admin.get("/api/v1/auth/voicera_target").json()["auth"]["token"] == (
+    assert admin.get("/api/v1/auth/voicera_target.staging").json()["auth"]["token"] == (
         "tok-secret-1234"
     )
-    masked = _make_client(_member_user).get("/api/v1/auth/voicera_target")
+    masked = _make_client(_member_user).get("/api/v1/auth/voicera_target.staging")
     token = masked.json()["auth"]["token"]
     assert token.startswith("*") and token.endswith("1234")
-    assert admin.delete("/api/v1/auth/voicera_target").status_code == 200
-    assert admin.get("/api/v1/auth/voicera_target").status_code == 404
+    assert admin.delete("/api/v1/auth/voicera_target.staging").status_code == 200
+    assert admin.get("/api/v1/auth/voicera_target.staging").status_code == 404
 
 
 @patch("app.routers.auth.auth_service.upsert_provider_auth", side_effect=_upsert)
@@ -261,6 +284,6 @@ def test_voicera_target_unknown_field_is_422(_upsert_m):
     client = _make_client(_admin_user)
     response = client.post(
         "/api/v1/auth",
-        json={"provider": "voicera_target", "auth": {"token": "x", "extra": "y"}},
+        json={"provider": "voicera_target.staging", "auth": {"token": "x", "extra": "y"}},
     )
     assert response.status_code == 422
