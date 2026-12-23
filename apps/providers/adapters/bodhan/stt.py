@@ -14,6 +14,7 @@ protocol Bodhan documents. This subclass only fixes what differs from OpenAI:
 
 from __future__ import annotations
 
+import os
 from typing import Any
 
 from loguru import logger
@@ -37,6 +38,15 @@ except ModuleNotFoundError as exc:  # pragma: no cover - runtime extra
         "websockets is required for BodhanSTTService. "
         'Install it with: pip install "pipecat-ai[openai]"'
     ) from exc
+
+
+# Audio goes to Bodhan in pieces of this many ms. Pipecat hands the service
+# 20 ms frames; its resampler groups them into ~70 ms appends, each its own
+# base64 encode, JSON message and TLS record: ~14 messages a second per call,
+# ~7,000 a second at 500 calls. 160 ms pieces cut that to ~6 per call (2.3x
+# fewer) and resample 8x less often. Whatever is buffered is sent before every
+# commit, so the end of a turn is not delayed. 0 = send each frame as it comes.
+SEND_CHUNK_MS = int(os.getenv("BODHAN_SEND_CHUNK_MS", "160"))
 
 
 class BodhanSTTService(OpenAIRealtimeSTTService):
@@ -66,6 +76,7 @@ class BodhanSTTService(OpenAIRealtimeSTTService):
         self._wire_language = wire
         self._catalog_model = model
         self._lookahead_ms = lookahead_ms
+        self._tx_buf = bytearray()
 
         logger.info(
             "Bodhan STT initialized | model={} language={} lookahead_ms={}",
@@ -96,6 +107,41 @@ class BodhanSTTService(OpenAIRealtimeSTTService):
                 exception=exc,
             )
             self._websocket = None
+
+    def _chunk_bytes(self) -> int:
+        rate = self.sample_rate or 16000
+        return max(0, SEND_CHUNK_MS) * rate // 1000 * 2
+
+    async def _send_audio(self, audio: bytes):
+        """Buffer pipeline audio and send it in ``SEND_CHUNK_MS`` pieces."""
+        size = self._chunk_bytes()
+        if size <= 0:
+            await super()._send_audio(audio)
+            return
+        self._tx_buf.extend(audio)
+        if len(self._tx_buf) >= size:
+            data = bytes(self._tx_buf)
+            self._tx_buf.clear()
+            await super()._send_audio(data)
+
+    async def _flush_audio(self) -> None:
+        if self._tx_buf:
+            data = bytes(self._tx_buf)
+            self._tx_buf.clear()
+            await super()._send_audio(data)
+
+    async def _commit_audio_buffer(self):
+        """Send the buffered tail first, so the committed turn is complete."""
+        await self._flush_audio()
+        await super()._commit_audio_buffer()
+
+    async def _clear_audio_buffer(self):
+        self._tx_buf.clear()
+        await super()._clear_audio_buffer()
+
+    async def _disconnect_websocket(self):
+        self._tx_buf.clear()
+        await super()._disconnect_websocket()
 
     async def _ws_send(self, message: dict):
         """Inject ``lookahead_ms`` into every transcription session.update."""
