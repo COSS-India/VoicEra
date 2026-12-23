@@ -253,6 +253,7 @@ services:
       # OpenAI Realtime transcription (indic_conformer, indic_transcribe).
       MODEL_SERVER_REALTIME_URL: ws://host.docker.internal:8100/v1/realtime
       MODEL_SERVER_URL: http://host.docker.internal:8100/v1
+      LLAMACPP_BASE_URL: http://host.docker.internal:8080/v1
     logging:
       driver: "json-file"
       options:

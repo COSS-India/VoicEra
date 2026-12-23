@@ -112,7 +112,7 @@ apps/providers/
 ├── readme.md
 ├── cloud/          22 vendor folders → provider_type=cloud
 ├── adapters/       bhashini · agrillm → provider_type=adapter
-├── local/          indic_conformer · indic_nemotron · indic_transcribe (STT) · higgs_tts · indic_mio · indic_orpheus · indic_parler · maya2_native · rumik_oss (TTS) → provider_type=local; _openai_speech.py is their shared TTS client
+├── local/          indic_conformer · indic_nemotron · indic_transcribe (STT) · higgs_tts · indic_mio · indic_orpheus · indic_parler · indic_tiny_tts · maya2_native · rumik_oss · sanotts (TTS) · llamacpp (LLM) → provider_type=local; _openai_speech.py is the shared TTS client for the HTTP slots
 └── tests/          5 test modules
 ```
 

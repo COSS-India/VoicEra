@@ -34,8 +34,8 @@ def _expected_provider_ids(annotated_union) -> set[str]:
 
 def test_union_variant_counts_match_registry():
     assert len(_union_variants(STTConfig)) == 16
-    assert len(_union_variants(TTSConfig)) == 22
-    assert len(_union_variants(LLMConfig)) == 11
+    assert len(_union_variants(TTSConfig)) == 24
+    assert len(_union_variants(LLMConfig)) == 12
     assert set(STT_CREATORS) == set(_expected_provider_ids(STTConfig))
     assert set(TTS_CREATORS) == set(_expected_provider_ids(TTSConfig))
     assert set(LLM_CREATORS) == set(_expected_provider_ids(LLMConfig))
@@ -798,6 +798,77 @@ def test_maya2_native_tts_registered(monkeypatch):
 
     marathi = TTS_CREATORS["maya2_native"](Maya2NativeTTSConfig(language="mr"))
     assert marathi._request_params("नमस्कार")["extra_body"] == {"language": "mr"}
+
+
+def test_sanotts_tts_registered(monkeypatch):
+    pytest.importorskip("pipecat")
+    from apps.providers.capabilities import model_ids
+    from apps.providers.local.sanotts.catalog import TTS_CAPABILITIES, _TTS_LANGS
+    from apps.providers.local.sanotts.config import SanottsTTSConfig
+    from apps.providers.local.sanotts.tts import SanottsTTSService
+    from apps.providers.scoped_settings import CAPABILITIES_KEY
+
+    monkeypatch.setenv("MODEL_SERVER_URL", "http://host.docker.internal:8100/v1")
+
+    schema = provider_schemas(Kind.TTS)["sanotts"]
+    assert schema["provider_type"] == ProviderType.LOCAL
+    assert schema["name"] == "sanoTTS"
+    assert "style" not in schema["fields"]
+    assert model_ids(TTS_CAPABILITIES)[0] in schema["fields"]["model"]["examples"]
+    assert len(schema["fields"]["language"]["language_codes"]["sanotts"]) == len(_TTS_LANGS)
+
+    settings = schema[CAPABILITIES_KEY]["sanotts"]["settings"]
+    assert "hi-nano" in settings["hi"]["voice"]["options"]
+    assert settings["en"]["voice"]["default"] == "heart-nano"
+
+    svc = TTS_CREATORS["sanotts"](SanottsTTSConfig(language="hi", voice="hi-nano"))
+    assert isinstance(svc, SanottsTTSService)
+    assert svc._request_params("नमस्ते")["extra_body"] == {"language": "hi"}
+
+
+def test_indic_tiny_tts_registered(monkeypatch):
+    pytest.importorskip("pipecat")
+    from apps.providers.capabilities import model_ids
+    from apps.providers.local.indic_tiny_tts.catalog import TTS_CAPABILITIES, TTS_VOICES
+    from apps.providers.local.indic_tiny_tts.config import IndicTinyTTSConfig
+    from apps.providers.local.indic_tiny_tts.tts import IndicTinyTTSService
+    from apps.providers.scoped_settings import CAPABILITIES_KEY
+
+    monkeypatch.setenv("MODEL_SERVER_URL", "http://host.docker.internal:8100/v1")
+
+    schema = provider_schemas(Kind.TTS)["indic_tiny_tts"]
+    assert schema["provider_type"] == ProviderType.LOCAL
+    assert schema["name"] == "Indic Tiny TTS"
+    assert "style" not in schema["fields"]
+    assert model_ids(TTS_CAPABILITIES)[0] in schema["fields"]["model"]["examples"]
+    assert schema["fields"]["language"]["language_codes"]["indic-tiny-tts"]["ta"] == "ta"
+
+    settings = schema[CAPABILITIES_KEY]["indic-tiny-tts"]["settings"]
+    assert settings["ta"]["voice"]["options"] == list(TTS_VOICES)
+    assert settings["ta"]["voice"]["default"] == "female"
+
+    svc = TTS_CREATORS["indic_tiny_tts"](IndicTinyTTSConfig(language="ta", voice="female"))
+    assert isinstance(svc, IndicTinyTTSService)
+    assert svc._request_params("வணக்கம்")["extra_body"] == {"language": "ta"}
+
+
+def test_llamacpp_llm_registered(monkeypatch):
+    pytest.importorskip("pipecat")
+    from apps.providers.local.llamacpp.catalog import DEFAULT_LLM_MODEL, resolve_base_url
+    from apps.providers.local.llamacpp.config import LlamaCppLLMConfig
+
+    monkeypatch.setenv("LLAMACPP_BASE_URL", "http://host.docker.internal:8080/v1")
+
+    schema = provider_schemas(Kind.LLM)["llamacpp"]
+    assert schema["provider_type"] == ProviderType.LOCAL
+    assert schema["name"] == "llama.cpp"
+    assert schema["secrets"] == []
+    assert DEFAULT_LLM_MODEL in schema["fields"]["model"]["examples"]
+    assert resolve_base_url() == "http://host.docker.internal:8080/v1"
+
+    svc = LLM_CREATORS["llamacpp"](LlamaCppLLMConfig())
+    assert svc is not None
+
 
 def test_indic_nemotron_stt_registered(monkeypatch):
     from apps.providers.capabilities import model_ids

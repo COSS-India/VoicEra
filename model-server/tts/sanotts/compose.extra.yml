@@ -1,0 +1,16 @@
+# CPU-only sanotts slot — no NVIDIA reservation.
+services:
+  tts:
+    deploy:
+      resources:
+        reservations:
+          devices: []
+    environment:
+      SANOTTS_HOST: ${SANOTTS_HOST:-0.0.0.0}
+      SANOTTS_MODEL_NAME: ${SANOTTS_MODEL_NAME:-sanotts}
+      SANOTTS_CACHE_DIR: ${SANOTTS_CACHE_DIR:-/root/.cache/huggingface/sanotts}
+      SANOTTS_DEFAULT_VOICE: ${SANOTTS_DEFAULT_VOICE:-heart-nano}
+      SANOTTS_THREADS: ${SANOTTS_THREADS:-1}
+      SANOTTS_LOG_LEVEL: ${SANOTTS_LOG_LEVEL:-INFO}
+      CUDA_VISIBLE_DEVICES: ""
+      HUGGING_FACE_HUB_TOKEN: ${TTS_HF_TOKEN:-${HF_TOKEN:-}}

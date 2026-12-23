@@ -1,0 +1,4 @@
+fastapi>=0.115
+uvicorn[standard]>=0.32
+numpy>=1.24
+sanotts[piper]>=0.7.1

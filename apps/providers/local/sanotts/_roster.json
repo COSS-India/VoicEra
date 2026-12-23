@@ -1,0 +1,232 @@
+{
+  "voices": [
+    {
+      "id": "ar",
+      "language": "ar",
+      "sample_rate": 22050
+    },
+    {
+      "id": "cs",
+      "language": "cs",
+      "sample_rate": 22050
+    },
+    {
+      "id": "cs-tiny",
+      "language": "cs",
+      "sample_rate": 22050
+    },
+    {
+      "id": "de",
+      "language": "de",
+      "sample_rate": 22050
+    },
+    {
+      "id": "de-nano",
+      "language": "de",
+      "sample_rate": 24000
+    },
+    {
+      "id": "de-tiny",
+      "language": "de",
+      "sample_rate": 22050
+    },
+    {
+      "id": "amy",
+      "language": "en",
+      "sample_rate": 22050
+    },
+    {
+      "id": "amy-1p1m",
+      "language": "en",
+      "sample_rate": 22050
+    },
+    {
+      "id": "amy-1p8m",
+      "language": "en",
+      "sample_rate": 22050
+    },
+    {
+      "id": "amy-nano",
+      "language": "en",
+      "sample_rate": 24000
+    },
+    {
+      "id": "en-hfc-26k",
+      "language": "en",
+      "sample_rate": 24000
+    },
+    {
+      "id": "heart",
+      "language": "en",
+      "sample_rate": 24000
+    },
+    {
+      "id": "heart-2p27m",
+      "language": "en",
+      "sample_rate": 24000
+    },
+    {
+      "id": "heart-nano",
+      "language": "en",
+      "sample_rate": 24000
+    },
+    {
+      "id": "hfc",
+      "language": "en",
+      "sample_rate": 22050
+    },
+    {
+      "id": "hfc-nano",
+      "language": "en",
+      "sample_rate": 24000
+    },
+    {
+      "id": "kristin",
+      "language": "en",
+      "sample_rate": 22050
+    },
+    {
+      "id": "kristin-nano",
+      "language": "en",
+      "sample_rate": 24000
+    },
+    {
+      "id": "es",
+      "language": "es",
+      "sample_rate": 22050
+    },
+    {
+      "id": "es-nano",
+      "language": "es",
+      "sample_rate": 24000
+    },
+    {
+      "id": "es-tiny",
+      "language": "es",
+      "sample_rate": 22050
+    },
+    {
+      "id": "fr",
+      "language": "fr",
+      "sample_rate": 22050
+    },
+    {
+      "id": "fr-nano",
+      "language": "fr",
+      "sample_rate": 24000
+    },
+    {
+      "id": "hi-nano",
+      "language": "hi",
+      "sample_rate": 24000
+    },
+    {
+      "id": "id",
+      "language": "id",
+      "sample_rate": 22050
+    },
+    {
+      "id": "id-nano",
+      "language": "id",
+      "sample_rate": 24000
+    },
+    {
+      "id": "it",
+      "language": "it",
+      "sample_rate": 22050
+    },
+    {
+      "id": "it-nano",
+      "language": "it",
+      "sample_rate": 24000
+    },
+    {
+      "id": "it-tiny",
+      "language": "it",
+      "sample_rate": 22050
+    },
+    {
+      "id": "ne-nano",
+      "language": "ne",
+      "sample_rate": 24000
+    },
+    {
+      "id": "pt",
+      "language": "pt",
+      "sample_rate": 22050
+    },
+    {
+      "id": "pt-tiny",
+      "language": "pt",
+      "sample_rate": 22050
+    },
+    {
+      "id": "ro",
+      "language": "ro",
+      "sample_rate": 22050
+    },
+    {
+      "id": "ro-tiny",
+      "language": "ro",
+      "sample_rate": 22050
+    },
+    {
+      "id": "ru",
+      "language": "ru",
+      "sample_rate": 22050
+    },
+    {
+      "id": "ru-nano",
+      "language": "ru",
+      "sample_rate": 24000
+    },
+    {
+      "id": "ru-tiny",
+      "language": "ru",
+      "sample_rate": 22050
+    },
+    {
+      "id": "tr",
+      "language": "tr",
+      "sample_rate": 22050
+    },
+    {
+      "id": "tr-tiny",
+      "language": "tr",
+      "sample_rate": 22050
+    },
+    {
+      "id": "vi",
+      "language": "vi",
+      "sample_rate": 22050
+    },
+    {
+      "id": "vi-nano",
+      "language": "vi",
+      "sample_rate": 24000
+    },
+    {
+      "id": "zh",
+      "language": "zh",
+      "sample_rate": 22050
+    }
+  ],
+  "default_voice": {
+    "ar": "ar",
+    "cs": "cs",
+    "de": "de-nano",
+    "en": "heart-nano",
+    "es": "es-nano",
+    "fr": "fr-nano",
+    "hi": "hi-nano",
+    "id": "id-nano",
+    "it": "it-nano",
+    "ne": "ne-nano",
+    "pt": "pt",
+    "ro": "ro",
+    "ru": "ru-nano",
+    "tr": "tr",
+    "vi": "vi-nano",
+    "zh": "zh"
+  }
+}

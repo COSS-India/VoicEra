@@ -15,6 +15,8 @@ Six models can fill the TTS slot. They differ in backbone, in how a voice is cho
 | `rumik-oss-1` | Rumik OSS-1 3B | `ready` | 24000 | `pcm` | any of four voices, in any language |
 | `higgs-tts-3` | Boson AI Higgs TTS 3 4B | `ready` | 24000 | `pcm` | five reference voices, plus fixed control tags |
 | `maya2-native` | Maya Research Maya 2 Native | `ready` | 24000 | `pcm`, also `wav`/`mp3`/`opus`/`flac` | one of 20 named voices, each with its trained languages |
+| `sanotts` | ampixa sanoTTS | `ready` | 24000 | `pcm` | per-language packaged voices |
+| `indic-tiny-tts` | Indic Tiny TTS Tamil | `ready` | 24000 | `pcm` | `female` / `male` |
 | `omnivoice` | k2-fsa OmniVoice 0.6B | `planned` | — | — | cloning |
 
 Set the one you want with `TTS_MODEL` in `model-server/.env`. Statuses are from `model-server/models.yaml`.
@@ -191,15 +193,25 @@ Upstream is pinned to a commit in `requirements.txt`, because `server.py` overri
 
 `fetch.sh` downloads the release, Mimi and the ECAPA speaker encoder (~5.5 GB) into `models/` before the build, so the slot runs airgapped. ECAPA is only for cloning, which is disabled, but upstream's loader requires it.
 
+## sanotts
+
+[ampixa/sanoTTS](https://huggingface.co/ampixa/sanoTTS): CPU-only NumPy synthesis. Sixteen languages with packaged voices (`ar cs de en es fr hi id it ne pt ro ru tr vi zh`). Voices download into `SANOTTS_CACHE_DIR` on first use; optional `HF_TOKEN` for Hub rate limits.
+
+`compose.extra.yml` clears GPU reservations — this slot is CPU-only. The agent provider sends `language` on every request; each voice belongs to one language.
+
+## indic-tiny-tts
+
+[sulabhkatiyar/indic-tiny-tts-tamil](https://huggingface.co/sulabhkatiyar/indic-tiny-tts-tamil): CPU ONNX Runtime synthesis, Tamil only, 24 kHz. Voices: `female` (default) and `male`. `fetch.sh` downloads the snapshot into `models/tamil`. `compose.extra.yml` clears GPU reservations. The agent provider sends `language=ta` on every request.
+
 ## Format negotiation
 
 The models in this slot disagree on the wire, and none of them is wrong:
 
-| | Indic Parler | Indic-Mio | Orpheus | Rumik OSS-1 | Higgs TTS 3 | Maya 2 Native |
-| --- | --- | --- | --- | --- | --- | --- |
-| sample rate | 44,100 Hz | 44,100 Hz | 24,000 Hz | 24,000 Hz | 24,000 Hz | 24,000 Hz |
-| sample width | float32 | float32 (16-bit on request) | signed 16-bit | signed 16-bit | signed 16-bit | signed 16-bit |
-| format name | `pcm_f32le` | `pcm_f32le` | `pcm` | `pcm` | `pcm` | `pcm` |
+| | Indic Parler | Indic-Mio | Orpheus | Rumik OSS-1 | Higgs TTS 3 | Maya 2 Native | sanoTTS | Indic Tiny TTS |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| sample rate | 44,100 Hz | 44,100 Hz | 24,000 Hz | 24,000 Hz | 24,000 Hz | 24,000 Hz | 24,000 Hz (22,050 for some piper voices) | 24,000 Hz |
+| sample width | float32 | float32 (16-bit on request) | signed 16-bit | signed 16-bit | signed 16-bit | signed 16-bit | signed 16-bit | signed 16-bit |
+| format name | `pcm_f32le` | `pcm_f32le` | `pcm` | `pcm` | `pcm` | `pcm` | `pcm` | `pcm` |
 
 OpenAI's `response_format` vocabulary is `mp3`, `opus`, `aac`, `flac`, `wav`, `pcm` — so Orpheus, Rumik, Higgs and Maya are the compliant ones, and `pcm_f32le` is an extension Indic Parler serves because float32 is what its engine produces. Two models agreeing is not the same as the question going away: the client still decodes by what the response declares, never by which model it thinks it reached.
 

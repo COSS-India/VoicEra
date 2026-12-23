@@ -1,0 +1,55 @@
+# Optional llama.cpp OpenAI-compatible LLM on **CPU** (profile: llamacpp).
+#
+# Keeps the GPU for Indic Nemotron STT only; Qwen runs quantized on CPU.
+# Parallel slots + continuous batching (llama-server defaults: -np auto=4,
+# --cont-batching on). Voice target is 32 concurrent turns, so set -np >= 32.
+#
+#   export LLAMACPP_GGUF=/path/to/qwen2.5-1.5b-instruct-q4_k_m.gguf
+#   docker compose -f docker-compose.yaml -f docker-compose.llamacpp.yaml --profile llamacpp up -d llamacpp
+#
+# Env (all optional except LLAMACPP_GGUF):
+#   LLAMACPP_PARALLEL  server slots (-np), default 32
+#   LLAMACPP_THREADS   decode threads (-t), default 28 (physical cores minus TTS headroom)
+#   LLAMACPP_THREADS_BATCH  prompt/batch threads (-tb), default same as threads
+#   LLAMACPP_CTX       **total** -c when -np is set (split across slots). Default
+#                      131072 = 32 slots × 4096 tokens/slot. 4096 total would
+#                      leave only ~128 tokens per slot and truncate voice prompts.
+#
+# Agent LLM: provider ``llamacpp``, model ``qwen2.5-1.5b-instruct`` (match --alias).
+# Runtime: ``LLAMACPP_BASE_URL=http://host.docker.internal:8080/v1`` (default in provider).
+
+services:
+  llamacpp:
+    profiles: ["llamacpp"]
+    image: ghcr.io/ggml-org/llama.cpp:server
+    container_name: voicera_llamacpp
+    restart: unless-stopped
+    ports:
+      - "${LLAMACPP_PORT:-8080}:8080"
+    volumes:
+      - ${LLAMACPP_GGUF:?Set LLAMACPP_GGUF to a .gguf file on the host}:/model.gguf:ro
+    command:
+      - -m
+      - /model.gguf
+      - --host
+      - "0.0.0.0"
+      - --port
+      - "8080"
+      # CPU-only inference (no layers on GPU).
+      - -ngl
+      - "0"
+      - -t
+      - "${LLAMACPP_THREADS:-28}"
+      - -tb
+      - "${LLAMACPP_THREADS_BATCH:-28}"
+      # With explicit -np, -c is the shared total; llama.cpp divides it by n_slots.
+      - -c
+      - "${LLAMACPP_CTX:-131072}"
+      # Match ~32 concurrent voice turns (auto -np is 4 on this image).
+      - -np
+      - "${LLAMACPP_PARALLEL:-32}"
+      # Continuous / dynamic batching across slots (default on; set explicitly).
+      - --cont-batching
+      - --alias
+      - "${LLAMACPP_MODEL_ALIAS:-qwen2.5-1.5b-instruct}"
+    # No GPU reservation — STT uses the card.

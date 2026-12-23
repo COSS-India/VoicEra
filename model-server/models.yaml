@@ -247,6 +247,37 @@ tts:
       cloning is supported upstream and disabled here (MAYA_VOICE_CLONING).
       Not yet run on hardware.
 
+  - id: sanotts
+    name: ampixa sanoTTS
+    status: ready
+    runtime: numpy
+    sample_rate: 24000
+    audio_format: pcm
+    streaming: true
+    voice: {presets: from-roster, free_text_description: false, cloning: false}
+    languages: [ar, cs, de, en, es, fr, hi, id, it, ne, pt, ro, ru, tr, vi, zh]
+    notes: >-
+      CPU-only NumPy inference; voices download from ampixa/sanoTTS on first use.
+      Each voice belongs to one language; the client sends `language` so the
+      server can default the voice. Most nano voices are 24 kHz; piper-backed
+      voices may be 22.05 kHz (reported in X-Sample-Rate).
+
+  - id: indic-tiny-tts
+    name: Indic Tiny TTS Tamil
+    status: ready
+    runtime: onnx
+    sample_rate: 24000
+    audio_format: pcm
+    streaming: true
+    license: cc-by-4.0
+    voice: {presets: [female, male], free_text_description: false, cloning: false}
+    languages: [ta]
+    notes: >-
+      CPU ONNX Runtime synthesis of sulabhkatiyar/indic-tiny-tts-tamil
+      (22.5M params). fetch.sh downloads the snapshot into models/tamil.
+      Voices are female (default) and male. compose.extra.yml clears GPU
+      reservations. The client sends language=ta on every request.
+
   - id: omnivoice
     name: k2-fsa OmniVoice 0.6B
     status: planned
