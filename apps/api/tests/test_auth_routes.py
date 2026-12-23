@@ -30,6 +30,14 @@ def _member_user() -> dict[str, Any]:
     }
 
 
+def _bot_user() -> dict[str, Any]:
+    return {
+        "email": "bot@voicera.internal",
+        "org_id": "org-1",
+        "role": "admin",
+    }
+
+
 def _upsert(org_id: str, provider: str, auth_body: dict[str, Any]) -> dict[str, Any]:
     from app.services.provider_auth_catalog import validate_auth_payload
 
@@ -269,14 +277,97 @@ def test_voicera_target_store_read_mask_delete(_delete_m, _get_m, _upsert_m):
         json={"provider": "voicera_target.staging", "auth": {"token": "tok-secret-1234"}},
     )
     assert created.status_code == 201
-    assert admin.get("/api/v1/auth/voicera_target.staging").json()["auth"]["token"] == (
-        "tok-secret-1234"
-    )
+    created_token = created.json()["auth"]["token"]
+    assert created_token.startswith("*") and created_token.endswith("1234")
+    admin_token = admin.get("/api/v1/auth/voicera_target.staging").json()["auth"]["token"]
+    assert admin_token.startswith("*") and admin_token.endswith("1234")
     masked = _make_client(_member_user).get("/api/v1/auth/voicera_target.staging")
     token = masked.json()["auth"]["token"]
     assert token.startswith("*") and token.endswith("1234")
     assert admin.delete("/api/v1/auth/voicera_target.staging").status_code == 200
     assert admin.get("/api/v1/auth/voicera_target.staging").status_code == 404
+
+
+@patch("app.routers.auth.auth_service.upsert_provider_auth", side_effect=_upsert)
+@patch("app.routers.auth.auth_service.get_provider_auth", side_effect=_get)
+def test_voicera_target_bot_user_gets_masked_token(_get_m, _upsert_m):
+    admin = _make_client(_admin_user)
+    admin.post(
+        "/api/v1/auth",
+        json={"provider": "voicera_target.staging", "auth": {"token": "tok-secret-1234"}},
+    )
+    bot = _make_client(_bot_user)
+    token = bot.get("/api/v1/auth/voicera_target.staging").json()["auth"]["token"]
+    assert token.startswith("*") and token.endswith("1234")
+
+
+@patch("app.routers.auth.auth_service.upsert_provider_auth", side_effect=_upsert)
+@patch("app.routers.auth.auth_service.get_provider_auth", side_effect=_get)
+def test_non_voicera_target_still_unmasked_for_admin(_get_m, _upsert_m):
+    admin = _make_client(_admin_user)
+    created = admin.post(
+        "/api/v1/auth",
+        json={"provider": "openai", "auth": {"api_key": "sk-admin-key-5678"}},
+    )
+    assert created.status_code == 201
+    assert created.json()["auth"]["api_key"] == "sk-admin-key-5678"
+    fetched = admin.get("/api/v1/auth/openai")
+    assert fetched.status_code == 200
+    assert fetched.json()["auth"]["api_key"] == "sk-admin-key-5678"
+
+
+@patch("app.auth.settings.INTERNAL_API_KEY", "internal-secret")
+@patch("app.routers.auth.auth_service.upsert_provider_auth", side_effect=_upsert)
+@patch("app.routers.auth.auth_service.get_provider_auth", side_effect=_get)
+def test_internal_auth_returns_full_token_with_api_key(_get_m, _upsert_m):
+    admin = _make_client(_admin_user)
+    admin.post(
+        "/api/v1/auth",
+        json={"provider": "voicera_target.staging", "auth": {"token": "tok-secret-1234"}},
+    )
+    response = admin.get(
+        "/api/v1/auth/internal/voicera_target.staging",
+        params={"org_id": "org-1"},
+        headers={"X-API-Key": "internal-secret"},
+    )
+    assert response.status_code == 200
+    assert response.json()["auth"]["token"] == "tok-secret-1234"
+
+
+@patch("app.auth.settings.INTERNAL_API_KEY", "internal-secret")
+@patch("app.routers.auth.auth_service.get_provider_auth", side_effect=_get)
+def test_internal_auth_rejects_missing_or_wrong_api_key(_get_m):
+    client = _make_client(_admin_user)
+    no_header = client.get(
+        "/api/v1/auth/internal/voicera_target.staging",
+        params={"org_id": "org-1"},
+    )
+    assert no_header.status_code == 401
+    wrong_key = client.get(
+        "/api/v1/auth/internal/voicera_target.staging",
+        params={"org_id": "org-1"},
+        headers={"X-API-Key": "wrong-key"},
+    )
+    assert wrong_key.status_code == 401
+
+
+@patch("app.auth.settings.INTERNAL_API_KEY", "internal-secret")
+@patch("app.routers.auth.auth_service.get_provider_auth", side_effect=_get)
+def test_internal_auth_404_unknown_or_missing(_get_m):
+    client = _make_client(_admin_user)
+    headers = {"X-API-Key": "internal-secret"}
+    unknown = client.get(
+        "/api/v1/auth/internal/voicera_target.A",
+        params={"org_id": "org-1"},
+        headers=headers,
+    )
+    assert unknown.status_code == 404
+    missing = client.get(
+        "/api/v1/auth/internal/voicera_target.staging",
+        params={"org_id": "org-1"},
+        headers=headers,
+    )
+    assert missing.status_code == 404
 
 
 @patch("app.routers.auth.auth_service.upsert_provider_auth", side_effect=_upsert)

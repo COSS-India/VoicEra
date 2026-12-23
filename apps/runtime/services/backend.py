@@ -343,6 +343,28 @@ class BackendClient:
             raise BackendError(f"Invalid auth payload for provider '{provider}'")
         return auth
 
+    async def get_provider_auth_internal(
+        self,
+        provider: str,
+        org_id: str,
+    ) -> dict[str, Any]:
+        """Read decrypted auth secrets for ``provider`` via the X-API-Key-only internal route."""
+        internal_api_key = os.getenv("INTERNAL_API_KEY", "")
+        if not internal_api_key:
+            raise BackendError("INTERNAL_API_KEY is not configured")
+        url = f"{self._base()}/auth/internal/{quote(provider, safe='')}"
+        headers = {"X-API-Key": internal_api_key, "Accept": "application/json"}
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            response = await client.get(url, headers=headers, params={"org_id": org_id})
+        if response.status_code >= 400:
+            raise BackendError(
+                f"GET auth/internal/{provider} for org {org_id} failed ({response.status_code})"
+            )
+        auth = response.json().get("auth")
+        if not isinstance(auth, dict):
+            raise BackendError(f"Invalid auth payload for provider '{provider}'")
+        return auth
+
     async def notify_campaign_call_status(
         self,
         org_id: str,
