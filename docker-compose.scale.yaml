@@ -31,6 +31,10 @@ services:
       - "${RUNTIME_HOST_PORT:-7860}:7860"
     volumes:
       - ./apps/runtime/lb/nginx.conf:/etc/nginx/nginx.conf:ro
+    # Same network as the runtime replicas and the frontend; on the project's
+    # default network nginx cannot resolve "runtime" and every call gets a 502.
+    networks:
+      - app-network
     ulimits:
       nofile:
         soft: 65535
