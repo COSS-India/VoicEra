@@ -33,7 +33,7 @@ TARGET = Target(
     api_base_url=BASE + "/",
     org_id="org_123",
     agent_id="agent_456",
-    token_ref="voicera_target",
+    token_ref="voicera_target.staging-agent",
 )
 
 
@@ -58,7 +58,7 @@ class FakeBackend:
         self.auth = {"token": TOKEN} if auth is None else auth
         self.calls: list[tuple[str, str]] = []
 
-    async def get_provider_auth(self, provider: str, org_id: str) -> dict:
+    async def get_provider_auth_internal(self, provider: str, org_id: str) -> dict:
         self.calls.append((provider, org_id))
         if isinstance(self.auth, Exception):
             raise self.auth
@@ -347,13 +347,26 @@ async def test_missing_org_id(
     assert backend.calls == []
 
 
+@pytest.mark.parametrize("bad_ref", ["voicera_target.other", "voicera_target"])
+async def test_mismatched_token_ref_refused_before_token_read(bad_ref: str) -> None:
+    backend, store = FakeBackend(), FakeStore()
+    bad_target = TARGET.model_copy(update={"token_ref": bad_ref})
+    with pytest.raises(
+        TargetRefusedError,
+        match=r"Target staging-agent must use token_ref voicera_target\.staging-agent",
+    ) as e:
+        await TargetClient.open(bad_target, make_config(), store=store, backend=backend)
+    assert backend.calls == [] and store.entries == []
+    assert_no_token(e.value)
+
+
 async def test_token_read_from_provider_auth_of_eval_org() -> None:
     backend = FakeBackend()
     client = await TargetClient.open(
         TARGET, make_config(), store=FakeStore(), backend=backend
     )
     await client.aclose()
-    assert backend.calls == [("voicera_target", "eval_org")]
+    assert backend.calls == [("voicera_target.staging-agent", "eval_org")]
 
 
 @pytest.mark.parametrize("auth", [{}, {"token": ""}, {"token": None}, {"other": TOKEN}])
@@ -367,7 +380,9 @@ async def test_missing_token(auth: dict) -> None:
 
 async def test_backend_error_text_not_echoed() -> None:
     backend = FakeBackend(BackendError(f"secret detail {TOKEN}"))
-    with pytest.raises(TargetApiError, match="voicera_target.*eval_org") as e:
+    with pytest.raises(
+        TargetApiError, match=r"voicera_target\.staging-agent.*eval_org"
+    ) as e:
         await TargetClient.open(
             TARGET, make_config(), store=FakeStore(), backend=backend
         )

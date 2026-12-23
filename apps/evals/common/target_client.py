@@ -27,6 +27,11 @@ _UUID_RE = re.compile(
 )
 
 
+def token_ref_for(target_id: str) -> str:
+    """Provider-auth entry name for one target's bearer token."""
+    return f"voicera_target.{target_id}"
+
+
 def _check_call_id(call_id: str) -> str:
     # ponytail: validated UUID needs no URL-escaping
     if not isinstance(call_id, str) or not _UUID_RE.match(call_id):
@@ -45,7 +50,7 @@ async def _read_token(target: Target, backend: Any) -> str:
     if not org:
         raise TargetApiError("EVAL_ORG_ID is not set")
     try:
-        auth = await backend.get_provider_auth(target.token_ref, org)
+        auth = await backend.get_provider_auth_internal(target.token_ref, org)
     except BackendError:
         raise TargetApiError(
             f"Cannot read provider auth {target.token_ref} for org {org}"
@@ -103,6 +108,11 @@ class TargetClient:
     ) -> TargetClient:
         """Check the allow-list, read the token, and build the client."""
         check_target(target, config.allowlist)
+        expected_ref = token_ref_for(target.target_id)
+        if target.token_ref != expected_ref:
+            raise TargetRefusedError(
+                f"Target {target.target_id} must use token_ref {expected_ref}"
+            )
         token = await _read_token(target, backend or backend_client)
         http = httpx.AsyncClient(
             base_url=target.api_base_url.rstrip("/") + "/api/v1",

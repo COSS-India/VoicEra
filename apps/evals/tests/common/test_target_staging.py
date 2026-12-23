@@ -1,7 +1,7 @@
 """Opt-in test against a real staging API. Run with ``-m staging`` and EVAL_STAGING_TARGET.
 
 EVAL_STAGING_TARGET is the path to a Target JSON file. The target must be on the
-allow-list, EVAL_ORG_ID must be set, and the org needs a ``voicera_target`` token.
+allow-list, EVAL_ORG_ID must be set, and the org needs a ``voicera_target.<target_id>`` token.
 """
 
 from __future__ import annotations

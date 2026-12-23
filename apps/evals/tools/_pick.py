@@ -73,32 +73,35 @@ async def resolve_agent_and_call(
 
 
 class TokenAlreadyStored(Exception):
-    """`voicera_target` is already saved in this org; storing would overwrite it."""
+    """`voicera_target.<target_id>` is already saved in this org; storing would overwrite it."""
 
 
-async def store_target_token(api: httpx.AsyncClient, token: str) -> None:
-    """Save `token` as provider auth `voicera_target`; remove it again if anything fails.
+async def store_target_token(
+    api: httpx.AsyncClient, token: str, target_id: str
+) -> None:
+    """Save `token` as provider auth `voicera_target.<target_id>`; remove it again if anything fails.
 
     `api` is logged in to the eval instance, base URL ending in /api/v1.
     """
-    check = await api.get("/auth/voicera_target")
-    print("1a. existing voicera_target ->", check.status_code)
+    from apps.evals.common.target_client import token_ref_for
+
+    name = token_ref_for(target_id)
+    check = await api.get(f"/auth/{name}")
+    print(f"1a. existing {name} ->", check.status_code)
     if check.status_code == 200:
         raise TokenAlreadyStored(
-            "voicera_target is already saved in this org; these tools would overwrite it. "
+            f"{name} is already saved in this org; these tools would overwrite it. "
             "Remove it in the dashboard or use another org."
         )
     if check.status_code != 404:
         check.raise_for_status()
     try:
-        r = await api.post(
-            "/auth", json={"provider": "voicera_target", "auth": {"token": token}}
-        )
-        print("1. store voicera_target ->", r.status_code)
+        r = await api.post("/auth", json={"provider": name, "auth": {"token": token}})
+        print(f"1. store {name} ->", r.status_code)
         r.raise_for_status()
     except BaseException:
         try:
-            await api.delete("/auth/voicera_target")
+            await api.delete(f"/auth/{name}")
         except httpx.HTTPError:
             pass
         raise

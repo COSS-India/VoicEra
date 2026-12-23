@@ -1,7 +1,7 @@
 """Hands-on: TargetClient against STAGING, with the local stack as the eval instance.
 
 The local stack (`make application-up`) holds the staging token as provider auth
-`voicera_target`, the way the real eval instance will. Staging is only the target.
+`voicera_target.staging`, the way the real eval instance will. Staging is only the target.
 
 Run from the voicERA repo root:
     make evals-target-staging [CALL_ID=...] [AGENT_ID=...]
@@ -34,6 +34,7 @@ from apps.evals.tools._pick import (
 LOCAL = os.environ.get("LOCAL_API_URL", "http://localhost:8000")
 STAGING = os.environ.get("STAGING_URL", "https://staging.voicera.world").rstrip("/")
 STAGING_HOST = urlsplit(STAGING).netloc
+TARGET_ID = "staging"
 
 
 def env_value(key: str) -> str:
@@ -55,7 +56,7 @@ async def login(base: str, who: str) -> tuple[str, str]:
 async def store_staging_token(
     call_id: str | None, agent_id: str | None
 ) -> tuple[str, str, str, str | None, str]:
-    """Staging login gives the target token; local login stores it as voicera_target."""
+    """Staging login gives the target token; local login stores it as voicera_target.staging."""
     s_token, s_org = await login(STAGING, "STAGING")
     async with httpx.AsyncClient(
         base_url=STAGING + "/api/v1",
@@ -68,7 +69,7 @@ async def store_staging_token(
     async with httpx.AsyncClient(
         base_url=LOCAL + "/api/v1", timeout=20, headers={"Authorization": f"Bearer {l_token}"}
     ) as api:
-        await store_target_token(api, s_token)
+        await store_target_token(api, s_token, TARGET_ID)
     return s_org, l_org, agent_id, call_id, l_token
 
 
@@ -111,9 +112,14 @@ async def exercise(client, call_id: str | None) -> None:
 async def main(call_id: str | None, agent_id: str | None) -> None:
     from apps.evals.common.config import AllowEntry, AllowList, load_config
     from apps.evals.common.storage import EXTCALLS, open_store
-    from apps.evals.common.target_client import TargetClient, TargetRefusedError
+    from apps.evals.common.target_client import (
+        TargetClient,
+        TargetRefusedError,
+        token_ref_for,
+    )
     from apps.evals.contracts import Target
 
+    token_ref = token_ref_for(TARGET_ID)
     s_org, l_org, agent_id, call_id, l_token = await store_staging_token(call_id, agent_id)
     try:
         os.environ["API_BASE_URL"] = LOCAL + "/api/v1"  # eval instance = local stack
@@ -127,13 +133,13 @@ async def main(call_id: str | None, agent_id: str | None) -> None:
         store = open_store()
 
         target = Target(
-            target_id="staging",
+            target_id=TARGET_ID,
             label="Staging",
             runtime_ws_base=f"wss://{STAGING_HOST}",
             api_base_url=STAGING,
             org_id=s_org,
             agent_id=agent_id,
-            token_ref="voicera_target",
+            token_ref=token_ref,
         )
         cfg = load_config()
         try:
@@ -162,10 +168,10 @@ async def main(call_id: str | None, agent_id: str | None) -> None:
     finally:
         async with httpx.AsyncClient(base_url=LOCAL + "/api/v1") as api:
             r = await api.delete(
-                "/auth/voicera_target",
+                f"/auth/{token_ref}",
                 headers={"Authorization": f"Bearer {l_token}"},
             )
-        print("8. voicera_target removed ->", r.status_code)
+        print(f"8. {token_ref} removed ->", r.status_code)
 
 
 if __name__ == "__main__":
