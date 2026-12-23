@@ -108,7 +108,7 @@ Only **secret** fields are stored in `ProviderAuth`; the whole `auth` object is 
 | GET | `/auth/{provider}` | Bearer — stored auth (members see masked secrets) |
 | DELETE | `/auth/{provider}` | Bearer (`admin` or `super_admin`) |
 
-`voicera_target` (secret `token`) holds the bearer token the Eval Agent uses for a target VoicEra API; it is not listed in `/auth/catalog`.
+`voicera_target.<target_id>` (secret `token`) holds the bearer token the Eval Agent uses for one target VoicEra API (one entry per target); it is not listed in `/auth/catalog`.
 
 Collections: `Organizations`, `Users`, `Memberships`, `ProviderAuth`, `Agents`,
 `PhoneNumbers`, `CallLogs`, `Campaigns`, `QueuedRuns`, `KnowledgeDocuments`
