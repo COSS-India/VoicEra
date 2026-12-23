@@ -24,6 +24,10 @@ each after the bot has finished speaking, and measures what a caller hears:
                   (the runtime sends audio at playback speed, so that is when a
                   caller hears the bot stop); "kept talking" counts replies
                   still playing 3 s later.
+  transcripts     with --wer, the final user transcripts the runtime sends to
+                  the browser (RTVI user-transcription) are scored against each
+                  clip's known text: word error rate over all lines spoken.
+                  Only meaningful against a real STT.
 
 Levels run one after another. At each level N callers start, spread over the
 settle period, then every call that starts in the measured window counts.
@@ -49,6 +53,7 @@ import json
 import multiprocessing as mp
 import os
 import random
+import re
 import time
 import urllib.request
 
@@ -284,6 +289,7 @@ async def one_call(cfg, clips, rng, stop_at):
         "replies": [],
         "no_reply": [],
         "barge": [],  # (time, seconds until the bot went quiet, or None)
+        "heard": [],  # per spoken line: time, expected text, final transcripts
         "segments": [],
         "client_late": 0,
     }
@@ -305,6 +311,15 @@ async def one_call(cfg, clips, rng, stop_at):
                     kind, audio, rate, ch = dec_frame(bytes(msg))
                     if kind == "audio" and audio:
                         bot.chunk(time.time(), len(audio) / 2 / (rate or RATE) / (ch or 1))
+                    elif (
+                        kind == "message"
+                        and isinstance(audio, dict)
+                        and audio.get("type") == "user-transcription"
+                        and rec["heard"]
+                    ):
+                        data = audio.get("data") or {}
+                        if data.get("final") and data.get("text"):
+                            rec["heard"][-1]["got"].append(str(data["text"]))
         except Exception:
             pass
         finally:
@@ -359,7 +374,8 @@ async def one_call(cfg, clips, rng, stop_at):
                 ):
                     # Talk over the bot's reply with the next line.
                     rec["replies"].append((first, first - utt_end))
-                    utt = clips[turn % len(clips)][1]
+                    meta, utt = clips[turn % len(clips)]
+                    rec["heard"].append({"t": wall, "expected": meta.get("text", ""), "got": []})
                     pos, turn, phase = 0, turn + 1, "speak"
                     barge_after, barge_t = None, wall
                 elif first is not None and bot.done_after(mark, wall):
@@ -380,7 +396,8 @@ async def one_call(cfg, clips, rng, stop_at):
                         break
                     pause_until = wall + rng.uniform(0.3, 0.8)
             elif phase == "pause" and wall >= pause_until:
-                utt = clips[turn % len(clips)][1]
+                meta, utt = clips[turn % len(clips)]
+                rec["heard"].append({"t": wall, "expected": meta.get("text", ""), "got": []})
                 pos, turn, phase = 0, turn + 1, "speak"
 
             next_t += FRAME_MS / 1000
@@ -448,6 +465,38 @@ def worker(args):
 # --------------------------------------------------------------------------
 # run
 # --------------------------------------------------------------------------
+
+
+_PUNCT = re.compile(r"[\"'.,!?;:()\[\]{}\-\u0964\u0965\u2018\u2019\u201c\u201d]")
+
+
+def _words(text):
+    return _PUNCT.sub(" ", text.lower()).split()
+
+
+def _edits(ref, hyp):
+    """Word-level Levenshtein distance."""
+    prev = list(range(len(hyp) + 1))
+    for i, r in enumerate(ref, 1):
+        cur = [i] + [0] * len(hyp)
+        for j, h in enumerate(hyp, 1):
+            cur[j] = min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (r != h))
+        prev = cur
+    return prev[-1]
+
+
+def wer(heard):
+    """(word error rate, lines scored, lines with no transcript) over ``heard``."""
+    edits = ref_words = empty = 0
+    for h in heard:
+        ref = _words(h["expected"])
+        if not ref:
+            continue
+        hyp = _words(" ".join(h["got"]))
+        empty += not hyp
+        edits += _edits(ref, hyp)
+        ref_words += len(ref)
+    return (edits / ref_words if ref_words else None), len(heard), empty
 
 
 def pct(xs, p):
@@ -564,6 +613,10 @@ def run(a):
             client,
         )
         print(" ".join(str(c).rjust(w) for c, w in zip(row, widths, strict=True)), flush=True)
+        if a.wer:
+            rate, lines, empty = wer([h for r in allrec for h in r["heard"] if inwin(h["t"])])
+            shown = "-" if rate is None else f"{rate * 100:.1f}%"
+            print(f"       transcripts: WER {shown} over {lines} lines, {empty} with no transcript")
         if errs:
             from collections import Counter
 
@@ -623,6 +676,11 @@ def main():
         type=float,
         default=0.0,
         help="share of bot replies the caller talks over (0-1)",
+    )
+    r.add_argument(
+        "--wer",
+        action="store_true",
+        help="score final user transcripts against the clips' text (real STT only)",
     )
     r.add_argument("--out")
     a = ap.parse_args()
