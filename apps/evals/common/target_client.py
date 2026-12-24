@@ -17,7 +17,7 @@ from loguru import logger
 
 from apps.evals.common.config import EvalConfig
 from apps.evals.common.extcall_log import external_call
-from apps.evals.common.safety import TargetRefusedError, check_target
+from apps.evals.common.safety import TargetRefusedError, check_target, run_target
 from apps.evals.contracts import Target
 from apps.runtime.services.backend import BackendError, backend_client
 
@@ -56,6 +56,23 @@ async def _read_token(target: Target, backend: Any) -> str:
             f"Provider auth {target.token_ref} for org {org} has no token"
         )
     return token
+
+
+def _resolve_target(
+    target_id: str,
+    config: EvalConfig,
+    allow_production: bool,
+    store: Any,
+    run_id: str | None,
+) -> Target:
+    if run_id is None:
+        return check_target(target_id, config.allowlist, allow_production)
+    if allow_production:
+        raise ValueError("allow_production comes from the run when run_id is given")
+    run = store.get_run(run_id)
+    if run is None:
+        raise TargetRefusedError(f"run {run_id!r} not found")
+    return run_target(run, target_id, config.allowlist)
 
 
 def _json(response: httpx.Response, label: str) -> Any:
@@ -103,8 +120,11 @@ class TargetClient:
         backend: Any = None,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> TargetClient:
-        """Check the allow-list, read the token, build the client, and check the agent."""
-        target = check_target(target_id, config.allowlist, allow_production)
+        """Check the allow-list, read the token, build the client, and check the agent.
+
+        With ``run_id`` the target and production confirmation come from the run.
+        """
+        target = _resolve_target(target_id, config, allow_production, store, run_id)
         token = await _read_token(target, backend or backend_client)
         http = httpx.AsyncClient(
             base_url=target.api_base_url.rstrip("/") + "/api/v1",

@@ -11,6 +11,7 @@ import os
 import pytest
 
 from apps.evals.common.config import load_config
+from apps.evals.common.storage import open_store
 from apps.evals.common.target_client import TargetClient
 
 pytestmark = [
@@ -25,7 +26,7 @@ pytestmark = [
 
 async def test_register_web_call_on_staging() -> None:
     async with await TargetClient.open(
-        os.environ["EVAL_STAGING_TARGET"], load_config()
+        os.environ["EVAL_STAGING_TARGET"], load_config(), store=open_store()
     ) as client:
         assert client.agent["agent_category"] == "websocket"
         assert await client.register_web_call()
