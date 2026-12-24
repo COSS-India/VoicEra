@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+from typing import Any
 from unittest.mock import AsyncMock, patch
 
 import pytest
 
 from app.services.call_concurrency import CallConcurrencySlot
 from app.services.campaign.campaign_call_dispatcher import CampaignCallDispatcher
+from app.services.campaign.errors import (
+    ConcurrentSlotAcquisitionError,
+    PhoneNumberPoolExhaustedError,
+)
 
 
 @pytest.mark.asyncio
@@ -334,3 +339,118 @@ async def test_dispatch_call_skips_pool_mapping_for_single_cli() -> None:
     ):
         await dispatcher.dispatch_call(queued_run, campaign, slot)
         store_mapping.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("phone_number", "acquired", "error"),
+    [
+        pytest.param("  ", ("+918065480891", False), ValueError, id="blank-phone"),
+        pytest.param(
+            "+14155551234", (None, True), PhoneNumberPoolExhaustedError, id="pool-exhausted"
+        ),
+        pytest.param(
+            "+14155551234", ConnectionError("redis down"), ConnectionError, id="pool-error"
+        ),
+    ],
+)
+@pytest.mark.asyncio
+async def test_dispatch_call_releases_slot_when_it_fails_before_dialing(
+    phone_number: str, acquired: Any, error: type[Exception]
+) -> None:
+    dispatcher = CampaignCallDispatcher()
+    campaign = {"campaign_id": "c1", "org_id": "org-1", "agent_id": "agent-1"}
+    queued_run = {
+        "queued_run_id": "q1",
+        "source_uuid": "row_1",
+        "context_variables": {"phone_number": phone_number},
+    }
+    slot = CallConcurrencySlot(
+        organization_id="org-1",
+        slot_id="slot-1",
+        max_concurrent=5,
+        source="campaign",
+        scope_key="campaign:c1",
+    )
+
+    with (
+        patch.object(
+            dispatcher, "acquire_from_number", new_callable=AsyncMock, side_effect=[acquired]
+        ),
+        patch(
+            "app.services.campaign.campaign_call_dispatcher.initiate_outbound_call",
+            new_callable=AsyncMock,
+        ) as dial,
+        patch(
+            "app.services.campaign.campaign_call_dispatcher.call_concurrency.release_slot",
+            new_callable=AsyncMock,
+        ) as release_slot,
+        patch(
+            "app.services.campaign.campaign_call_dispatcher.rate_limiter.release_from_number",
+            new_callable=AsyncMock,
+        ) as release_number,
+    ):
+        with pytest.raises(error):
+            await dispatcher.dispatch_call(queued_run, campaign, slot)
+
+    dial.assert_not_awaited()
+    release_slot.assert_awaited_once_with(slot)
+    release_number.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_process_batch_frees_the_slot_of_a_run_without_a_phone() -> None:
+    """A CSV row whose phone cell is only spaces must not cost the next run its slot."""
+    dispatcher = CampaignCallDispatcher()
+    campaign = {
+        "campaign_id": "c1",
+        "org_id": "org-1",
+        "agent_id": "agent-1",
+        "state": "running",
+        "from_number": "+918065480891",
+    }
+    queued_runs = [
+        {"queued_run_id": "q1", "context_variables": {"phone_number": "  "}},
+        {"queued_run_id": "q2", "context_variables": {"phone_number": "+14155551234"}},
+    ]
+    held: set[str] = set()
+
+    async def acquire(org_id: str, campaign: dict[str, Any]) -> CallConcurrencySlot:
+        slot = CallConcurrencySlot(
+            organization_id=org_id,
+            slot_id=f"slot-{len(held)}",
+            max_concurrent=1,
+            source="campaign",
+            scope_key="campaign:c1",
+        )
+        if held:
+            raise ConcurrentSlotAcquisitionError()
+        held.add(slot.slot_id)
+        return slot
+
+    async def release(slot: CallConcurrencySlot) -> bool:
+        held.discard(slot.slot_id)
+        return True
+
+    module = "app.services.campaign.campaign_call_dispatcher"
+    with (
+        patch.object(dispatcher, "apply_rate_limit", new_callable=AsyncMock),
+        patch.object(dispatcher, "acquire_concurrent_slot", side_effect=acquire),
+        patch.object(dispatcher, "_telephony_provider", return_value=""),
+        patch(f"{module}.repo.get_campaign_by_id", return_value=campaign),
+        patch(f"{module}.repo.claim_queued_runs_for_processing", return_value=queued_runs),
+        patch(f"{module}.repo.return_processing_queued_runs_without_call"),
+        patch(f"{module}.repo.update_campaign"),
+        patch(f"{module}.repo.update_queued_run") as update_run,
+        patch(
+            f"{module}.initiate_outbound_call",
+            new_callable=AsyncMock,
+            return_value={"call_id": "call-99"},
+        ),
+        patch(f"{module}.call_log_service.update_call_log"),
+        patch(f"{module}.call_concurrency.bind_call_slot", new_callable=AsyncMock),
+        patch(f"{module}.call_concurrency.release_slot", side_effect=release),
+    ):
+        assert await dispatcher.process_batch("c1") == 1
+
+    states = {call.args[0]: call.kwargs["state"] for call in update_run.call_args_list}
+    assert states == {"q1": "failed", "q2": "processed"}
