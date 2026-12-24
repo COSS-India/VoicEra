@@ -45,16 +45,23 @@ def resolve_targets(target_ids: list[str], allowlist: AllowList) -> list[Target]
     return [check_target(tid, allowlist, allow_production=True) for tid in target_ids]
 
 
+def run_target(run: Run, target_id: str, allowlist: AllowList) -> Target:
+    """The allow-list target for ``target_id`` in ``run``: it must be one of the run's
+    targets, production needs ``run.allow_production``, and the allow-list entry must
+    still equal the run's frozen copy."""
+    frozen = next((t for t in run.targets if t.target_id == target_id), None)
+    if frozen is None:
+        raise TargetRefusedError(f"Target {target_id} is not in run {run.run_id}")
+    entry = check_target(target_id, allowlist, run.allow_production)
+    if entry != frozen:
+        raise TargetRefusedError(
+            f"Target {target_id} in allow-list changed since run {run.run_id} was created"
+        )
+    return entry
+
+
 def _check_run_targets(run: Run, allowlist: AllowList) -> list[Target]:
-    resolved = []
-    for target in run.targets:
-        entry = check_target(target.target_id, allowlist, run.allow_production)
-        if entry != target:
-            raise TargetRefusedError(
-                f"Target {target.target_id} in allow-list changed since run {run.run_id} was created"
-            )
-        resolved.append(entry)
-    return resolved
+    return [run_target(run, t.target_id, allowlist) for t in run.targets]
 
 
 @dataclass(frozen=True)
