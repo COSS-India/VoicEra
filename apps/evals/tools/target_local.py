@@ -58,8 +58,7 @@ async def exercise(client, call_id: str | None) -> None:
     if call_id is not None:
         await client.require_call(call_id)
         print("3b. call found ->", call_id)
-    agent = await client.get_agent()
-    client.check_agent(agent)
+    agent = client.agent
     print("4. agent ->", agent["agent_id"], agent["agent_category"])
     new_id = await client.register_web_call()
     print(

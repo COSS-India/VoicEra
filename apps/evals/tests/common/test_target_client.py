@@ -111,14 +111,27 @@ class FakeStore:
 async def open_client(
     rec: Recorder, *, store: FakeStore | None = None, run_id: str | None = None
 ) -> TargetClient:
-    return await TargetClient.open(
+    # Absorb open()'s initial GET /agents check so existing tests see only their own calls.
+    opened = False
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal opened
+        if not opened:
+            opened = True
+            return json_response("agent.json")
+        return rec(request)
+
+    used_store = store if store is not None else FakeStore()
+    client = await TargetClient.open(
         TARGET,
         make_config(),
-        store=store if store is not None else FakeStore(),
+        store=used_store,
         run_id=run_id,
         backend=FakeBackend(),
-        transport=httpx.MockTransport(rec),
+        transport=httpx.MockTransport(handler),
     )
+    used_store.entries.clear()
+    return client
 
 
 def json_response(name: str, status: int = 200) -> httpx.Response:
@@ -133,15 +146,41 @@ def assert_no_token(*things: object) -> None:
         assert TOKEN not in repr(thing)
 
 
-async def test_get_agent_and_check_agent() -> None:
-    rec = Recorder(json_response("agent.json"))
-    async with await open_client(rec) as client:
-        agent = await client.get_agent()
-        client.check_agent(agent)
-    req = rec.requests[0]
-    assert (req.method, str(req.url)) == ("GET", f"{BASE}/api/v1/agents/agent_456")
-    assert req.headers["Authorization"] == f"Bearer {TOKEN}"
-    assert agent["agent_category"] == "websocket"
+def track_aclose(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    closed: list[int] = []
+    orig = TargetClient.aclose
+
+    async def spy(self: TargetClient) -> None:
+        closed.append(1)
+        await orig(self)
+
+    monkeypatch.setattr(TargetClient, "aclose", spy)
+    return closed
+
+
+async def test_open_fetches_and_checks_agent() -> None:
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return json_response("agent.json")
+
+    store = FakeStore()
+    async with await TargetClient.open(
+        TARGET,
+        make_config(),
+        store=store,
+        backend=FakeBackend(),
+        transport=httpx.MockTransport(handler),
+    ) as client:
+        assert client.agent["agent_category"] == "websocket"
+    assert len(requests) == 1
+    assert (requests[0].method, str(requests[0].url)) == (
+        "GET",
+        f"{BASE}/api/v1/agents/agent_456",
+    )
+    assert requests[0].headers["Authorization"] == f"Bearer {TOKEN}"
+    assert [e["data_type"] for e in store.entries] == ["agent_record"]
 
 
 async def test_register_web_call() -> None:
@@ -363,7 +402,11 @@ async def test_mismatched_token_ref_refused_before_token_read(bad_ref: str) -> N
 async def test_token_read_from_provider_auth_of_eval_org() -> None:
     backend = FakeBackend()
     client = await TargetClient.open(
-        TARGET, make_config(), store=FakeStore(), backend=backend
+        TARGET,
+        make_config(),
+        store=FakeStore(),
+        backend=backend,
+        transport=httpx.MockTransport(lambda _: json_response("agent.json")),
     )
     await client.aclose()
     assert backend.calls == [("voicera_target.staging-agent", "eval_org")]
@@ -398,14 +441,52 @@ async def test_repr_hides_token() -> None:
     await client.aclose()
 
 
-async def test_check_agent() -> None:
-    client = await open_client(Recorder(httpx.Response(200)))
-    client.check_agent({"agent_category": "websocket", "org_id": "org_123"})
-    with pytest.raises(TargetRefusedError, match="'telephony'"):
-        client.check_agent({"agent_category": "telephony", "org_id": "org_123"})
-    with pytest.raises(TargetRefusedError, match="different org"):
-        client.check_agent({"agent_category": "websocket", "org_id": "other"})
-    await client.aclose()
+@pytest.mark.parametrize(
+    ("patch", "match"),
+    [
+        ({"agent_category": "telephony"}, "'telephony'"),
+        ({"org_id": "other"}, "different org"),
+        ({"agent_id": "agent_999"}, "Agent id does not match"),
+    ],
+)
+async def test_open_refuses_bad_agent(
+    monkeypatch: pytest.MonkeyPatch, patch: dict[str, str], match: str
+) -> None:
+    closed = track_aclose(monkeypatch)
+    body = {**json.loads((FIX / "agent.json").read_text(encoding="utf-8")), **patch}
+    transport = httpx.MockTransport(lambda _: httpx.Response(200, json=body))
+    with pytest.raises(TargetRefusedError, match=match):
+        await TargetClient.open(
+            TARGET,
+            make_config(),
+            store=FakeStore(),
+            backend=FakeBackend(),
+            transport=transport,
+        )
+    assert len(closed) == 1
+
+
+@pytest.mark.parametrize(("status", "want_calls"), [(404, 1), (503, 4)])
+async def test_open_agent_fetch_error_closes_client(
+    monkeypatch: pytest.MonkeyPatch, status: int, want_calls: int
+) -> None:
+    closed = track_aclose(monkeypatch)
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(status)
+
+    with pytest.raises(TargetApiError, match=str(status)):
+        await TargetClient.open(
+            TARGET,
+            make_config(),
+            store=FakeStore(),
+            backend=FakeBackend(),
+            transport=httpx.MockTransport(handler),
+        )
+    assert len(seen) == want_calls
+    assert len(closed) == 1
 
 
 @pytest.mark.parametrize(
