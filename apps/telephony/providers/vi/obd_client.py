@@ -24,6 +24,7 @@ DEFAULT_OBD_BASE = "https://cts.myvi.in:8443/Cpaas/api/v1/obdcampaignapi"
 TOKEN_TTL_SECS = 86400
 TOKEN_REFRESH_MARGIN_SECS = 3600
 REQUEST_TIMEOUT_SECS = 30
+BULK_REQUEST_TIMEOUT_SECS = 300
 DEFAULT_DIAL_TIMEOUT = 30
 # Test and other single calls. Bulk campaigns keep their own window.
 SINGLE_CALL_WINDOW_HOURS = 5 / 60
@@ -94,6 +95,7 @@ class ViObdClient:
         *,
         token: Optional[str] = None,
         json_body: Optional[dict] = None,
+        timeout: float = REQUEST_TIMEOUT_SECS,
     ) -> tuple[Any, int]:
         url = f"{self._obd_base.rstrip('/')}/{path.lstrip('/')}"
         self._last_request_url = url
@@ -101,7 +103,7 @@ class ViObdClient:
         if token:
             headers["Authorization"] = f"Bearer {token}"
 
-        with httpx.Client(timeout=REQUEST_TIMEOUT_SECS) as client:
+        with httpx.Client(timeout=timeout) as client:
             response = client.post(url, json=json_body, headers=headers)
         return self._parse_response(response), response.status_code
 
@@ -436,6 +438,7 @@ class ViObdClient:
             "staticCampaignDataIngestion",
             token=token,
             json_body=payload,
+            timeout=BULK_REQUEST_TIMEOUT_SECS,
         )
         body = body if isinstance(body, dict) else {"_raw": body}
         body["_request_url"] = self._last_request_url

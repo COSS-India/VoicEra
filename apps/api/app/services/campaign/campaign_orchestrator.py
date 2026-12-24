@@ -24,6 +24,10 @@ from app.services.campaign.campaign_event_protocol import (
 from app.services.campaign.campaign_event_publisher import CampaignEventPublisher
 from app.services.campaign.circuit_breaker import circuit_breaker
 from app.tasks.arq import enqueue_job
+from app.services.campaign.provider_campaign import (
+    campaign_submitted,
+    uses_direct_submit,
+)
 from app.tasks.function_names import FunctionNames
 
 logger = logging.getLogger(__name__)
@@ -170,6 +174,8 @@ class CampaignOrchestrator:
             campaign = await asyncio.to_thread(repo.get_campaign_by_id, campaign_id)
             if not campaign or campaign.get("state") not in ("running", "syncing"):
                 return
+            if uses_direct_submit(campaign):
+                return
             if not self._is_within_schedule(campaign):
                 return
             metadata = campaign.get("orchestrator_metadata") or {}
@@ -215,6 +221,79 @@ class CampaignOrchestrator:
         self._processing_locks.pop(campaign_id, None)
         self._batch_in_progress.pop(campaign_id, None)
 
+    async def _recover_stale_batch(self, campaign: dict) -> None:
+        """Unstick claims left behind by a timed-out or crashed batch."""
+        campaign_id = str(campaign["campaign_id"])
+        metadata = dict(campaign.get("orchestrator_metadata") or {})
+        ingest_status = str(metadata.get("bulk_ingest_status") or "")
+        if uses_direct_submit(campaign):
+            if ingest_status in {"in_progress", "uncertain"}:
+                logger.error(
+                    "Campaign %s OBD ingest is %s after a stale submit; "
+                    "leaving the provider campaign in place to avoid a duplicate upload",
+                    campaign_id,
+                    ingest_status,
+                )
+                await asyncio.to_thread(
+                    repo.append_campaign_log,
+                    campaign_id,
+                    level="error",
+                    event="bulk_ingest_uncertain",
+                    message=(
+                        "Bulk ingest was interrupted. Check the provider portal before "
+                        "retrying so contacts are not uploaded twice."
+                    ),
+                    details={"bulk_ingest_status": ingest_status},
+                )
+                await asyncio.to_thread(repo.update_campaign, campaign_id, state="failed")
+            return
+        if ingest_status in {"in_progress", "uncertain"}:
+            logger.error(
+                "Campaign %s bulk ingest is %s after a stale batch; "
+                "leaving claimed rows in processing to avoid a duplicate provider upload",
+                campaign_id,
+                ingest_status,
+            )
+            await asyncio.to_thread(
+                repo.append_campaign_log,
+                campaign_id,
+                level="error",
+                event="bulk_ingest_uncertain",
+                message=(
+                    "Bulk ingest was interrupted. Check the provider portal before "
+                    "retrying so contacts are not uploaded twice."
+                ),
+                details={"bulk_ingest_status": ingest_status},
+            )
+            await asyncio.to_thread(repo.update_campaign, campaign_id, state="failed")
+            return
+        if ingest_status == "completed":
+            recovered = await asyncio.to_thread(
+                repo.mark_processing_runs_processed,
+                campaign_id,
+                processed_at=datetime.now(timezone.utc).isoformat(),
+            )
+            if recovered:
+                processed = int(campaign.get("processed_rows") or 0) + recovered
+                await asyncio.to_thread(
+                    repo.update_campaign, campaign_id, processed_rows=processed
+                )
+                logger.warning(
+                    "Marked %s leftover processing rows processed for campaign %s",
+                    recovered,
+                    campaign_id,
+                )
+            return
+        requeued = await asyncio.to_thread(
+            repo.requeue_processing_runs_without_call, campaign_id
+        )
+        if requeued:
+            logger.warning(
+                "Requeued %s stale processing rows for campaign %s",
+                requeued,
+                campaign_id,
+            )
+
     async def _has_pending_work(self, campaign_id: str) -> bool:
         before = datetime.now(timezone.utc).isoformat()
         queued = await asyncio.to_thread(
@@ -235,15 +314,23 @@ class CampaignOrchestrator:
 
     async def _check_stale_campaigns(self) -> None:
         campaigns = await asyncio.to_thread(
-            repo.get_campaigns_by_status, ["running"]
+            repo.get_campaigns_by_status, ["running", "syncing", "paused"]
         )
         for campaign in campaigns:
             campaign_id = str(campaign["campaign_id"])
             try:
+                if uses_direct_submit(campaign):
+                    if campaign.get("state") in ("running", "syncing", "paused"):
+                        await self._monitor_direct_obd(campaign)
+                    continue
+                if campaign.get("state") != "running":
+                    continue
                 if campaign_id in self._batch_in_progress:
                     started = self._batch_in_progress[campaign_id]
-                    if (datetime.now(timezone.utc) - started).total_seconds() > 300:
+                    stale_after = settings.CAMPAIGN_BATCH_STALE_SECONDS
+                    if (datetime.now(timezone.utc) - started).total_seconds() > stale_after:
                         del self._batch_in_progress[campaign_id]
+                        await self._recover_stale_batch(campaign)
                         if await self._has_pending_work(campaign_id):
                             await self._schedule_next_batch(campaign_id)
                             continue
@@ -257,7 +344,59 @@ class CampaignOrchestrator:
             except Exception as exc:
                 logger.error("Completion check campaign=%s: %s", campaign_id, exc)
 
+    async def _monitor_direct_obd(self, campaign: dict) -> None:
+        """Keep a direct OBD campaign moving without per-number batching."""
+        campaign_id = str(campaign["campaign_id"])
+        metadata = dict(campaign.get("orchestrator_metadata") or {})
+        ingest_status = str(metadata.get("bulk_ingest_status") or "")
+        state = str(campaign.get("state") or "")
+
+        if ingest_status == "uncertain":
+            await self._recover_stale_batch(campaign)
+            return
+
+        if state == "paused":
+            if campaign_submitted(campaign):
+                lock_key = f"obd_status_poll:{campaign_id}"
+                acquired = await self.redis.set(lock_key, "1", nx=True, ex=45)
+                if acquired:
+                    await enqueue_job(
+                        FunctionNames.REFRESH_OBD_CAMPAIGN_STATUS, campaign_id
+                    )
+            return
+
+        if ingest_status != "completed" and state in ("running", "syncing"):
+            last_activity = None
+            for key in ("last_activity_at", "started_at"):
+                raw = campaign.get(key)
+                if raw:
+                    try:
+                        last_activity = datetime.fromisoformat(
+                            str(raw).replace("Z", "+00:00")
+                        )
+                        break
+                    except ValueError:
+                        continue
+            stale_after = settings.CAMPAIGN_BATCH_STALE_SECONDS
+            if last_activity and (
+                datetime.now(timezone.utc) - last_activity
+            ).total_seconds() > stale_after:
+                if ingest_status == "in_progress":
+                    await self._recover_stale_batch(campaign)
+                    return
+                await enqueue_job(FunctionNames.SUBMIT_OBD_CAMPAIGN, campaign_id)
+
+        if campaign_submitted(campaign):
+            lock_key = f"obd_status_poll:{campaign_id}"
+            acquired = await self.redis.set(lock_key, "1", nx=True, ex=45)
+            if acquired:
+                await enqueue_job(
+                    FunctionNames.REFRESH_OBD_CAMPAIGN_STATUS, campaign_id
+                )
+
     async def _should_mark_complete(self, campaign: dict) -> bool:
+        if uses_direct_submit(campaign):
+            return False
         campaign_id = str(campaign["campaign_id"])
         if campaign_id in self._batch_in_progress:
             return False

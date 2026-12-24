@@ -45,6 +45,8 @@ def _fake_db(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 
     class FakeQueued:
         def insert_many(self, docs: list[dict[str, Any]]) -> None:
+            if len(docs) > 25000:
+                raise AssertionError("write batch exceeds DocumentDB limit")
             for doc in docs:
                 queued[doc["queued_run_id"]] = dict(doc)
 

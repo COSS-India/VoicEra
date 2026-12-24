@@ -7,12 +7,10 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any
 
-from pymongo import ReturnDocument
-
-from app.config import settings
 from app.constants.campaign import (
     DEFAULT_CAMPAIGN_RETRY_CONFIG,
     DEFAULT_ORG_CONCURRENCY_LIMIT,
+    QUEUED_RUN_WRITE_CHUNK_SIZE,
 )
 from app.database import get_database
 from app.utils.mongo_utils import prepare_mongo_response, prepare_mongo_response_list
@@ -32,6 +30,22 @@ class CampaignNotFoundError(Exception):
 
 def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def _chunked(items: list[Any], size: int) -> list[list[Any]]:
+    chunk_size = max(1, size)
+    return [items[i : i + chunk_size] for i in range(0, len(items), chunk_size)]
+
+
+def _queued_ready_query(campaign_id: str, before_iso: str) -> dict[str, Any]:
+    return {
+        "campaign_id": campaign_id,
+        "state": "queued",
+        "$or": [
+            {"scheduled_for": None},
+            {"scheduled_for": {"$lte": before_iso}},
+        ],
+    }
 
 
 def _to_doc(doc: dict[str, Any] | None) -> dict[str, Any] | None:
@@ -194,7 +208,14 @@ def bulk_create_queued_runs(runs: list[dict[str, Any]]) -> int:
                 "processed_at": None,
             }
         )
-    get_database()[QUEUED_RUNS].insert_many(docs)
+    collection = get_database()[QUEUED_RUNS]
+    for chunk in _chunked(docs, QUEUED_RUN_WRITE_CHUNK_SIZE):
+        collection.insert_many(chunk)
+    logger.info(
+        "Inserted %s queued runs in chunks of %s",
+        len(docs),
+        QUEUED_RUN_WRITE_CHUNK_SIZE,
+    )
     return len(docs)
 
 
@@ -231,26 +252,60 @@ def claim_queued_runs_for_processing(
     scheduled_before: datetime,
     limit: int,
 ) -> list[dict[str, Any]]:
+    """Claim up to ``limit`` queued runs with bulk updates.
+
+    Rows are selected, then flipped to ``processing`` only while still
+    ``queued``. A claim token makes the follow-up read return just the rows
+    this caller actually won.
+    """
+    if limit <= 0:
+        return []
     before_iso = scheduled_before.isoformat()
-    claimed: list[dict[str, Any]] = []
     collection = get_database()[QUEUED_RUNS]
-    for _ in range(limit):
-        doc = collection.find_one_and_update(
-            {
-                "campaign_id": campaign_id,
-                "state": "queued",
-                "$or": [
-                    {"scheduled_for": None},
-                    {"scheduled_for": {"$lte": before_iso}},
-                ],
-            },
-            {"$set": {"state": "processing", "claimed_at": _now_iso()}},
-            sort=[("scheduled_for", 1), ("created_at", 1)],
-            return_document=ReturnDocument.AFTER,
+    query = _queued_ready_query(campaign_id, before_iso)
+    claimed: list[dict[str, Any]] = []
+    remaining = limit
+    while remaining > 0:
+        chunk_limit = min(QUEUED_RUN_WRITE_CHUNK_SIZE, remaining)
+        candidates = list(
+            collection.find(query, {"queued_run_id": 1, "_id": 0})
+            .sort([("scheduled_for", 1), ("created_at", 1)])
+            .limit(chunk_limit)
         )
-        if not doc:
+        ids = [
+            str(doc["queued_run_id"])
+            for doc in candidates
+            if doc.get("queued_run_id")
+        ]
+        if not ids:
             break
-        claimed.append(_to_doc(doc) or {})
+        now = _now_iso()
+        claim_id = str(uuid.uuid4())
+        result = collection.update_many(
+            {"queued_run_id": {"$in": ids}, "state": "queued"},
+            {
+                "$set": {
+                    "state": "processing",
+                    "claimed_at": now,
+                    "claim_id": claim_id,
+                }
+            },
+        )
+        if int(getattr(result, "modified_count", 0) or 0) == 0:
+            break
+        won = list(
+            collection.find(
+                {
+                    "claim_id": claim_id,
+                    "queued_run_id": {"$in": ids},
+                    "state": "processing",
+                }
+            )
+        )
+        claimed.extend(_to_doc(doc) or {} for doc in won)
+        remaining = limit - len(claimed)
+        if len(ids) < chunk_limit:
+            break
     return claimed
 
 
@@ -259,13 +314,70 @@ def return_processing_queued_runs_without_call(
 ) -> int:
     if not queued_run_ids:
         return 0
+    modified = 0
+    collection = get_database()[QUEUED_RUNS]
+    for chunk in _chunked(queued_run_ids, QUEUED_RUN_WRITE_CHUNK_SIZE):
+        result = collection.update_many(
+            {
+                "queued_run_id": {"$in": chunk},
+                "state": "processing",
+                "call_id": None,
+            },
+            {"$set": {"state": "queued", "claimed_at": None, "claim_id": None}},
+        )
+        modified += int(result.modified_count)
+    return modified
+
+
+def mark_queued_runs_processed(
+    queued_run_ids: list[str],
+    *,
+    processed_at: str,
+) -> int:
+    if not queued_run_ids:
+        return 0
+    modified = 0
+    collection = get_database()[QUEUED_RUNS]
+    for chunk in _chunked(queued_run_ids, QUEUED_RUN_WRITE_CHUNK_SIZE):
+        result = collection.update_many(
+            {
+                "queued_run_id": {"$in": chunk},
+                "state": "processing",
+            },
+            {
+                "$set": {
+                    "state": "processed",
+                    "processed_at": processed_at,
+                    "claim_id": None,
+                }
+            },
+        )
+        modified += int(result.modified_count)
+    return modified
+
+
+def requeue_processing_runs_without_call(campaign_id: str) -> int:
     result = get_database()[QUEUED_RUNS].update_many(
         {
-            "queued_run_id": {"$in": queued_run_ids},
+            "campaign_id": campaign_id,
             "state": "processing",
             "call_id": None,
         },
-        {"$set": {"state": "queued", "claimed_at": None}},
+        {"$set": {"state": "queued", "claimed_at": None, "claim_id": None}},
+    )
+    return int(result.modified_count)
+
+
+def mark_processing_runs_processed(campaign_id: str, *, processed_at: str) -> int:
+    result = get_database()[QUEUED_RUNS].update_many(
+        {"campaign_id": campaign_id, "state": "processing"},
+        {
+            "$set": {
+                "state": "processed",
+                "processed_at": processed_at,
+                "claim_id": None,
+            }
+        },
     )
     return int(result.modified_count)
 
@@ -281,14 +393,7 @@ def update_queued_run(queued_run_id: str, **fields: Any) -> dict[str, Any] | Non
 
 def count_pending_queued_runs(campaign_id: str, before_iso: str) -> int:
     return get_database()[QUEUED_RUNS].count_documents(
-        {
-            "campaign_id": campaign_id,
-            "state": "queued",
-            "$or": [
-                {"scheduled_for": None},
-                {"scheduled_for": {"$lte": before_iso}},
-            ],
-        }
+        _queued_ready_query(campaign_id, before_iso)
     )
 
 
@@ -320,6 +425,20 @@ def count_campaigns_with_source_id(source_id: str) -> int:
     if not source_id:
         return 0
     return get_database()[CAMPAIGNS].count_documents({"source_id": source_id})
+
+
+def list_queued_phone_numbers(campaign_id: str) -> list[str]:
+    """Phone numbers stored on queued runs, in insert order."""
+    cursor = get_database()[QUEUED_RUNS].find(
+        {"campaign_id": campaign_id},
+        {"context_variables.phone_number": 1, "_id": 0, "created_at": 1},
+    ).sort("created_at", 1)
+    phones: list[str] = []
+    for doc in cursor:
+        phone = str((doc.get("context_variables") or {}).get("phone_number") or "").strip()
+        if phone:
+            phones.append(phone)
+    return phones
 
 
 def get_redial_candidates(campaign_id: str) -> list[dict[str, Any]]:
