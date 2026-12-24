@@ -17,7 +17,7 @@ from loguru import logger
 
 from apps.evals.common.config import EvalConfig
 from apps.evals.common.extcall_log import external_call
-from apps.evals.common.safety import TargetRefusedError, check_target
+from apps.evals.common.safety import TargetRefusedError, check_target, run_target
 from apps.evals.contracts import Target
 from apps.runtime.services.backend import BackendError, backend_client
 
@@ -25,11 +25,6 @@ _RETRY = object()  # sentinel: this attempt failed in a retryable way
 _UUID_RE = re.compile(
     r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\Z"
 )
-
-
-def token_ref_for(target_id: str) -> str:
-    """Provider-auth entry name for one target's bearer token."""
-    return f"voicera_target.{target_id}"
 
 
 def _check_call_id(call_id: str) -> str:
@@ -61,6 +56,23 @@ async def _read_token(target: Target, backend: Any) -> str:
             f"Provider auth {target.token_ref} for org {org} has no token"
         )
     return token
+
+
+def _resolve_target(
+    target_id: str,
+    config: EvalConfig,
+    allow_production: bool,
+    store: Any,
+    run_id: str | None,
+) -> Target:
+    if run_id is None:
+        return check_target(target_id, config.allowlist, allow_production)
+    if allow_production:
+        raise ValueError("allow_production comes from the run when run_id is given")
+    run = store.get_run(run_id)
+    if run is None:
+        raise TargetRefusedError(f"run {run_id!r} not found")
+    return run_target(run, target_id, config.allowlist)
 
 
 def _json(response: httpx.Response, label: str) -> Any:
@@ -99,21 +111,20 @@ class TargetClient:
     @classmethod
     async def open(
         cls,
-        target: Target,
+        target_id: str,
         config: EvalConfig,
         *,
+        allow_production: bool = False,
         store: Any,
         run_id: str | None = None,
         backend: Any = None,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> TargetClient:
-        """Check the allow-list, read the token, build the client, and check the agent."""
-        check_target(target, config.allowlist)
-        expected_ref = token_ref_for(target.target_id)
-        if target.token_ref != expected_ref:
-            raise TargetRefusedError(
-                f"Target {target.target_id} must use token_ref {expected_ref}"
-            )
+        """Check the allow-list, read the token, build the client, and check the agent.
+
+        With ``run_id`` the target and production confirmation come from the run.
+        """
+        target = _resolve_target(target_id, config, allow_production, store, run_id)
         token = await _read_token(target, backend or backend_client)
         http = httpx.AsyncClient(
             base_url=target.api_base_url.rstrip("/") + "/api/v1",

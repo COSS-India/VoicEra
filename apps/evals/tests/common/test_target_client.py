@@ -10,14 +10,15 @@ import pytest
 from loguru import logger
 
 from apps.evals.common import target_client as tc
-from apps.evals.common.config import AllowEntry, AllowList, EvalConfig, load_config
+from apps.evals.common.config import AllowList, EvalConfig, load_config
 from apps.evals.common.target_client import (
     TargetApiError,
     TargetAuthError,
     TargetClient,
     TargetRefusedError,
 )
-from apps.evals.contracts import Target
+from apps.evals.contracts import Run, Target
+from apps.evals.tests.common.test_storage import sample
 from apps.runtime.services.backend import BackendError
 
 pytestmark = pytest.mark.asyncio
@@ -33,23 +34,30 @@ TARGET = Target(
     api_base_url=BASE + "/",
     org_id="org_123",
     agent_id="agent_456",
-    token_ref="voicera_target.staging-agent",
+    production=False,
 )
 
 
-def make_config() -> EvalConfig:
+def make_config(entries: list[Target] | None = None) -> EvalConfig:
     base = load_config()
-    entry = AllowEntry(
-        runtime_host="runtime.staging.example.com",
-        api_host="api.staging.example.com",
-        agent_id="agent_456",
-        production=False,
-    )
     return EvalConfig(
         limits=base.limits,
         thresholds=base.thresholds,
-        allowlist=AllowList(entries=[entry]),
+        allowlist=AllowList(entries=[TARGET] if entries is None else entries),
         version=base.version,
+    )
+
+
+def _run(
+    *targets: Target, run_id: str = "run_1", allow_production: bool = False
+) -> Run:
+    return sample(
+        Run,
+        "run.json",
+        run_id=run_id,
+        targets=[t.model_dump() for t in targets],
+        allow_production=allow_production,
+        status="running",
     )
 
 
@@ -101,8 +109,12 @@ def logs():
 
 
 class FakeStore:
-    def __init__(self) -> None:
+    def __init__(self, runs: dict[str, Run] | None = None) -> None:
         self.entries: list[dict] = []
+        self.runs: dict[str, Run] = dict(runs) if runs else {}
+
+    def get_run(self, run_id: str) -> Run | None:
+        return self.runs.get(run_id)
 
     def log_external_call(self, **entry) -> None:
         self.entries.append(entry)
@@ -123,7 +135,7 @@ async def open_client(
 
     used_store = store if store is not None else FakeStore()
     client = await TargetClient.open(
-        TARGET,
+        TARGET.target_id,
         make_config(),
         store=used_store,
         run_id=run_id,
@@ -167,7 +179,7 @@ async def test_open_fetches_and_checks_agent() -> None:
 
     store = FakeStore()
     async with await TargetClient.open(
-        TARGET,
+        TARGET.target_id,
         make_config(),
         store=store,
         backend=FakeBackend(),
@@ -351,8 +363,27 @@ async def test_unlisted_target_refused_before_token_read() -> None:
         version=config.version,
     )
     with pytest.raises(TargetRefusedError, match="staging-agent.*allowlist.yaml"):
-        await TargetClient.open(TARGET, config, store=store, backend=backend)
+        await TargetClient.open(TARGET.target_id, config, store=store, backend=backend)
     assert backend.calls == [] and store.entries == []
+
+
+async def test_unknown_target_id_refused_before_token_read() -> None:
+    backend, store = FakeBackend(), FakeStore()
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return json_response("agent.json")
+
+    with pytest.raises(TargetRefusedError, match="nope.*allowlist.yaml"):
+        await TargetClient.open(
+            "nope",
+            make_config(),
+            store=store,
+            backend=backend,
+            transport=httpx.MockTransport(handler),
+        )
+    assert backend.calls == [] and store.entries == [] and requests == []
 
 
 async def test_production_target_refused_before_token_read() -> None:
@@ -365,9 +396,20 @@ async def test_production_target_refused_before_token_read() -> None:
         allowlist=AllowList(entries=[entry]),
         version=base.version,
     )
-    with pytest.raises(TargetRefusedError, match="production target.*allow_production"):
-        await TargetClient.open(TARGET, config, store=store, backend=backend)
+    with pytest.raises(
+        TargetRefusedError, match="production target.*allow_production on the run"
+    ):
+        await TargetClient.open(TARGET.target_id, config, store=store, backend=backend)
     assert backend.calls == [] and store.entries == []
+    async with await TargetClient.open(
+        TARGET.target_id,
+        config,
+        allow_production=True,
+        store=store,
+        backend=backend,
+        transport=httpx.MockTransport(lambda _: json_response("agent.json")),
+    ) as client:
+        assert client.target.production is True
 
 
 @pytest.mark.parametrize("value", [None, "", "  "])
@@ -381,28 +423,15 @@ async def test_missing_org_id(
     backend = FakeBackend()
     with pytest.raises(TargetApiError, match="EVAL_ORG_ID is not set"):
         await TargetClient.open(
-            TARGET, make_config(), store=FakeStore(), backend=backend
+            TARGET.target_id, make_config(), store=FakeStore(), backend=backend
         )
     assert backend.calls == []
-
-
-@pytest.mark.parametrize("bad_ref", ["voicera_target.other", "voicera_target"])
-async def test_mismatched_token_ref_refused_before_token_read(bad_ref: str) -> None:
-    backend, store = FakeBackend(), FakeStore()
-    bad_target = TARGET.model_copy(update={"token_ref": bad_ref})
-    with pytest.raises(
-        TargetRefusedError,
-        match=r"Target staging-agent must use token_ref voicera_target\.staging-agent",
-    ) as e:
-        await TargetClient.open(bad_target, make_config(), store=store, backend=backend)
-    assert backend.calls == [] and store.entries == []
-    assert_no_token(e.value)
 
 
 async def test_token_read_from_provider_auth_of_eval_org() -> None:
     backend = FakeBackend()
     client = await TargetClient.open(
-        TARGET,
+        TARGET.target_id,
         make_config(),
         store=FakeStore(),
         backend=backend,
@@ -416,7 +445,7 @@ async def test_token_read_from_provider_auth_of_eval_org() -> None:
 async def test_missing_token(auth: dict) -> None:
     with pytest.raises(TargetApiError, match="has no token") as e:
         await TargetClient.open(
-            TARGET, make_config(), store=FakeStore(), backend=FakeBackend(auth)
+            TARGET.target_id, make_config(), store=FakeStore(), backend=FakeBackend(auth)
         )
     assert_no_token(e.value)
 
@@ -427,7 +456,7 @@ async def test_backend_error_text_not_echoed() -> None:
         TargetApiError, match=r"voicera_target\.staging-agent.*eval_org"
     ) as e:
         await TargetClient.open(
-            TARGET, make_config(), store=FakeStore(), backend=backend
+            TARGET.target_id, make_config(), store=FakeStore(), backend=backend
         )
     assert "secret detail" not in str(e.value)
     assert e.value.__cause__ is None
@@ -457,7 +486,7 @@ async def test_open_refuses_bad_agent(
     transport = httpx.MockTransport(lambda _: httpx.Response(200, json=body))
     with pytest.raises(TargetRefusedError, match=match):
         await TargetClient.open(
-            TARGET,
+            TARGET.target_id,
             make_config(),
             store=FakeStore(),
             backend=FakeBackend(),
@@ -479,7 +508,7 @@ async def test_open_agent_fetch_error_closes_client(
 
     with pytest.raises(TargetApiError, match=str(status)):
         await TargetClient.open(
-            TARGET,
+            TARGET.target_id,
             make_config(),
             store=FakeStore(),
             backend=FakeBackend(),
@@ -516,7 +545,8 @@ async def test_extcall_log_per_method_sizes_and_no_leak() -> None:
         json_response("metrics.json"),
         httpx.Response(200, content=b"RIFFaudio"),
     ]
-    rec, store = Recorder(*resps), FakeStore()
+    rec = Recorder(*resps)
+    store = FakeStore(runs={"run_42": _run(TARGET, run_id="run_42")})
     async with await open_client(rec, store=store, run_id="run_42") as c:
         await c.get_agent()
         await c.register_web_call()
@@ -627,3 +657,90 @@ async def test_require_call_passes_through_non_404_errors() -> None:
         with pytest.raises(TargetApiError, match="403") as exc:
             await client.require_call(CALL_ID)
     assert "not found" not in str(exc.value)
+
+
+async def test_open_with_run_refuses_production_without_run_confirmation() -> None:
+    prod = TARGET.model_copy(update={"production": True})
+    run = _run(prod, run_id="run_1", allow_production=False)
+    backend = FakeBackend()
+    with pytest.raises(TargetRefusedError, match="allow_production on the run"):
+        await TargetClient.open(
+            prod.target_id,
+            make_config([prod]),
+            store=FakeStore(runs={"run_1": run}),
+            run_id="run_1",
+            backend=backend,
+        )
+    assert backend.calls == []
+
+
+async def test_open_with_run_uses_run_confirmation() -> None:
+    prod = TARGET.model_copy(update={"production": True})
+    run = _run(prod, run_id="run_1", allow_production=True)
+    async with await TargetClient.open(
+        prod.target_id,
+        make_config([prod]),
+        store=FakeStore(runs={"run_1": run}),
+        run_id="run_1",
+        backend=FakeBackend(),
+        transport=httpx.MockTransport(lambda _: json_response("agent.json")),
+    ) as client:
+        assert client.target.production is True
+
+
+async def test_open_with_unknown_run_refused() -> None:
+    backend = FakeBackend()
+    with pytest.raises(TargetRefusedError, match="not found"):
+        await TargetClient.open(
+            TARGET.target_id,
+            make_config(),
+            store=FakeStore(),
+            run_id="missing",
+            backend=backend,
+        )
+    assert backend.calls == []
+
+
+async def test_open_with_target_not_in_run_refused() -> None:
+    other = TARGET.model_copy(update={"target_id": "other-agent"})
+    run = _run(other, run_id="run_1")
+    backend = FakeBackend()
+    with pytest.raises(TargetRefusedError, match="not in run"):
+        await TargetClient.open(
+            TARGET.target_id,
+            make_config(),
+            store=FakeStore(runs={"run_1": run}),
+            run_id="run_1",
+            backend=backend,
+        )
+    assert backend.calls == []
+
+
+async def test_open_with_run_refuses_changed_allowlist() -> None:
+    changed = TARGET.model_copy(update={"agent_id": "agent_999"})
+    run = _run(TARGET, run_id="run_1")
+    backend = FakeBackend()
+    with pytest.raises(TargetRefusedError, match="allow-list changed since run"):
+        await TargetClient.open(
+            TARGET.target_id,
+            make_config([changed]),
+            store=FakeStore(runs={"run_1": run}),
+            run_id="run_1",
+            backend=backend,
+        )
+    assert backend.calls == []
+
+
+async def test_open_allow_production_with_run_id_is_value_error() -> None:
+    run = _run(TARGET, run_id="run_1", allow_production=True)
+    backend = FakeBackend()
+    with pytest.raises(ValueError):
+        await TargetClient.open(
+            TARGET.target_id,
+            make_config(),
+            allow_production=True,
+            store=FakeStore(runs={"run_1": run}),
+            run_id="run_1",
+            backend=backend,
+        )
+    assert backend.calls == []

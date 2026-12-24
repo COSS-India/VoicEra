@@ -1,8 +1,12 @@
 # Agents that evals may call. Nothing can be called until an entry is added.
-# Hosts are lower case, with the port only if the URL has one. One entry:
+# Only the owner edits this file. A run names targets by target_id; the bearer
+# token is the provider-auth entry voicera_target.<target_id>. One entry:
 #
-#   - runtime_host: runtime.example.com
-#     api_host: api.example.com
+#   - target_id: staging
+#     label: Staging agent
+#     runtime_ws_base: wss://runtime.example.com
+#     api_base_url: https://api.example.com
+#     org_id: org_123
 #     agent_id: agent_123
 #     production: false
 entries: []

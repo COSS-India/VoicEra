@@ -83,7 +83,7 @@ async def store_target_token(
 
     `api` is logged in to the eval instance, base URL ending in /api/v1.
     """
-    from apps.evals.common.target_client import token_ref_for
+    from apps.evals.contracts.common import token_ref_for
 
     name = token_ref_for(target_id)
     check = await api.get(f"/auth/{name}")

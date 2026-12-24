@@ -59,7 +59,7 @@ async def make_client() -> tuple[TargetClient, list[httpx.Request]]:
         return httpx.Response(404)
 
     client = await TargetClient.open(
-        TARGET,
+        TARGET.target_id,
         make_config(),
         store=FakeStore(),
         backend=FakeBackend(),
