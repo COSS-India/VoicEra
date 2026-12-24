@@ -9,8 +9,8 @@ from typing import Any
 
 from app.services.agent_telephony_service import AgentTelephonyError, load_telephony_client
 from app.services.campaign import campaign_repository as repo
+from app.services.campaign.provider_campaign import hooks_for, uses_direct_submit
 from app.services.campaign.sources.csv import CSVSyncService
-from apps.telephony.providers.vi import campaign as vi_campaign
 
 logger = logging.getLogger(__name__)
 
@@ -27,12 +27,24 @@ async def _load(campaign_id: str) -> dict[str, Any] | None:
     return await asyncio.to_thread(repo.get_campaign_by_id, campaign_id)
 
 
+def _require_hooks(campaign: dict[str, Any]) -> Any:
+    hooks = hooks_for(campaign)
+    if hooks is None:
+        raise ValueError("This campaign provider does not support direct submit")
+    return hooks
+
+
 async def load_obd_numbers(campaign: dict[str, Any]) -> list[str]:
     """Redial children use queued runs; original campaigns read the CSV."""
     campaign_id = str(campaign["campaign_id"])
-    if vi_campaign.metadata(campaign).get("parent_campaign_id"):
+    hooks = hooks_for(campaign)
+    metadata = dict(campaign.get("orchestrator_metadata") or {})
+    if metadata.get("parent_campaign_id"):
         phones = await asyncio.to_thread(repo.list_queued_phone_numbers, campaign_id)
-        return [vi_campaign.as_campaign_phone(phone) for phone in phones if phone]
+        normalize = getattr(hooks, "as_campaign_phone", None)
+        if callable(normalize):
+            return [normalize(phone) for phone in phones if phone]
+        return [phone for phone in phones if phone]
 
     file_key = str(campaign.get("source_id") or "")
     csv_data = await CSVSyncService()._fetch_csv_data(file_key)
@@ -87,8 +99,9 @@ async def submit_obd_campaign(campaign_id: str) -> None:
         logger.info("Skip OBD submit campaign=%s state=%s", campaign_id, state)
         return
 
-    metadata = vi_campaign.metadata(campaign)
-    metadata["bulk_submit_mode"] = vi_campaign.SUBMIT_MODE
+    hooks = _require_hooks(campaign)
+    metadata = hooks.metadata(campaign)
+    metadata["bulk_submit_mode"] = hooks.SUBMIT_MODE
     ingest_status = str(metadata.get("bulk_ingest_status") or "")
     if ingest_status == "completed":
         return
@@ -115,8 +128,7 @@ async def submit_obd_campaign(campaign_id: str) -> None:
     sent = int(metadata.get("ingest_sent_count") or 0)
     if sent < 0 or sent > len(numbers):
         sent = 0
-    packet_size = max(1, int(vi_campaign.INGEST_PACKET_SIZE))
-    provider = str(campaign.get("telephony_provider") or vi_campaign.PROVIDER).strip().lower()
+    provider = str(campaign.get("telephony_provider") or "").strip().lower()
 
     await _update(
         campaign_id,
@@ -147,7 +159,7 @@ async def submit_obd_campaign(campaign_id: str) -> None:
         current = await _load(campaign_id) or {}
         state = str(current.get("state") or "")
         if state == "paused":
-            metadata = vi_campaign.metadata(current)
+            metadata = hooks.metadata(current)
             metadata["bulk_ingest_status"] = "paused"
             await _update(
                 campaign_id,
@@ -158,8 +170,8 @@ async def submit_obd_campaign(campaign_id: str) -> None:
         if state not in ("syncing", "running"):
             return
 
-        chunk = numbers[sent : sent + packet_size]
-        metadata = vi_campaign.metadata(current)
+        chunk = hooks.next_packet(numbers, sent)
+        metadata = hooks.metadata(current)
         metadata["bulk_ingest_status"] = "in_progress"
         metadata["bulk_ingest_started_at"] = _now_iso()
         metadata["ingest_sent_count"] = sent
@@ -170,7 +182,7 @@ async def submit_obd_campaign(campaign_id: str) -> None:
         )
         try:
             result = await client.initiate_bulk_calls(
-                **vi_campaign.ingest_kwargs(
+                **hooks.ingest_kwargs(
                     current,
                     from_number=from_number,
                     to_numbers=chunk,
@@ -178,7 +190,7 @@ async def submit_obd_campaign(campaign_id: str) -> None:
                 )
             )
         except asyncio.CancelledError:
-            metadata = vi_campaign.metadata(await _load(campaign_id) or current)
+            metadata = hooks.metadata(await _load(campaign_id) or current)
             metadata["bulk_ingest_status"] = "uncertain"
             await _update(campaign_id, orchestrator_metadata=metadata)
             raise
@@ -196,8 +208,8 @@ async def submit_obd_campaign(campaign_id: str) -> None:
             raise RuntimeError(message)
 
         current = await _load(campaign_id) or current
-        metadata = vi_campaign.store_handles(
-            vi_campaign.metadata(current),
+        metadata = hooks.store_handles(
+            hooks.metadata(current),
             result,
             from_number=from_number,
         )
@@ -227,7 +239,7 @@ async def submit_obd_campaign(campaign_id: str) -> None:
         )
 
     current = await _load(campaign_id) or {}
-    metadata = vi_campaign.metadata(current)
+    metadata = hooks.metadata(current)
     metadata["bulk_ingest_status"] = "completed"
     metadata["ingest_sent_count"] = len(numbers)
     patch = {
@@ -245,16 +257,17 @@ async def submit_obd_campaign(campaign_id: str) -> None:
 
 
 async def refresh_obd_campaign_status(campaign_id: str) -> None:
-    """Pull provider counters and complete the campaign when Vodafone is done."""
+    """Pull provider counters and complete the campaign when the provider is done."""
     campaign = await _load(campaign_id)
-    if not campaign or not vi_campaign.is_direct_submit(campaign):
+    if not campaign or not uses_direct_submit(campaign):
         return
     if campaign.get("state") not in ("running", "paused", "syncing"):
         return
-    if not vi_campaign.submitted(campaign):
+    hooks = hooks_for(campaign)
+    if hooks is None or not hooks.submitted(campaign):
         return
 
-    provider = str(campaign.get("telephony_provider") or vi_campaign.PROVIDER).strip().lower()
+    provider = str(campaign.get("telephony_provider") or "").strip().lower()
     try:
         client = load_telephony_client(str(campaign["org_id"]), provider)
     except AgentTelephonyError as exc:
@@ -263,7 +276,7 @@ async def refresh_obd_campaign_status(campaign_id: str) -> None:
     method = getattr(client, "get_obd_status", None)
     if not callable(method):
         return
-    result = await method(metadata=vi_campaign.metadata(campaign))
+    result = await method(metadata=hooks.metadata(campaign))
     if not isinstance(result, dict) or result.get("status") != "success":
         logger.warning(
             "OBD status poll failed campaign=%s: %s",
@@ -273,8 +286,8 @@ async def refresh_obd_campaign_status(campaign_id: str) -> None:
         return
 
     statuses = result.get("statuses") if isinstance(result.get("statuses"), list) else []
-    progress = vi_campaign.status_progress(statuses)
-    metadata = vi_campaign.metadata(campaign)
+    progress = hooks.status_progress(statuses)
+    metadata = hooks.metadata(campaign)
     ingest_done = str(metadata.get("bulk_ingest_status") or "") == "completed"
     metadata["bulk_current_status"] = (
         progress["current_status"] or metadata.get("bulk_current_status")

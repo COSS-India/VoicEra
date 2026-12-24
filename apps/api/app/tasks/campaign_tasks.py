@@ -19,8 +19,8 @@ from app.services.campaign.obd_submit import (
     refresh_obd_campaign_status as refresh_direct_obd_status,
     submit_obd_campaign as submit_direct_obd_campaign,
 )
+from app.services.campaign.provider_campaign import is_provider_campaign
 from app.services.campaign.source_sync_factory import get_sync_service
-from apps.telephony.providers.vi import campaign as vi_campaign
 
 logger = logging.getLogger(__name__)
 
@@ -34,7 +34,7 @@ async def sync_campaign_source(ctx: dict[str, Any], campaign_id: str) -> None:
         campaign = repo.get_campaign_by_id(campaign_id)
         if not campaign:
             raise ValueError(f"Campaign {campaign_id} not found")
-        if vi_campaign.is_campaign(campaign):
+        if is_provider_campaign(campaign):
             await submit_direct_obd_campaign(campaign_id)
             return
         sync_service = get_sync_service(str(campaign.get("source_type") or "csv"))

@@ -24,8 +24,11 @@ from app.services.campaign.campaign_event_protocol import (
 from app.services.campaign.campaign_event_publisher import CampaignEventPublisher
 from app.services.campaign.circuit_breaker import circuit_breaker
 from app.tasks.arq import enqueue_job
+from app.services.campaign.provider_campaign import (
+    campaign_submitted,
+    uses_direct_submit,
+)
 from app.tasks.function_names import FunctionNames
-from apps.telephony.providers.vi import campaign as vi_campaign
 
 logger = logging.getLogger(__name__)
 
@@ -171,7 +174,7 @@ class CampaignOrchestrator:
             campaign = await asyncio.to_thread(repo.get_campaign_by_id, campaign_id)
             if not campaign or campaign.get("state") not in ("running", "syncing"):
                 return
-            if vi_campaign.is_direct_submit(campaign):
+            if uses_direct_submit(campaign):
                 return
             if not self._is_within_schedule(campaign):
                 return
@@ -223,7 +226,7 @@ class CampaignOrchestrator:
         campaign_id = str(campaign["campaign_id"])
         metadata = dict(campaign.get("orchestrator_metadata") or {})
         ingest_status = str(metadata.get("bulk_ingest_status") or "")
-        if vi_campaign.is_direct_submit(campaign):
+        if uses_direct_submit(campaign):
             if ingest_status in {"in_progress", "uncertain"}:
                 logger.error(
                     "Campaign %s OBD ingest is %s after a stale submit; "
@@ -316,7 +319,7 @@ class CampaignOrchestrator:
         for campaign in campaigns:
             campaign_id = str(campaign["campaign_id"])
             try:
-                if vi_campaign.is_direct_submit(campaign):
+                if uses_direct_submit(campaign):
                     if campaign.get("state") in ("running", "syncing", "paused"):
                         await self._monitor_direct_obd(campaign)
                     continue
@@ -353,7 +356,7 @@ class CampaignOrchestrator:
             return
 
         if state == "paused":
-            if vi_campaign.submitted(campaign):
+            if campaign_submitted(campaign):
                 lock_key = f"obd_status_poll:{campaign_id}"
                 acquired = await self.redis.set(lock_key, "1", nx=True, ex=45)
                 if acquired:
@@ -383,7 +386,7 @@ class CampaignOrchestrator:
                     return
                 await enqueue_job(FunctionNames.SUBMIT_OBD_CAMPAIGN, campaign_id)
 
-        if vi_campaign.submitted(campaign):
+        if campaign_submitted(campaign):
             lock_key = f"obd_status_poll:{campaign_id}"
             acquired = await self.redis.set(lock_key, "1", nx=True, ex=45)
             if acquired:
@@ -392,7 +395,7 @@ class CampaignOrchestrator:
                 )
 
     async def _should_mark_complete(self, campaign: dict) -> bool:
-        if vi_campaign.is_direct_submit(campaign):
+        if uses_direct_submit(campaign):
             return False
         campaign_id = str(campaign["campaign_id"])
         if campaign_id in self._batch_in_progress:

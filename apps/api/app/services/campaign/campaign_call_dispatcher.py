@@ -20,8 +20,8 @@ from app.services.campaign.errors import (
     ConcurrentSlotAcquisitionError,
     PhoneNumberPoolExhaustedError,
 )
+from app.services.campaign.provider_campaign import hooks_for_provider, uses_direct_submit
 from app.services.outbound_call_service import OutboundCallError, initiate_outbound_call
-from apps.telephony.providers.vi import campaign as vi_campaign
 from apps.telephony.registry import defers_call_log_to_stream
 
 from app.services import agent_service, phone_number_service
@@ -146,7 +146,7 @@ class CampaignCallDispatcher:
         if campaign.get("state") != "running":
             logger.info("Campaign %s not running: %s", campaign_id, campaign.get("state"))
             return 0
-        if vi_campaign.is_direct_submit(campaign):
+        if uses_direct_submit(campaign):
             logger.info("Campaign %s uses direct OBD submit; skipping batch dial", campaign_id)
             return 0
 
@@ -269,8 +269,9 @@ class CampaignCallDispatcher:
 
         to_numbers = [phone for _, phone in valid]
         metadata = dict(campaign.get("orchestrator_metadata") or {})
-        if provider == vi_campaign.PROVIDER:
-            bulk_kwargs = vi_campaign.ingest_kwargs(
+        hooks = hooks_for_provider(provider)
+        if hooks is not None:
+            bulk_kwargs = hooks.ingest_kwargs(
                 campaign,
                 from_number=from_number,
                 to_numbers=to_numbers,
@@ -341,8 +342,8 @@ class CampaignCallDispatcher:
             )
             or {}
         )
-        if provider == vi_campaign.PROVIDER:
-            metadata = vi_campaign.store_handles(
+        if hooks is not None:
+            metadata = hooks.store_handles(
                 metadata,
                 {
                     "provider_call_sid": provider_call_sid,

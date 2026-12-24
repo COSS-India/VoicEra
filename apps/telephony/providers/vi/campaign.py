@@ -37,6 +37,16 @@ def is_direct_submit(campaign: Mapping[str, Any]) -> bool:
     return str(metadata(campaign).get("bulk_submit_mode") or "") == SUBMIT_MODE
 
 
+def uses_direct_path(campaign: Mapping[str, Any]) -> bool:
+    return is_campaign(campaign) or is_direct_submit(campaign)
+
+
+def next_packet(numbers: list[str], sent: int) -> list[str]:
+    size = max(1, int(INGEST_PACKET_SIZE))
+    start = max(0, sent)
+    return numbers[start : start + size]
+
+
 def submitted(campaign: Mapping[str, Any]) -> bool:
     meta = metadata(campaign)
     ids = meta.get("bulk_obd_campaign_ids")

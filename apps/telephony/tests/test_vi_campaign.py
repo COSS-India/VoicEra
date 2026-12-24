@@ -7,6 +7,7 @@ from apps.telephony.providers.vi.campaign import (
     failed_report_phones,
     ingest_kwargs,
     is_direct_submit,
+    next_packet,
     status_progress,
     store_handles,
 )
@@ -87,3 +88,13 @@ def test_status_progress_requires_every_campaign_done() -> None:
     )
     assert metadata["bulk_obd_campaign_ids"] == ["761022"]
     assert metadata["bulk_provider"] == "vi"
+
+
+def test_next_packet_uses_provider_packet_size(monkeypatch) -> None:
+    monkeypatch.setattr(
+        "apps.telephony.providers.vi.campaign.INGEST_PACKET_SIZE",
+        2,
+    )
+    numbers = ["a", "b", "c"]
+    assert next_packet(numbers, 0) == ["a", "b"]
+    assert next_packet(numbers, 2) == ["c"]

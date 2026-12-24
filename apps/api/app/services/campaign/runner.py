@@ -9,9 +9,9 @@ from typing import Any
 from app.services.campaign import campaign_repository as repo
 from app.services.campaign.campaign_event_publisher import get_campaign_event_publisher
 from app.services.campaign.circuit_breaker import circuit_breaker
+from app.services.campaign.provider_campaign import hooks_for, uses_direct_path
 from app.tasks.arq import enqueue_job
 from app.tasks.function_names import FunctionNames
-from apps.telephony.providers.vi import campaign as vi_campaign
 
 logger = logging.getLogger(__name__)
 
@@ -26,9 +26,10 @@ class CampaignRunnerService:
                 f"Campaign must be in 'created' state, current: {campaign.get('state')}"
             )
 
-        if vi_campaign.is_campaign(campaign):
+        hooks = hooks_for(campaign)
+        if hooks is not None and hooks.is_campaign(campaign):
             metadata = dict(campaign.get("orchestrator_metadata") or {})
-            metadata["bulk_submit_mode"] = vi_campaign.SUBMIT_MODE
+            metadata["bulk_submit_mode"] = hooks.SUBMIT_MODE
             repo.update_campaign(
                 campaign_id,
                 state="syncing",
@@ -86,7 +87,7 @@ class CampaignRunnerService:
             )
         repo.update_campaign(campaign_id, state="running")
         await circuit_breaker.reset(campaign_id)
-        if vi_campaign.is_direct_submit(campaign) or vi_campaign.is_campaign(campaign):
+        if uses_direct_path(campaign):
             metadata = campaign.get("orchestrator_metadata") or {}
             if str(metadata.get("bulk_ingest_status") or "") != "completed":
                 await enqueue_job(FunctionNames.SUBMIT_OBD_CAMPAIGN, campaign_id)

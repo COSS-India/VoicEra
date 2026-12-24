@@ -24,6 +24,7 @@ CLIENT_CREATORS: dict[str, Callable[[Any], Any]] = {}
 ANSWER_XML_BUILDERS: dict[str, Callable[..., str]] = {}
 FRAME_SERIALIZER_FACTORIES: dict[str, Callable[..., Any]] = {}
 PIPELINE_RATE_RESOLVERS: dict[str, Callable[..., Any]] = {}
+CAMPAIGN_HOOKS: dict[str, Any] = {}
 
 _LOADED = False
 _LOADING = False
@@ -263,6 +264,36 @@ def get_client_class(provider: str) -> type | None:
     if isinstance(client_cls, type):
         return client_cls
     return None
+
+
+def get_campaign_hooks(provider: str) -> Any | None:
+    """Return optional provider campaign helpers, or ``None`` if absent.
+
+    Vendor modules live at ``apps.telephony.providers.<provider>.campaign``.
+    """
+    load_providers()
+    try:
+        pid = _normalize_provider(provider)
+    except ValueError:
+        return None
+    if pid in CAMPAIGN_HOOKS:
+        return CAMPAIGN_HOOKS[pid]
+    if pid not in TELEPHONY_CONFIGS:
+        CAMPAIGN_HOOKS[pid] = None
+        return None
+    module_name = f"apps.telephony.providers.{pid}.campaign"
+    try:
+        module = importlib.import_module(module_name)
+    except ModuleNotFoundError as exc:
+        missing = str(exc.name or "")
+        if missing in {module_name, f"apps.telephony.providers.{pid}"} or missing.endswith(
+            ".campaign"
+        ):
+            CAMPAIGN_HOOKS[pid] = None
+            return None
+        raise
+    CAMPAIGN_HOOKS[pid] = module
+    return module
 
 
 def defers_call_log_to_stream(provider: str) -> bool:

@@ -50,12 +50,12 @@ from app.services.call_log_service import (
 from app.services.campaign import campaign_repository as repo
 from app.services.campaign.campaign_deletion import delete_campaign_for_org
 from app.services.campaign.campaign_repository import CampaignNotFoundError, get_org_concurrent_limit
+from app.services.campaign.provider_campaign import hooks_for, is_provider_campaign
 from app.services.campaign.runner import campaign_runner_service
 from app.services.campaign.source_sync_factory import get_sync_service
 from app.services.campaign.status_processor import handle_call_terminal
 from app.services import phone_number_service
 from app.storage.object_storage import ObjectStorage, describe_storage_error
-from apps.telephony.providers.vi import campaign as vi_campaign
 
 logger = logging.getLogger(__name__)
 
@@ -937,7 +937,8 @@ async def redial_campaign(
     metadata.pop("ingest_sent_count", None)
     metadata.pop("bulk_ingest_status", None)
 
-    if vi_campaign.is_campaign(parent):
+    hooks = hooks_for(parent)
+    if hooks is not None and is_provider_campaign(parent):
         client = _load_campaign_client(org_id, parent)
         result = await _call_obd_method(
             client,
@@ -947,7 +948,7 @@ async def redial_campaign(
             started_at=parent.get("started_at"),
         )
         rows = result.get("rows") if isinstance(result.get("rows"), list) else []
-        phones = vi_campaign.failed_report_phones(rows)
+        phones = hooks.failed_report_phones(rows)
         if not phones:
             raise HTTPException(status_code=400, detail="No failed contacts to redial")
         child = repo.create_campaign(
