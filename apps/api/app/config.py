@@ -108,8 +108,23 @@ class Settings(BaseSettings):
         description="Default queued runs processed per campaign batch",
     )
     CAMPAIGN_MAX_CSV_BYTES: int = Field(
-        default=5 * 1024 * 1024,
+        default=25 * 1024 * 1024,
         description="Maximum campaign CSV upload size",
+    )
+    CAMPAIGN_SYNC_JOB_TIMEOUT: int = Field(
+        default=1800,
+        ge=60,
+        description="ARQ timeout in seconds for campaign CSV/source sync",
+    )
+    CAMPAIGN_BATCH_JOB_TIMEOUT: int = Field(
+        default=900,
+        ge=60,
+        description="ARQ timeout in seconds for one campaign dispatch batch",
+    )
+    CAMPAIGN_BATCH_STALE_SECONDS: int = Field(
+        default=960,
+        ge=60,
+        description="Seconds before the orchestrator treats a batch as stale",
     )
     ENABLE_CAMPAIGN_ORCHESTRATOR: bool = Field(
         default=True,

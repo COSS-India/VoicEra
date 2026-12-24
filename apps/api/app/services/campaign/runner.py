@@ -9,6 +9,7 @@ from typing import Any
 from app.services.campaign import campaign_repository as repo
 from app.services.campaign.campaign_event_publisher import get_campaign_event_publisher
 from app.services.campaign.circuit_breaker import circuit_breaker
+from app.services.campaign.provider_campaign import hooks_for, uses_direct_path
 from app.tasks.arq import enqueue_job
 from app.tasks.function_names import FunctionNames
 
@@ -24,6 +25,20 @@ class CampaignRunnerService:
             raise ValueError(
                 f"Campaign must be in 'created' state, current: {campaign.get('state')}"
             )
+
+        hooks = hooks_for(campaign)
+        if hooks is not None and hooks.is_campaign(campaign):
+            metadata = dict(campaign.get("orchestrator_metadata") or {})
+            metadata["bulk_submit_mode"] = hooks.SUBMIT_MODE
+            repo.update_campaign(
+                campaign_id,
+                state="syncing",
+                started_at=datetime.now(timezone.utc).isoformat(),
+                source_sync_status="in_progress",
+                orchestrator_metadata=metadata,
+            )
+            await enqueue_job(FunctionNames.SUBMIT_OBD_CAMPAIGN, campaign_id)
+            return
 
         metadata = campaign.get("orchestrator_metadata") or {}
         is_redial = bool(metadata.get("parent_campaign_id"))
@@ -72,6 +87,10 @@ class CampaignRunnerService:
             )
         repo.update_campaign(campaign_id, state="running")
         await circuit_breaker.reset(campaign_id)
+        if uses_direct_path(campaign):
+            metadata = campaign.get("orchestrator_metadata") or {}
+            if str(metadata.get("bulk_ingest_status") or "") != "completed":
+                await enqueue_job(FunctionNames.SUBMIT_OBD_CAMPAIGN, campaign_id)
 
     async def get_campaign_status(self, campaign_id: str) -> dict[str, Any]:
         campaign = repo.get_campaign_by_id(campaign_id)

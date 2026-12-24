@@ -11,6 +11,11 @@
     "test": "VITE_CONFIG_NATIVE_IGNORE_WARNING=true vitest run"
   },
   "dependencies": {
+    "@fontsource/ibm-plex-mono": "^5.3.2",
+    "@fontsource/noto-sans-devanagari": "^5.3.2",
+    "@fontsource/noto-sans-kannada": "^5.3.1",
+    "@fontsource/noto-sans-tamil": "^5.3.1",
+    "@fontsource/plus-jakarta-sans": "^5.3.1",
     "@pipecat-ai/client-js": "^1.13.1",
     "@pipecat-ai/client-react": "^1.8.2",
     "@pipecat-ai/websocket-transport": "^1.7.1",
