@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import csv
 import hashlib
 import logging
@@ -72,9 +73,14 @@ class CSVSyncService(CampaignSourceSyncService):
                     "state": "queued",
                 }
             )
+        # A previous sync may have inserted some rows and then died. The unique
+        # (campaign, source_uuid, retry) index would reject a blind retry.
+        if str(campaign.get("source_sync_status") or "") != "completed":
+            await asyncio.to_thread(repo.delete_queued_runs_for_campaign, campaign_id)
         if queued_runs:
-            repo.bulk_create_queued_runs(queued_runs)
-        repo.update_campaign(
+            await asyncio.to_thread(repo.bulk_create_queued_runs, queued_runs)
+        await asyncio.to_thread(
+            repo.update_campaign,
             campaign_id,
             total_rows=len(queued_runs),
             source_sync_status="completed",

@@ -7,9 +7,15 @@ from urllib.parse import urlparse
 
 from arq import create_pool, cron
 from arq.connections import ArqRedis, RedisSettings
+from arq.worker import func
 
 from app.config import settings
-from app.tasks.campaign_tasks import process_campaign_batch, sync_campaign_source
+from app.tasks.campaign_tasks import (
+    process_campaign_batch,
+    refresh_obd_campaign_status,
+    submit_obd_campaign,
+    sync_campaign_source,
+)
 from app.tasks.eventlog_tasks import purge_events
 from app.tasks.function_names import FunctionNames
 
@@ -27,7 +33,13 @@ REDIS_SETTINGS = RedisSettings(
 
 
 class WorkerSettings:
-    functions = [sync_campaign_source, process_campaign_batch]
+    functions = [
+        func(sync_campaign_source, timeout=settings.CAMPAIGN_SYNC_JOB_TIMEOUT),
+        func(process_campaign_batch, timeout=settings.CAMPAIGN_BATCH_JOB_TIMEOUT),
+        func(submit_obd_campaign, timeout=settings.CAMPAIGN_SYNC_JOB_TIMEOUT),
+        func(refresh_obd_campaign_status, timeout=120),
+    ]
+    job_timeout = settings.CAMPAIGN_BATCH_JOB_TIMEOUT
     # Daily at 21:30 UTC (03:00 IST).
     cron_jobs = [cron(purge_events, hour={21}, minute={30}, unique=True, timeout=3600)]
     timezone = dt_timezone.utc

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import datetime, timezone
 from typing import Any
@@ -14,7 +15,12 @@ from app.services.campaign.errors import (
     ConcurrentSlotAcquisitionError,
     PhoneNumberPoolExhaustedError,
 )
+from app.services.campaign.obd_submit import (
+    refresh_obd_campaign_status as refresh_direct_obd_status,
+    submit_obd_campaign as submit_direct_obd_campaign,
+)
 from app.services.campaign.source_sync_factory import get_sync_service
+from apps.telephony.providers.vi import campaign as vi_campaign
 
 logger = logging.getLogger(__name__)
 
@@ -28,6 +34,9 @@ async def sync_campaign_source(ctx: dict[str, Any], campaign_id: str) -> None:
         campaign = repo.get_campaign_by_id(campaign_id)
         if not campaign:
             raise ValueError(f"Campaign {campaign_id} not found")
+        if vi_campaign.is_campaign(campaign):
+            await submit_direct_obd_campaign(campaign_id)
+            return
         sync_service = get_sync_service(str(campaign.get("source_type") or "csv"))
         rows_synced = await sync_service.sync_source_data(campaign_id)
         if rows_synced == 0:
@@ -70,6 +79,39 @@ async def sync_campaign_source(ctx: dict[str, Any], campaign_id: str) -> None:
         raise
 
 
+async def submit_obd_campaign(ctx: dict[str, Any], campaign_id: str) -> None:
+    logger.info("Starting OBD submit for campaign %s", campaign_id)
+    redis = ctx.get("redis")
+    lock_key = f"obd-submit-lock:{campaign_id}"
+    if redis is not None:
+        acquired = await redis.set(
+            lock_key, "1", nx=True, ex=settings.CAMPAIGN_SYNC_JOB_TIMEOUT
+        )
+        if not acquired:
+            logger.info("OBD submit already running campaign=%s", campaign_id)
+            return
+    try:
+        await submit_direct_obd_campaign(campaign_id)
+    except Exception as exc:
+        logger.error("OBD submit failed campaign=%s: %s", campaign_id, exc)
+        campaign = repo.get_campaign_by_id(campaign_id) or {}
+        if campaign.get("state") not in ("failed", "paused", "completed"):
+            repo.update_campaign(
+                campaign_id,
+                state="failed",
+                source_sync_status="failed",
+                source_sync_error=str(exc),
+            )
+        raise
+    finally:
+        if redis is not None:
+            await redis.delete(lock_key)
+
+
+async def refresh_obd_campaign_status(ctx: dict[str, Any], campaign_id: str) -> None:
+    await refresh_direct_obd_status(campaign_id)
+
+
 async def process_campaign_batch(
     ctx: dict[str, Any], campaign_id: str, batch_size: int | None = None
 ) -> None:
@@ -91,6 +133,34 @@ async def process_campaign_batch(
             failed_count=failed_count,
             batch_size=size,
         )
+    except asyncio.CancelledError:
+        campaign = repo.get_campaign_by_id(campaign_id) or {}
+        metadata = dict(campaign.get("orchestrator_metadata") or {})
+        ingest_status = str(metadata.get("bulk_ingest_status") or "")
+        logger.warning(
+            "Batch cancelled campaign=%s ingest_status=%s",
+            campaign_id,
+            ingest_status or "none",
+        )
+        if ingest_status not in {"in_progress", "uncertain"}:
+            if ingest_status == "completed":
+                recovered = repo.mark_processing_runs_processed(
+                    campaign_id,
+                    processed_at=datetime.now(timezone.utc).isoformat(),
+                )
+                if recovered:
+                    processed = int(campaign.get("processed_rows") or 0) + recovered
+                    repo.update_campaign(campaign_id, processed_rows=processed)
+            else:
+                repo.requeue_processing_runs_without_call(campaign_id)
+        publisher = await get_campaign_event_publisher()
+        await publisher.publish_batch_completed(
+            campaign_id=campaign_id,
+            processed_count=0,
+            failed_count=failed_count,
+            batch_size=size,
+        )
+        raise
     except ConcurrentSlotAcquisitionError as exc:
         publisher = await get_campaign_event_publisher()
         await publisher.publish_batch_failed(

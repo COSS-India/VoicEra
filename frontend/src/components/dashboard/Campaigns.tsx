@@ -38,6 +38,7 @@ import type {
   ObdCampaignConfig,
 } from "@/lib/api-types";
 
+const CAMPAIGN_CSV_MAX_BYTES = 25 * 1024 * 1024; // matches backend settings.CAMPAIGN_MAX_CSV_BYTES
 const STATES: CampaignState[] = ["created", "syncing", "running", "paused", "completed", "failed"];
 const FILTERS = ["All", ...STATES] as const;
 type Filter = (typeof FILTERS)[number];
@@ -53,8 +54,38 @@ function stateLabel(state: CampaignState) {
   return state.charAt(0).toUpperCase() + state.slice(1);
 }
 
+function campaignStateLabel(c: CampaignApiResponse, obd: boolean) {
+  if (obd && c.state === "syncing") return "Submitting";
+  if (obd && c.state === "running") return "Dialing";
+  return stateLabel(c.state);
+}
+
+function obdSubmitted(c: CampaignApiResponse): boolean {
+  const meta = c.orchestrator_metadata ?? {};
+  const ids = meta.bulk_obd_campaign_ids;
+  if (Array.isArray(ids) && ids.some((id) => String(id ?? "").trim())) return true;
+  const handles = meta.bulk_provider_handles;
+  if (handles && typeof handles === "object" && String((handles as { campain_key?: unknown }).campain_key ?? "").trim()) {
+    return true;
+  }
+  return false;
+}
+
+function obdIngestSent(c: CampaignApiResponse): number {
+  const sent = c.orchestrator_metadata?.ingest_sent_count;
+  return typeof sent === "number" ? sent : Number(sent) || 0;
+}
+
 function progressPct(c: CampaignApiResponse): number {
   if (!c.total_rows) return 0;
+  return (c.processed_rows / c.total_rows) * 100;
+}
+
+function obdProgressPct(c: CampaignApiResponse): number {
+  if (!c.total_rows) return 0;
+  if (c.state === "syncing" || c.orchestrator_metadata?.bulk_ingest_status !== "completed") {
+    return (obdIngestSent(c) / c.total_rows) * 100;
+  }
   return (c.processed_rows / c.total_rows) * 100;
 }
 
@@ -227,6 +258,11 @@ function UploadCampaignDialog({
       setPendingFile(null);
       return;
     }
+    if (file.size > CAMPAIGN_CSV_MAX_BYTES) {
+      setParseError(`File is too large (max ${CAMPAIGN_CSV_MAX_BYTES / (1024 * 1024)} MB).`);
+      setPendingFile(null);
+      return;
+    }
     setParseError("");
     setPendingFile(file);
     try {
@@ -318,7 +354,7 @@ function UploadCampaignDialog({
                 {pendingFile ? pendingFile.name : "Drop a CSV here"}
               </span>
               <span className="text-xs text-v-muted">
-                Needs a &quot;phone_number&quot; column · up to 50,000 rows
+                Needs a &quot;phone_number&quot; column · up to 25 MB
               </span>
               <input
                 ref={inputRef}
@@ -882,7 +918,7 @@ export function Campaigns({ onNotify }: { onNotify: (title: string, note: string
         </Button>
       );
     }
-    if (c.state === "running") {
+    if (c.state === "running" || (c.state === "syncing" && isObdCampaign(c, agentById))) {
       return (
         <Button variant="ghost" size="sm" disabled={busy} onClick={() => pause(c.campaign_id)}>
           {busy ? <Spinner light={false} /> : null}
@@ -907,7 +943,7 @@ export function Campaigns({ onNotify }: { onNotify: (title: string, note: string
     }
     return (
       <Button variant="ghost" size="sm" disabled>
-        Syncing…
+        {isObdCampaign(c, agentById) ? "Submitting…" : "Syncing…"}
       </Button>
     );
   }
@@ -1005,14 +1041,26 @@ export function Campaigns({ onNotify }: { onNotify: (title: string, note: string
             const obd = isObdCampaign(c, agentById);
             return (
             <div key={c.campaign_id} className="flex flex-col gap-3.5 rounded-v-md border border-v-line bg-white p-4.5">
-              {!obd ? <Badge tone={stateTone(c.state)}>{stateLabel(c.state)}</Badge> : null}
+              <Badge tone={stateTone(c.state)}>{campaignStateLabel(c, obd)}</Badge>
               <span className="flex flex-col gap-1 min-w-0">
                 <span className="truncate text-[15px] font-semibold">{c.name}</span>
                 <span className="text-xs font-light text-v-muted">
                   {agentNameById[c.agent_id] ?? c.agent_id}
                 </span>
               </span>
-              {obd ? null : (
+              {obd ? (
+                <div className="flex flex-col gap-1.5">
+                  <ProgressBar pct={obdProgressPct(c)} thick />
+                  <span className="flex items-center justify-between text-[10.5px] font-mono text-v-muted">
+                    <span>
+                      {c.state === "syncing" || c.orchestrator_metadata?.bulk_ingest_status !== "completed"
+                        ? `${obdIngestSent(c).toLocaleString()} of ${c.total_rows ? c.total_rows.toLocaleString() : "–"} submitted`
+                        : `${c.processed_rows.toLocaleString()} of ${c.total_rows ? c.total_rows.toLocaleString() : "–"} initiated`}
+                    </span>
+                    <span>{c.failed_rows.toLocaleString()} not connected</span>
+                  </span>
+                </div>
+              ) : (
                 <div className="flex flex-col gap-1.5">
                   <ProgressBar pct={progressPct(c)} thick />
                   <span className="flex items-center justify-between text-[10.5px] font-mono text-v-muted">
@@ -1029,7 +1077,12 @@ export function Campaigns({ onNotify }: { onNotify: (title: string, note: string
                 </span>
                 <span className="flex items-center gap-1.5">
                   {obd ? (
-                    <Button variant="ghost" size="sm" onClick={() => setObdStatusId(c.campaign_id)}>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={!obdSubmitted(c)}
+                      onClick={() => setObdStatusId(c.campaign_id)}
+                    >
                       Status
                     </Button>
                   ) : null}
@@ -1084,17 +1137,24 @@ export function Campaigns({ onNotify }: { onNotify: (title: string, note: string
               </span>
               <span className="flex items-center gap-3">
                 {obd ? (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      setObdStatusId(c.campaign_id);
-                    }}
-                    onKeyDown={(event) => event.stopPropagation()}
-                  >
-                    Status
-                  </Button>
+                  <>
+                    <span className="w-24">
+                      <ProgressBar pct={obdProgressPct(c)} />
+                    </span>
+                    <Badge tone={stateTone(c.state)}>{campaignStateLabel(c, obd)}</Badge>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={!obdSubmitted(c)}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        setObdStatusId(c.campaign_id);
+                      }}
+                      onKeyDown={(event) => event.stopPropagation()}
+                    >
+                      Status
+                    </Button>
+                  </>
                 ) : (
                   <>
                     <span className="w-24">

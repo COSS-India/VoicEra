@@ -81,7 +81,7 @@ curl -X POST "$API/api/v1/campaign/upload" \
 | --- | --- |
 | `400 Only CSV files are allowed` | The filename does not end in `.csv`. |
 | `400 Empty file` | Zero bytes uploaded. |
-| `413` | Larger than `CAMPAIGN_MAX_CSV_BYTES`, default 5 MiB. |
+| `413` | Larger than `CAMPAIGN_MAX_CSV_BYTES`, default 25 MiB. |
 | `400` with a validation message | The CSV failed one of the rules above. Nothing is created; fix and re-upload. |
 | `502 Failed to store CSV` | MinIO rejected the write. Check the `minio` service. |
 

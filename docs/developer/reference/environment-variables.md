@@ -148,7 +148,7 @@ Both REST and the browser test-call WebSocket are same-origin from the browser: 
 | `REDIS_URL` | `redis://localhost:6379` in code, blank in `.env.example` | No | The start script sets it to `redis://:<REDIS_PASSWORD>@localhost:6379`. ARQ job queue and campaign pub/sub. Compose overrides it to `redis://:${REDIS_PASSWORD}@redis:6379`. |
 | `CAMPAIGN_BATCH_SIZE` | `10` | No | Queued runs the orchestrator processes per campaign batch. |
 | `DEFAULT_ORG_CONCURRENCY_LIMIT` | `10` | No | Default maximum concurrent calls per organisation. |
-| `CAMPAIGN_MAX_CSV_BYTES` | `5242880` (5 MiB) | No | Maximum campaign CSV upload size. Not present in `.env.example`. |
+| `CAMPAIGN_MAX_CSV_BYTES` | `26214400` (25 MiB) | No | Maximum campaign CSV upload size. Not present in `.env.example`. |
 
 `DEFAULT_ORG_CONCURRENCY_LIMIT` is read twice: as a pydantic setting in `apps/api/app/config.py` and directly with `os.getenv` in `apps/api/app/constants/campaign.py`, where it is clamped to a minimum of `1`.
 

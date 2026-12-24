@@ -21,6 +21,7 @@ from app.services.campaign.errors import (
     PhoneNumberPoolExhaustedError,
 )
 from app.services.outbound_call_service import OutboundCallError, initiate_outbound_call
+from apps.telephony.providers.vi import campaign as vi_campaign
 from apps.telephony.registry import defers_call_log_to_stream
 
 from app.services import agent_service, phone_number_service
@@ -145,6 +146,9 @@ class CampaignCallDispatcher:
         if campaign.get("state") != "running":
             logger.info("Campaign %s not running: %s", campaign_id, campaign.get("state"))
             return 0
+        if vi_campaign.is_direct_submit(campaign):
+            logger.info("Campaign %s uses direct OBD submit; skipping batch dial", campaign_id)
+            return 0
 
         org_id = str(campaign["org_id"])
         agent_id = str(campaign["agent_id"])
@@ -158,13 +162,15 @@ class CampaignCallDispatcher:
             except AgentTelephonyError:
                 bulk_client = None
             if bulk_client is not None and _client_supports_bulk(bulk_client):
-                pending = repo.count_pending_queued_runs(
+                pending = await asyncio.to_thread(
+                    repo.count_pending_queued_runs,
                     campaign_id,
                     datetime.now(timezone.utc).isoformat(),
                 )
                 claim_limit = max(batch_size, pending, BULK_CLAIM_FLOOR)
 
-        queued_runs = repo.claim_queued_runs_for_processing(
+        queued_runs = await asyncio.to_thread(
+            repo.claim_queued_runs_for_processing,
             campaign_id,
             scheduled_before=datetime.now(timezone.utc),
             limit=claim_limit,
@@ -173,6 +179,12 @@ class CampaignCallDispatcher:
             return 0
 
         if bulk_client is not None and _client_supports_bulk(bulk_client):
+            metadata = dict(campaign.get("orchestrator_metadata") or {})
+            metadata["bulk_ingest_status"] = "claimed"
+            await asyncio.to_thread(
+                repo.update_campaign, campaign_id, orchestrator_metadata=metadata
+            )
+            campaign = repo.get_campaign_by_id(campaign_id) or campaign
             return await self._process_bulk_batch(
                 campaign, queued_runs, bulk_client
             )
@@ -239,6 +251,7 @@ class CampaignCallDispatcher:
             raise PhoneNumberPoolExhaustedError(organization_id=org_id)
 
         valid: list[tuple[dict[str, Any], str]] = []
+        now = datetime.now(timezone.utc).isoformat()
         for queued_run in queued_runs:
             context = dict(queued_run.get("context_variables") or {})
             phone = str(context.get("phone_number") or "").strip()
@@ -246,7 +259,7 @@ class CampaignCallDispatcher:
                 repo.update_queued_run(
                     str(queued_run["queued_run_id"]),
                     state="failed",
-                    processed_at=datetime.now(timezone.utc).isoformat(),
+                    processed_at=now,
                 )
                 continue
             valid.append((queued_run, phone))
@@ -256,47 +269,55 @@ class CampaignCallDispatcher:
 
         to_numbers = [phone for _, phone in valid]
         metadata = dict(campaign.get("orchestrator_metadata") or {})
-        obd_config = metadata.get("obd_config")
-        if not isinstance(obd_config, dict):
-            obd_config = {}
-        bulk_kwargs: dict[str, Any] = {
-            "from_number": from_number,
-            "to_numbers": to_numbers,
-            "name": f"campaign-{campaign_id[:8]}-{agent_id[:8]}",
-            "description": str(
-                obd_config.get("description") or f"VoicERA campaign {campaign_id}"
-            ),
-        }
-        for key in (
-            "fromdate",
-            "todate",
-            "fromtime",
-            "totime",
-            "dialtimeout",
-            "retrycount",
-            "retryintervalvalue",
-            "retryintervaltype",
-        ):
-            if key in obd_config and obd_config[key] is not None:
-                bulk_kwargs[key] = obd_config[key]
-        if provider == "vi":
-            handles = metadata.get("bulk_provider_handles")
-            if isinstance(handles, dict):
-                existing_key = str(handles.get("campain_key") or "").strip()
-                if existing_key:
-                    bulk_kwargs["existing_campain_key"] = existing_key
-                    existing_ref = handles.get("campaign_ref_id")
-                    if existing_ref is not None and str(existing_ref).strip():
-                        bulk_kwargs["campaign_ref_id"] = existing_ref
+        if provider == vi_campaign.PROVIDER:
+            bulk_kwargs = vi_campaign.ingest_kwargs(
+                campaign,
+                from_number=from_number,
+                to_numbers=to_numbers,
+            )
+        else:
+            bulk_kwargs = {
+                "from_number": from_number,
+                "to_numbers": to_numbers,
+                "name": f"campaign-{campaign_id[:8]}-{agent_id[:8]}",
+                "description": f"VoicERA campaign {campaign_id}",
+            }
+        metadata["bulk_ingest_status"] = "in_progress"
+        metadata["bulk_ingest_started_at"] = now
+        await asyncio.to_thread(
+            repo.update_campaign, campaign_id, orchestrator_metadata=metadata
+        )
         try:
             result = await client.initiate_bulk_calls(**bulk_kwargs)
+        except asyncio.CancelledError:
+            metadata = dict(
+                (repo.get_campaign_by_id(campaign_id) or {}).get(
+                    "orchestrator_metadata"
+                )
+                or metadata
+            )
+            metadata["bulk_ingest_status"] = "uncertain"
+            await asyncio.to_thread(
+                repo.update_campaign, campaign_id, orchestrator_metadata=metadata
+            )
+            logger.error(
+                "Bulk campaign ingest cancelled for %s after provider call started",
+                campaign_id[:8],
+            )
+            raise
         except Exception as exc:
             logger.error("Bulk campaign dial failed for %s: %s", campaign_id[:8], exc)
+            metadata["bulk_ingest_status"] = "failed"
+            await asyncio.to_thread(
+                repo.update_campaign, campaign_id, orchestrator_metadata=metadata
+            )
             await self._return_unprocessed_claims(queued_runs, set())
             raise OutboundCallError(str(exc), status_code=502) from exc
 
         if result.get("status") != "success":
             message = str(result.get("message") or "Bulk dial failed")
+            metadata["bulk_ingest_status"] = "failed"
+            repo.update_campaign(campaign_id, orchestrator_metadata=metadata)
             for queued_run, _ in valid:
                 repo.update_queued_run(
                     str(queued_run["queued_run_id"]),
@@ -314,25 +335,29 @@ class CampaignCallDispatcher:
         bulk_from = str(result.get("from_number") or from_number)
         now = datetime.now(timezone.utc).isoformat()
 
-        metadata = dict(campaign.get("orchestrator_metadata") or {})
-        metadata["bulk_provider_call_sid"] = provider_call_sid
-        metadata["bulk_provider_handles"] = provider_handles
-        metadata["bulk_from_number"] = bulk_from
-        metadata["bulk_provider"] = provider
-        metadata["bulk_current_status"] = "running"
-        ref_id = provider_handles.get("campaign_ref_id")
-        if ref_id is None:
-            ref_id = provider_call_sid
-        ref_id = str(ref_id or "").strip()
-        if ref_id.isdigit():
-            existing = [
-                str(item).strip()
-                for item in (metadata.get("bulk_obd_campaign_ids") or [])
-                if str(item).strip()
-            ]
-            if ref_id not in existing:
-                existing.append(ref_id)
-            metadata["bulk_obd_campaign_ids"] = existing
+        metadata = dict(
+            (repo.get_campaign_by_id(campaign_id) or campaign).get(
+                "orchestrator_metadata"
+            )
+            or {}
+        )
+        if provider == vi_campaign.PROVIDER:
+            metadata = vi_campaign.store_handles(
+                metadata,
+                {
+                    "provider_call_sid": provider_call_sid,
+                    "provider_handles": provider_handles,
+                    "from_number": bulk_from,
+                },
+                from_number=from_number,
+            )
+        else:
+            metadata["bulk_provider_call_sid"] = provider_call_sid
+            metadata["bulk_provider_handles"] = provider_handles
+            metadata["bulk_from_number"] = bulk_from
+            metadata["bulk_provider"] = provider
+            metadata["bulk_current_status"] = "running"
+        metadata["bulk_ingest_status"] = "completed"
         repo.update_campaign(campaign_id, orchestrator_metadata=metadata)
 
         processed_count = 0
@@ -344,17 +369,32 @@ class CampaignCallDispatcher:
             except Exception:
                 agent = {}
 
+        if defer_log:
+            processed_ids = [str(queued_run["queued_run_id"]) for queued_run, _ in valid]
+            processed_count = await asyncio.to_thread(
+                repo.mark_queued_runs_processed,
+                processed_ids,
+                processed_at=now,
+            )
+            current_processed = int(campaign.get("processed_rows") or 0) + processed_count
+            repo.update_campaign(campaign_id, processed_rows=current_processed)
+            if (
+                (provider_call_sid is not None or provider_handles)
+                and STATUS_POLL_MAX_ROUNDS > 0
+                and callable(getattr(client, "get_bulk_status", None))
+            ):
+                asyncio.create_task(
+                    self._poll_bulk_campaign_status(
+                        campaign_id,
+                        client,
+                        provider_call_sid=provider_call_sid,
+                        provider_handles=provider_handles,
+                    )
+                )
+            return processed_count
+
         for queued_run, phone in valid:
             qid = str(queued_run["queued_run_id"])
-            # VI (and similar) register CallLogs when the media stream connects.
-            if defer_log:
-                repo.update_queued_run(
-                    qid,
-                    state="processed",
-                    processed_at=now,
-                )
-                processed_count += 1
-                continue
 
             context = dict(queued_run.get("context_variables") or {})
             call_id = str(uuid.uuid4())

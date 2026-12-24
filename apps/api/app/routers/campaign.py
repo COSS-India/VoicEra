@@ -55,6 +55,7 @@ from app.services.campaign.source_sync_factory import get_sync_service
 from app.services.campaign.status_processor import handle_call_terminal
 from app.services import phone_number_service
 from app.storage.object_storage import ObjectStorage, describe_storage_error
+from apps.telephony.providers.vi import campaign as vi_campaign
 
 logger = logging.getLogger(__name__)
 
@@ -927,12 +928,60 @@ async def redial_campaign(
     except CampaignNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
+    metadata = dict(parent.get("orchestrator_metadata") or {})
+    metadata["parent_campaign_id"] = campaign_id
+    metadata.pop("bulk_submit_mode", None)
+    metadata.pop("bulk_provider_handles", None)
+    metadata.pop("bulk_obd_campaign_ids", None)
+    metadata.pop("bulk_provider_call_sid", None)
+    metadata.pop("ingest_sent_count", None)
+    metadata.pop("bulk_ingest_status", None)
+
+    if vi_campaign.is_campaign(parent):
+        client = _load_campaign_client(org_id, parent)
+        result = await _call_obd_method(
+            client,
+            "get_obd_report",
+            metadata=parent.get("orchestrator_metadata") or {},
+            from_number=parent.get("from_number"),
+            started_at=parent.get("started_at"),
+        )
+        rows = result.get("rows") if isinstance(result.get("rows"), list) else []
+        phones = vi_campaign.failed_report_phones(rows)
+        if not phones:
+            raise HTTPException(status_code=400, detail="No failed contacts to redial")
+        child = repo.create_campaign(
+            {
+                "org_id": org_id,
+                "name": body.name,
+                "agent_id": parent["agent_id"],
+                "telephony_provider": parent.get("telephony_provider"),
+                "source_type": parent.get("source_type", "csv"),
+                "source_id": parent["source_id"],
+                "rate_limit_per_second": parent.get("rate_limit_per_second", 1),
+                "retry_config": parent.get("retry_config"),
+                "orchestrator_metadata": metadata,
+                "from_number": parent.get("from_number"),
+                "created_by": current_user.get("email"),
+            }
+        )
+        child_id = str(child["campaign_id"])
+        runs = [
+            {
+                "campaign_id": child_id,
+                "source_uuid": f"redial_{campaign_id}_{idx}",
+                "context_variables": {"phone_number": phone},
+                "state": "queued",
+            }
+            for idx, phone in enumerate(phones, 1)
+        ]
+        repo.bulk_create_queued_runs(runs)
+        repo.update_campaign(child_id, total_rows=len(runs))
+        return _to_campaign_response(repo.get_campaign_by_id(child_id) or child)
+
     candidates = repo.get_redial_candidates(campaign_id)
     if not candidates:
         raise HTTPException(status_code=400, detail="No failed contacts to redial")
-
-    metadata = dict(parent.get("orchestrator_metadata") or {})
-    metadata["parent_campaign_id"] = campaign_id
 
     child = repo.create_campaign(
         {
