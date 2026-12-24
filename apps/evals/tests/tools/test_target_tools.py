@@ -85,7 +85,7 @@ async def test_malformed_call_id_makes_no_request(tool) -> None:
     async with client:
         with pytest.raises(ValueError):
             await tool.exercise(client, "../x")
-    assert requests == []
+    assert [r.url.path for r in requests] == [f"/api/v1/agents/{TARGET.agent_id}"]
 
 
 @pytest.mark.parametrize("tool", [target_local, target_staging])
@@ -95,12 +95,12 @@ async def test_known_call_checked_first_then_web_call(
     client, requests = await make_client()
     async with client:
         await tool.exercise(client, CALL_ID)
-    assert (requests[0].method, requests[0].url.path) == (
+    assert (requests[1].method, requests[1].url.path) == (
         "GET",
         f"/api/v1/calls/{CALL_ID}",
     )
     assert any(
-        r.method == "POST" and r.url.path == "/api/v1/calls/web" for r in requests[1:]
+        r.method == "POST" and r.url.path == "/api/v1/calls/web" for r in requests[2:]
     )
     assert "3b. call found" in capsys.readouterr().out
 

@@ -16,6 +16,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import httpx
 import yaml
 from loguru import logger
 
@@ -206,6 +207,22 @@ def serve(handler):
     return srv
 
 
+async def open_refuses_telephony(target, cfg, store) -> bool:
+    agent = {
+        "agent_id": target.agent_id,
+        "org_id": target.org_id,
+        "agent_category": "telephony",
+    }
+    transport = httpx.MockTransport(lambda _: httpx.Response(200, json=agent))
+    try:
+        async with await TargetClient.open(
+            target, cfg, store=store, backend=FakeBackend(), transport=transport
+        ):
+            return False
+    except TargetRefusedError:
+        return True
+
+
 async def fn3() -> None:
     global EVIL_PORT
     api, evil = serve(Api), serve(Evil)
@@ -276,10 +293,9 @@ async def fn3() -> None:
             "FN-3 token read from eval org provider auth",
             backend.calls == [("voicera_target.local-stub", "eval_org")],
         )
-        agent = await c.get_agent()
-        c.check_agent(agent)
         check(
-            "FN-3 get_agent + websocket check", agent["agent_category"] == "websocket"
+            "FN-3 open() fetched agent + websocket check",
+            c.agent["agent_category"] == "websocket",
         )
         call_id = await c.register_web_call()
         check("FN-3 register_web_call returns call_id", call_id == CALL_OK)
@@ -326,11 +342,10 @@ async def fn3() -> None:
         except TargetAuthError as e:
             check("FN-3 401 -> clear auth error", "save a new one" in str(e))
             err = e
-        try:
-            c.check_agent({"agent_category": "telephony", "org_id": "org_123"})
-            check("FN-3 telephony agent refused", False)
-        except TargetRefusedError:
-            check("FN-3 telephony agent refused", True)
+        check(
+            "FN-3 open() refuses telephony agent",
+            await open_refuses_telephony(target, cfg, store),
+        )
         check(
             "FN-3 every request carried the bearer token",
             all(a == f"Bearer {TOKEN}" for _, _, a in HITS),
