@@ -64,7 +64,9 @@ class FakeColl:
                 raise DuplicateKeyError("E11000 duplicate key")
             rec = self.docs[flt["_id"]] = {"_id": flt["_id"]}
             self._assign(rec, update.get("$setOnInsert", {}))
-        self._assign(rec, update["$set"])
+        self._assign(rec, update.get("$set", {}))
+        for path, step in update.get("$inc", {}).items():
+            rec[path] = rec.get(path, 0) + step
         return SimpleNamespace(matched_count=1)
 
     @staticmethod
@@ -503,3 +505,20 @@ def test_purge_call_log_error_does_not_fail_the_runs(store, monkeypatch):
 
     monkeypatch.setattr(store.db[st.EXTCALLS], "delete_many", boom)
     assert purge(store) == PurgeResult(1, 0, 3, 0)
+
+
+def test_claim_call_counts_up_to_limit(store):
+    store.save_run(sample(Run, "run.json"))
+    assert [store.claim_call("run_001", 2) for _ in range(3)] == [True, True, False]
+
+
+def test_claim_call_missing_run_is_false(store):
+    assert store.claim_call("nope", 5) is False
+
+
+def test_save_run_keeps_calls_made(store):
+    run = sample(Run, "run.json")
+    store.save_run(run)
+    assert store.claim_call("run_001", 5) is True
+    store.save_run(run)
+    assert [store.claim_call("run_001", 2) for _ in range(2)] == [True, False]

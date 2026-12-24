@@ -183,6 +183,7 @@ several subsystems are new.
   via `GET /api/v1/auth/internal/{provider}` (`X-API-Key`).
 - TargetClient.open() fetches the agent and refuses non-websocket agents, other orgs and a mismatched agent_id (#338 review)
 - Targets come from the owner's allow-list; runs name them by target_id and confirm production with Run.allow_production (#338 review)
+- CallLimiter counts calls on the run record (calls_made), so max_calls_per_run survives a restart (#338 review)
 
 ### Changed
 

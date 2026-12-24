@@ -345,3 +345,31 @@ async def test_limit_reached_even_if_run_was_already_stopped(
         async with limiter.call():
             pass
     assert store.get_run("run_001").stop_reason == "user stop"
+
+
+@pytest.mark.asyncio
+async def test_call_count_survives_a_new_limiter(store: EvalStore) -> None:
+    make_run(store, status="running")
+    limits = cfg(max_calls_per_run=2).limits
+    first = CallLimiter("run_001", store, limits, InstanceSlots(1))
+    for _ in range(2):
+        async with first.call():
+            pass
+    restarted = CallLimiter("run_001", store, limits, InstanceSlots(1))
+    with pytest.raises(LimitReached):
+        async with restarted.call():
+            pass
+
+
+@pytest.mark.asyncio
+async def test_two_limiters_share_the_run_limit(store: EvalStore) -> None:
+    make_run(store, status="running")
+    limits = cfg(max_calls_per_run=3).limits
+    lim_a = CallLimiter("run_001", store, limits, InstanceSlots(1))
+    lim_b = CallLimiter("run_001", store, limits, InstanceSlots(1))
+    for lim in (lim_a, lim_b, lim_a):
+        async with lim.call():
+            pass
+    with pytest.raises(LimitReached):
+        async with lim_b.call():
+            pass
