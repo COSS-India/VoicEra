@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import math
 import struct
 import time
@@ -10,7 +11,10 @@ from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 
 import pytest
-from pipecat.frames.frames import Frame, InputAudioRawFrame
+from pipecat.frames.frames import Frame, InputAudioRawFrame, OutputAudioRawFrame
+from pipecat.serializers.protobuf import ProtobufFrameSerializer
+from websockets.asyncio.client import connect
+from websockets.exceptions import ConnectionClosed
 
 from apps.evals.calibration.mock_target import MockBehaviour, MockTarget, tone
 from apps.evals.caller.client import FRAME_SAMPLES, CallConnection
@@ -372,3 +376,116 @@ async def test_prompt_then_hang_up() -> None:
         closed_at = time.monotonic()
         assert s.conn.close_code == 1000
         assert closed_at - s.connected_at == pytest.approx(0.8, abs=TOL)
+
+
+@pytest.mark.asyncio
+async def test_caller_hang_up_ends_the_call_cleanly() -> None:
+    before_tasks = set(asyncio.all_tasks())
+    target = MockTarget(behaviour=MockBehaviour(greeting=tone(1.5)))
+    await target.__aenter__()
+    try:
+        async with _open_call(target):
+            await asyncio.sleep(0.2)
+        t0 = time.monotonic()
+    finally:
+        await target.__aexit__(None, None, None)
+    assert time.monotonic() - t0 < 1.0
+    await asyncio.sleep(0)
+    assert set(asyncio.all_tasks()) <= before_tasks
+
+
+@pytest.mark.asyncio
+async def test_fifty_calls_at_once() -> None:
+    clip = tone(0.2)
+    n_calls = 50
+
+    async def one_call(target: MockTarget, idx: int) -> tuple[str, bytes]:
+        path = f"/agent/org/agent?call_id=c{idx}"
+        sample = 1000 + idx * 200
+        async with _open_call(target, path) as s:
+            _, end = await s.speak(0.3, sample=sample)
+            await s.wait_bytes(len(clip))
+            assert s.heard[0][0] - end == pytest.approx(0.5, abs=TOL)
+            assert s.pcm() == clip
+            return path, _const_frame(sample)
+
+    async with MockTarget(
+        behaviour=MockBehaviour(reply=clip, reply_delays_s=(0.5,))
+    ) as target:
+        expected = dict(
+            await asyncio.gather(*(one_call(target, i) for i in range(n_calls)))
+        )
+
+    assert len(target.calls) == n_calls
+    by_path = {c.path: c for c in target.calls}
+    assert set(by_path) == set(expected)
+    for path, frame in expected.items():
+        c = by_path[path]
+        assert c.audio
+        assert all(a.pcm == frame for a in c.audio)
+        assert len(c.spoken) == 1
+
+
+@pytest.mark.asyncio
+async def test_nothing_is_recorded_after_the_hang_up() -> None:
+    payload = await ProtobufFrameSerializer().serialize(
+        OutputAudioRawFrame(_const_frame(LOUD_SAMPLE), RATE, 1)
+    )
+    assert payload is not None
+    async with MockTarget(hang_up_after=2) as target, connect(target.url()) as ws:
+        with contextlib.suppress(ConnectionClosed):
+            for _ in range(20):
+                await ws.send(payload)
+        await asyncio.wait_for(ws.wait_closed(), timeout=TIMEOUT)
+    assert len(target.calls[0].audio) == 2
+
+
+@pytest.mark.asyncio
+async def test_caller_end_uses_the_callers_own_rate() -> None:
+    clip = tone(0.2)
+    behaviour = MockBehaviour(rate=16000, reply=clip, reply_delays_s=(0.3,))
+    async with call(behaviour, rate=8000) as s:
+        frame = _const_frame(LOUD_SAMPLE)
+        for _ in range(3):
+            await s.conn.send_frame(frame)
+        await s.wait_bytes(len(clip))
+        c = s.target.calls[0]
+        await s.wait_until(lambda: bool(c.spoken))
+        assert c.spoken[0].caller_end == pytest.approx(
+            c.audio[-1].t + 512 / 8000, abs=0.001
+        )
+
+
+@pytest.mark.asyncio
+async def test_two_interruptions_in_one_call() -> None:
+    greeting = tone(1.0)
+    reply = tone(1.0)
+    behaviour = MockBehaviour(
+        greeting=greeting,
+        reply=reply,
+        stop_delay_s=0.2,
+        reply_delays_s=(0.3,),
+    )
+    async with call(behaviour) as s:
+        c = s.target.calls[0]
+        await s.wait_bytes(1)
+        await s.speak(0.2)
+        await s.wait_until(
+            lambda: (
+                bool(c.spoken) and any(t > c.spoken[0].end + 0.1 for t, _ in s.heard)
+            )
+        )
+        await s.speak(0.2)
+        await s.wait_until(
+            lambda: (
+                len(c.spoken) == 3
+                and sum(len(p) for t, p in s.heard if t > c.spoken[1].end + 0.1)
+                >= len(reply)
+            ),
+            timeout=3.0,
+        )
+        assert b"".join(p for t, p in s.heard if t > c.spoken[1].end + 0.1) == reply
+        assert [sp.kind for sp in c.spoken] == ["greeting", "reply", "reply"]
+        assert c.spoken[0].end - c.spoken[0].start < 0.8
+        assert c.spoken[1].end - c.spoken[1].start < 0.8
+        assert c.spoken[2].end - c.spoken[2].start == pytest.approx(1.0, abs=0.05)
