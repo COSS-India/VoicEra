@@ -135,7 +135,8 @@ apps/telephony/
 │   ├── vobiz/          Stream XML + Call API
 │   ├── plivo/          Stream XML + Call API
 │   ├── vi/             OBD + /vi/stream media
-│   └── go2market/      OBD + DID-WebSocket + µ-law media
+│   ├── go2market/      OBD + DID-WebSocket + µ-law media
+│   └── xlogix/         PBX tenants + /xlogix/stream media
 └── tests/
 ```
 

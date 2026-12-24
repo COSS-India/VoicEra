@@ -40,20 +40,20 @@ def _ensure_providers_loaded() -> None:
     load_providers()
 
 
-def test_registered_providers_include_vobiz_plivo_vi_and_go2market() -> None:
+def test_registered_providers() -> None:
     assert registered_providers() == frozenset(
-        {"vobiz", "plivo", "vi", "go2market"}
+        {"vobiz", "plivo", "vi", "go2market", "xlogix"}
     )
 
 
-@pytest.mark.parametrize("provider", ["vobiz", "plivo", "vi", "go2market"])
+@pytest.mark.parametrize("provider", ["vobiz", "plivo", "vi", "go2market", "xlogix"])
 def test_each_provider_has_config_client_and_xml(provider: str) -> None:
     assert provider in TELEPHONY_CONFIGS
     assert provider in CLIENT_CREATORS
     assert provider in ANSWER_XML_BUILDERS
 
 
-@pytest.mark.parametrize("provider", ["vobiz", "plivo", "vi", "go2market"])
+@pytest.mark.parametrize("provider", ["vobiz", "plivo", "vi", "go2market", "xlogix"])
 def test_each_provider_has_frame_serializer_after_lazy_load(provider: str) -> None:
     load_frame_serializers()
     assert provider in FRAME_SERIALIZER_FACTORIES
