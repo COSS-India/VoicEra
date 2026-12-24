@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import json
+import os
 
 from ...capabilities import expand_settings
 
-API_BASE_URL = "https://api.bodhan.ai/v1"
-TTS_ENDPOINT = "https://api.bodhan.ai/v1/audio/speech"
-REALTIME_BASE_URL = "wss://api.bodhan.ai/v1/realtime"
+# Overridable so load tests can point the runtime at a stand-in
+# (model-server/tests/mock_models.py) instead of the billed API.
+API_BASE_URL = os.getenv("BODHAN_API_BASE_URL", "https://api.bodhan.ai/v1").rstrip("/")
+TTS_ENDPOINT = f"{API_BASE_URL}/audio/speech"
+REALTIME_BASE_URL = os.getenv("BODHAN_REALTIME_URL", "wss://api.bodhan.ai/v1/realtime")
 
 STT_MODEL = "indic-transcribe-realtime"
 TTS_MODEL = "IndicSpeak-v2"

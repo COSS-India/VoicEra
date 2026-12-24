@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
+import time
+from collections import deque
 from typing import Any, AsyncGenerator, Optional
 from urllib.parse import urlencode
 
@@ -39,6 +42,18 @@ except ModuleNotFoundError as e:
 
 from .catalog import SAMPLE_RATE, STT_MODEL, resolve_wire_language
 
+# Audio goes to the server in pieces of this many ms (16 kHz, 16-bit mono), not
+# frame by frame. Pipecat hands over 20 ms frames: 50 websocket messages a second
+# per call, which floods the server's single message loop at 20-40 calls (finals
+# arrive seconds late, flush_eos times out, turns are lost). 160 ms is the
+# server's own wire chunk and cuts messages 8x. 0 = send every frame as before.
+SEND_CHUNK_MS = int(os.getenv("NEMOTRON_SEND_CHUNK_MS", "160"))
+# 1 = wait for each final inside process_frame, as before. While that wait runs,
+# the call's later audio queues behind it, so one slow final backs up the whole
+# call. 0 = send flush_eos and carry on; the final is pushed when it arrives.
+FLUSH_BLOCKING = os.getenv("NEMOTRON_FLUSH_BLOCKING", "0").strip() == "1"
+FLUSH_TIMEOUT_S = 5.0
+
 
 class IndicNemotronSTTService(STTService):
     """Stream PCM to model-server ``/v1/asr/ws``; Silero commits turns via ``flush_eos``.
@@ -72,11 +87,20 @@ class IndicNemotronSTTService(STTService):
         self._ready = asyncio.Event()
         self._flush_event: Optional[asyncio.Event] = None
         self._pending_final: str = ""
+        # Outgoing audio not yet sent, and the size it is sent in.
+        self._tx_buf = bytearray()
+        self._tx_chunk = max(0, SEND_CHUNK_MS) * self._target_sample_rate // 1000 * 2
+        # One (event, sent_at) per flush_eos still waiting for its final, oldest
+        # first. Finals come back in order, so each final completes the oldest.
+        self._flush_waits: deque[tuple[asyncio.Event, float]] = deque()
+        self._flush_tasks: set[asyncio.Task] = set()
 
         logger.info(
-            "Indic Nemotron STT initialized | ws_url={} language={}",
+            "Indic Nemotron STT initialized | ws_url={} language={} send_chunk_ms={} flush_blocking={}",
             self._ws_url,
             self._language,
+            SEND_CHUNK_MS,
+            FLUSH_BLOCKING,
         )
 
     def _connection_url(self) -> str:
@@ -94,6 +118,26 @@ class IndicNemotronSTTService(STTService):
             return
         async with self._send_lock:
             await self._websocket.send(pcm)
+
+    async def _send_buffered(self, pcm: bytes, *, force: bool = False) -> None:
+        """Queue ``pcm`` and send whole chunks; ``force`` sends what is left too.
+
+        A piece leaves the buffer only once it is sent, so a failed send loses
+        nothing.
+        """
+        if pcm:
+            self._tx_buf.extend(pcm)
+        size = self._tx_chunk
+        if size <= 0 or force:
+            size = size if size > 0 else len(self._tx_buf)
+        while self._tx_buf and (len(self._tx_buf) >= size or force or self._tx_chunk <= 0):
+            n = min(size, len(self._tx_buf))
+            await self._send_pcm(bytes(self._tx_buf[:n]))
+            del self._tx_buf[:n]
+
+    def _release_flush_waits(self) -> None:
+        while self._flush_waits:
+            self._flush_waits.popleft()[0].set()
 
     async def _connect(self) -> None:
         if self._websocket or self._closed:
@@ -116,6 +160,10 @@ class IndicNemotronSTTService(STTService):
         ws = self._websocket
         self._websocket = None
         self._ready.clear()
+        self._release_flush_waits()
+        for t in list(self._flush_tasks):
+            t.cancel()
+        self._flush_tasks.clear()
 
         if task and not task.done():
             task.cancel()
@@ -181,6 +229,16 @@ class IndicNemotronSTTService(STTService):
                 is_final = bool(data.get("is_final", False))
                 if is_final:
                     self._pending_final = text
+                    if self._flush_waits:
+                        event, sent_at = self._flush_waits.popleft()
+                        event.set()
+                        logger.debug(
+                            "Nemotron final {:.0f} ms after flush (server {} ms) chars={} still_waiting={}",
+                            (time.monotonic() - sent_at) * 1000,
+                            data.get("latency_ms"),
+                            len(text),
+                            len(self._flush_waits),
+                        )
                     if self._flush_event is not None:
                         self._flush_event.set()
                     if text:
@@ -210,26 +268,40 @@ class IndicNemotronSTTService(STTService):
                 await self.push_frame(ErrorFrame(f"Nemotron ASR receive failed: {e}"))
         finally:
             self._ready.clear()
+            self._release_flush_waits()
             if self._flush_event is not None:
                 self._flush_event.set()
 
-    async def _flush_utterance(self) -> None:
+    async def _await_final(self, event: asyncio.Event) -> None:
+        try:
+            await asyncio.wait_for(event.wait(), timeout=FLUSH_TIMEOUT_S)
+        except asyncio.TimeoutError:
+            logger.warning("Nemotron flush_eos timed out waiting for final transcript")
+
+    async def _flush_utterance(self, *, wait: bool | None = None) -> None:
+        """Send the buffered tail and ``flush_eos``; the final arrives via the receiver.
+
+        ``wait`` (default ``NEMOTRON_FLUSH_BLOCKING``) holds this call until the
+        final arrives or 5 s pass. Without it the wait runs in the background, so
+        the call's audio keeps flowing and a second flush is never skipped.
+        """
         if not self._websocket:
             return
-        if self._flush_lock.locked():
+        wait = FLUSH_BLOCKING if wait is None else wait
+        if wait and self._flush_lock.locked():
             return
-        async with self._flush_lock:
+        async with self._flush_lock if wait else _NoLock():
             self._pending_final = ""
             event = asyncio.Event()
-            self._flush_event = event
-            try:
-                await self._send_json({"action": "flush_eos"})
-                try:
-                    await asyncio.wait_for(event.wait(), timeout=5.0)
-                except asyncio.TimeoutError:
-                    logger.warning("Nemotron flush_eos timed out waiting for final transcript")
-            finally:
-                self._flush_event = None
+            self._flush_waits.append((event, time.monotonic()))
+            await self._send_buffered(b"", force=True)
+            await self._send_json({"action": "flush_eos"})
+            if wait:
+                await self._await_final(event)
+            else:
+                task = asyncio.create_task(self._await_final(event))
+                self._flush_tasks.add(task)
+                task.add_done_callback(self._flush_tasks.discard)
 
     async def process_frame(self, frame: Frame, direction: FrameDirection):
         await super().process_frame(frame, direction)
@@ -262,7 +334,7 @@ class IndicNemotronSTTService(STTService):
         self._closed = True
         try:
             if self._websocket:
-                await self._flush_utterance()
+                await self._flush_utterance(wait=True)
         finally:
             await self._disconnect()
             await super().stop(frame)
@@ -293,7 +365,7 @@ class IndicNemotronSTTService(STTService):
             return
 
         try:
-            await self._send_pcm(outgoing)
+            await self._send_buffered(outgoing)
         except Exception as e:
             logger.error("Nemotron STT send error: {}", e)
             yield ErrorFrame(f"Nemotron STT send failed: {e}")
@@ -306,6 +378,8 @@ class IndicNemotronSTTService(STTService):
         logger.info("Switching Indic Nemotron language to: {}", wire)
         self._language = wire
         if self._websocket:
+            # Audio said before the switch belongs to the old language.
+            await self._send_buffered(b"", force=True)
             await self._send_json({"action": "set_language", "language": wire})
 
     async def _update_settings(self, delta: STTSettings) -> dict[str, Any]:
@@ -321,3 +395,11 @@ class IndicNemotronSTTService(STTService):
 
     def can_generate_metrics(self) -> bool:
         return True
+
+
+class _NoLock:
+    async def __aenter__(self):
+        return None
+
+    async def __aexit__(self, *exc):
+        return False
