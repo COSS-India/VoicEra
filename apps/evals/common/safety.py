@@ -35,8 +35,7 @@ def check_target(
         )
     if entry.production and not allow_production:
         raise TargetRefusedError(
-            f"Target {target_id} is a production target; "
-            "set allow_production on the run to call it"
+            f"Target {target_id} is a production target; set allow_production on the run"
         )
     return entry
 

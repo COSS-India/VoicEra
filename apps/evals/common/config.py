@@ -134,20 +134,23 @@ class AllowList(ContractModel):
 
     @model_validator(mode="after")
     def _no_duplicates(self) -> AllowList:
-        # Two entries for one id or one agent could disagree about ``production``.
-        ids = [e.target_id for e in self.entries]
-        if len(ids) != len(set(ids)):
-            raise ValueError("duplicate target_id in allow-list")
-        keys = [
-            (
-                _netloc(e.runtime_ws_base, "wss", "ws"),
-                _netloc(e.api_base_url, "https", "http"),
-                e.agent_id,
+        # Two entries for the same target or agent could disagree about production.
+        seen_ids: set[str] = set()
+        seen_agents: set[tuple[str | None, str | None, str]] = set()
+        for entry in self.entries:
+            if entry.target_id in seen_ids:
+                raise ValueError(f"duplicate target_id {entry.target_id!r}")
+            seen_ids.add(entry.target_id)
+            key = (
+                _netloc(entry.runtime_ws_base, "wss", "ws"),
+                _netloc(entry.api_base_url, "https", "http"),
+                entry.agent_id,
             )
-            for e in self.entries
-        ]
-        if len(keys) != len(set(keys)):
-            raise ValueError("duplicate allow-list entry")
+            if key in seen_agents:
+                raise ValueError(
+                    f"duplicate allow-list entry for agent {entry.agent_id!r}"
+                )
+            seen_agents.add(key)
         return self
 
     def find(self, target_id: str) -> Target | None:
