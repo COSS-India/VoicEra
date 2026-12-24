@@ -26,7 +26,7 @@
     "@types/react-dom": "^19",
     "@types/topojson-client": "^3.1.5",
     "d3": "^7.9.0",
-    "framer-motion": "^13.1.1",
+    "framer-motion": "^15.0.3",
     "jspdf": "^4.2.1",
     "jszip": "^3.10.1",
     "lucide-react": "^1.35.0",
