@@ -105,7 +105,7 @@ WS1 adds no route that returns results. Any WS3 route that does must use the Voi
 
 ## Safety
 
-`common/safety.py` resolves targets from the owner-written `allowlist.yaml` by `target_id` and requires `allow_production` on the run for production entries (also called by `TargetClient.open` before reading a token). `run_summary` builds the pre-run summary, `confirm_run` is the only path that moves a run to `running` (and both refuse if the allow-list changed since the run was created), and `CallLimiter` with a process-wide `InstanceSlots` enforces the per-instance parallel cap, per-run call limit (saving `stop_reason`), and per-call duration cap. `CallLimiter` refuses calls unless the run is `running`, and `InstanceSlots` is one per process, created in the service loop.
+`common/safety.py` resolves targets from the owner-written `allowlist.yaml` by `target_id` and requires `allow_production` on the run for production entries (also called by `TargetClient.open` before reading a token). `run_summary` builds the pre-run summary, `confirm_run` is the only path that moves a run to `running` (and both refuse if the allow-list changed since the run was created), and `CallLimiter` with a process-wide `InstanceSlots` enforces the per-instance parallel cap, per-run call limit, counted on the run record so a restart cannot reset it (saving `stop_reason`), and per-call duration cap. `CallLimiter` refuses calls unless the run is `running`, and `InstanceSlots` is one per process, created in the service loop.
 
 ## Adding a sub-command or route
 

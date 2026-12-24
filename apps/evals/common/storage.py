@@ -186,6 +186,19 @@ class EvalStore:
         if result.matched_count != 1:
             raise StatusConflict(f"run {run_id!r} is not {expected!r}")
 
+    def claim_call(self, run_id: str, limit: int) -> bool:
+        """Atomically count one call for the run; False once ``limit`` calls are counted.
+
+        The count is a top-level ``calls_made`` field beside the run record (outside
+        ``doc``, so ``save_run`` never overwrites it), so a restart cannot reset it.
+        """
+        _check(run_id)
+        result = self.db[RUNS].update_one(
+            {"_id": run_id, "$or": [{"calls_made": None}, {"calls_made": {"$lt": limit}}]},
+            {"$inc": {"calls_made": 1}},
+        )
+        return result.matched_count == 1
+
     # --- files ---
 
     def put_file(

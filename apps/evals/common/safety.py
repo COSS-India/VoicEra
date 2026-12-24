@@ -167,8 +167,6 @@ class InstanceSlots:
 class CallLimiter:
     """Enforces per-run call count and per-instance concurrency for one run."""
 
-    # ponytail: count is in memory and resets if the process restarts mid-run.
-
     def __init__(
         self, run_id: str, store: EvalStore, limits: Limits, slots: InstanceSlots
     ) -> None:
@@ -176,7 +174,6 @@ class CallLimiter:
         self._store = store
         self._limits = limits
         self._slots = slots
-        self._calls = 0
 
     @asynccontextmanager
     async def call(self) -> AsyncIterator[None]:
@@ -190,7 +187,7 @@ class CallLimiter:
             status = "missing" if run is None else run.status
             raise RunNotRunning(f"run {self._run_id!r} is {status}, not running")
         limit = self._limits.max_calls_per_run
-        if self._calls >= limit:
+        if not self._store.claim_call(self._run_id, limit):
             reason = f"max_calls_per_run ({limit}) reached"
             try:
                 self._store.set_run_status(
@@ -199,7 +196,6 @@ class CallLimiter:
             except StatusConflict:
                 pass
             raise LimitReached(reason)
-        self._calls += 1
         async with self._slots:
             yield
 
