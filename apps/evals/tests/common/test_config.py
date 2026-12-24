@@ -8,15 +8,18 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from pydantic import ValidationError
 
 from apps.evals.common import config as cfg
-from apps.evals.common.config import AllowEntry, AllowList, load_config
+from apps.evals.common.config import AllowList, load_config
 from apps.evals.contracts import Run, Target
 
 FIXTURES = Path(__file__).resolve().parents[2] / "fixtures" / "contracts"
 ENTRY = (
-    "entries:\n  - {runtime_host: a.example.com, api_host: b.example.com,"
-    " agent_id: x, production: false}\n"
+    "entries:\n"
+    "  - {target_id: staging-agent, label: Staging,"
+    " runtime_ws_base: 'wss://a.example.com', api_base_url: 'https://b.example.com',"
+    " org_id: o, agent_id: x, production: false}\n"
 )
 
 
@@ -68,7 +71,7 @@ def test_committed_files_load() -> None:
         (
             "allowlist.yaml",
             "entries: []",
-            ENTRY.replace("a.example.com", "https://a.example.com"),
+            ENTRY.replace("wss://a.example.com", "https://a.example.com"),
         ),
         ("thresholds.yaml", None, ""),
         ("limits.yaml", None, "limits: [unclosed"),
@@ -127,81 +130,92 @@ def test_version_changes_with_any_edit(
     assert load_config(config_dir).version != before
 
 
-def entry(
-    runtime: str = "good.example.com", api: str = "api.example.com", agent: str = "a1"
-) -> AllowEntry:
-    return AllowEntry(
-        runtime_host=runtime, api_host=api, agent_id=agent, production=False
-    )
+GOOD_RT = "wss://good.example.com"
+GOOD_API = "https://api.example.com"
 
 
-def target(runtime: str, api: str, agent: str = "a1") -> Target:
+def target(
+    runtime: str = GOOD_RT,
+    api: str = GOOD_API,
+    agent: str = "a1",
+    target_id: str = "staging-agent",
+) -> Target:
     return Target(
-        target_id="t",
+        target_id=target_id,
         label="t",
         runtime_ws_base=runtime,
         api_base_url=api,
         org_id="o",
         agent_id=agent,
-        token_ref="ref",
+        production=False,
     )
 
 
-GOOD_RT = "wss://good.example.com"
-GOOD_API = "https://api.example.com"
-LISTED = AllowList(entries=[entry(), entry("localhost:8765", "127.0.0.1:8766", "mock")])
-
-
 @pytest.mark.parametrize(
-    ("runtime", "api", "agent"),
+    ("runtime", "api"),
     [
-        (GOOD_RT, GOOD_API, "a1"),
-        ("wss://GOOD.Example.com/ws", "https://API.EXAMPLE.com", "a1"),
-        ("ws://localhost:8765", "http://127.0.0.1:8766", "mock"),
+        (GOOD_RT, GOOD_API),
+        ("wss://GOOD.Example.com/ws", "https://API.EXAMPLE.com"),
+        ("ws://localhost:8765", "http://127.0.0.1:8766"),
     ],
     ids=["match", "upper-case", "local-mock"],
 )
-def test_find_matches(runtime: str, api: str, agent: str) -> None:
-    assert LISTED.find(target(runtime, api, agent)) is not None
+def test_target_accepts_valid_urls(runtime: str, api: str) -> None:
+    assert target(runtime, api).runtime_ws_base == runtime
 
 
 @pytest.mark.parametrize(
-    ("runtime", "api", "agent"),
+    ("runtime", "api"),
     [
-        ("wss://good.example.com.evil.example.org", GOOD_API, "a1"),
-        ("wss://good.example.com@evil.example.org", GOOD_API, "a1"),
-        (GOOD_RT, "https://api.example.com.evil.example.org", "a1"),
-        (GOOD_RT, "https://api.example.com@evil.example.org", "a1"),
-        ("wss://good.example.com:444", GOOD_API, "a1"),
-        (GOOD_RT, "https://api.example.com:444", "a1"),
-        (GOOD_RT, GOOD_API, "other"),
-        ("ws://good.example.com", GOOD_API, "a1"),
-        (GOOD_RT, "http://api.example.com", "a1"),
-        (GOOD_RT, "https://other.example.com", "a1"),
-        ("wss://good.example.com:bad", GOOD_API, "a1"),
-        ("wss://[bad", GOOD_API, "a1"),
+        ("wss://good.example.com@evil.example.org", GOOD_API),
+        (GOOD_RT, "https://api.example.com@evil.example.org"),
+        ("ws://good.example.com", GOOD_API),
+        (GOOD_RT, "http://api.example.com"),
+        ("wss://good.example.com:bad", GOOD_API),
+        ("wss://[bad", GOOD_API),
+        ("https://good.example.com", GOOD_API),
+        (GOOD_RT, "wss://api.example.com"),
     ],
     ids=[
-        "lookalike-runtime",
         "userinfo-runtime",
-        "lookalike-api",
         "userinfo-api",
-        "port-runtime",
-        "port-api",
-        "agent",
         "ws",
         "http",
-        "api-host",
         "bad-port",
         "bad-url",
+        "wrong-runtime-scheme",
+        "wrong-api-scheme",
     ],
 )
-def test_find_refuses(runtime: str, api: str, agent: str) -> None:
-    assert LISTED.find(target(runtime, api, agent)) is None
+def test_target_rejects_bad_urls(runtime: str, api: str) -> None:
+    with pytest.raises(ValidationError):
+        target(runtime, api)
 
 
-def test_find_on_empty_list_is_none() -> None:
-    assert AllowList(entries=[]).find(target(GOOD_RT, GOOD_API)) is None
+def test_allowlist_find_by_id() -> None:
+    listed = target()
+    allowlist = AllowList(entries=[listed])
+    assert allowlist.find("staging-agent") == listed
+    assert allowlist.find("nope") is None
+    assert AllowList(entries=[]).find("staging-agent") is None
+
+
+def test_allowlist_rejects_duplicate_target_id() -> None:
+    first = target(agent="a1", target_id="staging-agent")
+    second = target(agent="a2", target_id="staging-agent")
+    with pytest.raises(ValueError, match="duplicate"):
+        AllowList(entries=[first, second])
+
+
+def test_allowlist_rejects_duplicate_agent_under_different_ids() -> None:
+    first = target(target_id="staging-a")
+    second = target(
+        runtime="wss://GOOD.Example.com/ws",
+        api="https://API.EXAMPLE.com",
+        target_id="staging-b",
+    )
+    with pytest.raises(ValueError, match="duplicate"):
+        AllowList(entries=[first, second])
 
 
 @pytest.fixture

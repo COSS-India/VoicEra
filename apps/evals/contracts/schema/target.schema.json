@@ -1,8 +1,9 @@
 {
   "additionalProperties": false,
-  "description": "The VoicEra agent a run calls. Stored inside ``Run``, which carries the schema\nversion.",
+  "description": "An agent evals may call. Written only by the owner in config/allowlist.yaml; a Run keeps a frozen copy.",
   "properties": {
     "target_id": {
+      "pattern": "^[a-z0-9][a-z0-9_-]{0,39}$",
       "title": "Target Id",
       "type": "string"
     },
@@ -28,14 +29,8 @@
       "title": "Agent Id",
       "type": "string"
     },
-    "token_ref": {
-      "description": "Name of a VoicEra provider-auth entry, never the token itself (X-R19).",
-      "title": "Token Ref",
-      "type": "string"
-    },
-    "allow_production": {
-      "default": false,
-      "title": "Allow Production",
+    "production": {
+      "title": "Production",
       "type": "boolean"
     }
   },
@@ -46,7 +41,7 @@
     "api_base_url",
     "org_id",
     "agent_id",
-    "token_ref"
+    "production"
   ],
   "title": "Target",
   "type": "object"

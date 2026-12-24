@@ -2,9 +2,10 @@
   "$defs": {
     "Target": {
       "additionalProperties": false,
-      "description": "The VoicEra agent a run calls. Stored inside ``Run``, which carries the schema\nversion.",
+      "description": "An agent evals may call. Written only by the owner in config/allowlist.yaml; a Run keeps a frozen copy.",
       "properties": {
         "target_id": {
+          "pattern": "^[a-z0-9][a-z0-9_-]{0,39}$",
           "title": "Target Id",
           "type": "string"
         },
@@ -30,14 +31,8 @@
           "title": "Agent Id",
           "type": "string"
         },
-        "token_ref": {
-          "description": "Name of a VoicEra provider-auth entry, never the token itself (X-R19).",
-          "title": "Token Ref",
-          "type": "string"
-        },
-        "allow_production": {
-          "default": false,
-          "title": "Allow Production",
+        "production": {
+          "title": "Production",
           "type": "boolean"
         }
       },
@@ -48,7 +43,7 @@
         "api_base_url",
         "org_id",
         "agent_id",
-        "token_ref"
+        "production"
       ],
       "title": "Target",
       "type": "object"
@@ -67,11 +62,18 @@
       "type": "string"
     },
     "targets": {
+      "description": "Frozen copy of the allow-list entries at run creation (report snapshot); guards re-read the allow-list and never trust it.",
       "items": {
         "$ref": "#/$defs/Target"
       },
       "title": "Targets",
       "type": "array"
+    },
+    "allow_production": {
+      "default": false,
+      "description": "The run's confirmation that it may call production targets; the allow-list marks which targets are production.",
+      "title": "Allow Production",
+      "type": "boolean"
     },
     "scenario_versions": {
       "additionalProperties": {

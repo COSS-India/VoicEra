@@ -14,6 +14,7 @@ from pydantic import ValidationError
 from apps.evals.contracts import (
     Finding,
     RuleResult,
+    Run,
     Scenario,
     ScenarioTurn,
     Target,
@@ -35,6 +36,19 @@ def _simulated() -> dict[str, Any]:
 
 def _finding() -> dict[str, Any]:
     return json.loads((SAMPLES / "finding.json").read_text(encoding="utf-8"))
+
+
+def _target(**changes: Any) -> dict[str, Any]:
+    base: dict[str, Any] = {
+        "target_id": "staging-agent",
+        "label": "Staging agent",
+        "runtime_ws_base": "wss://runtime.staging.example.com",
+        "api_base_url": "https://api.staging.example.com",
+        "org_id": "org_123",
+        "agent_id": "agent_456",
+        "production": False,
+    }
+    return {**base, **changes}
 
 
 def _turn(**fields: Any) -> dict[str, Any]:
@@ -86,6 +100,40 @@ def test_unknown_condition_is_rejected() -> None:
 def test_target_requires_its_fields() -> None:
     with pytest.raises(ValidationError):
         Target.model_validate({"target_id": "t"})
+
+
+def test_target_requires_production() -> None:
+    data = {k: v for k, v in _target().items() if k != "production"}
+    with pytest.raises(ValidationError):
+        Target.model_validate(data)
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [("allow_production", False), ("token_ref", "voicera_target.staging-agent")],
+)
+def test_target_rejects_removed_fields(field: str, value: Any) -> None:
+    with pytest.raises(ValidationError):
+        Target.model_validate(_target(**{field: value}))
+
+
+def test_target_token_ref_is_derived() -> None:
+    target = Target.model_validate(_target(target_id="staging-agent"))
+    assert target.token_ref == "voicera_target.staging-agent"
+
+
+@pytest.mark.parametrize("bad_id", ["A", "a/b", "", "a" * 41])
+def test_target_id_rejects_bad_format(bad_id: str) -> None:
+    with pytest.raises(ValidationError):
+        Target.model_validate(_target(target_id=bad_id))
+
+
+def test_run_allow_production_defaults_false() -> None:
+    data = json.loads((SAMPLES / "run.json").read_text(encoding="utf-8"))
+    data.pop("allow_production", None)
+    data["targets"] = [_target()]
+    assert Run.model_validate(data).allow_production is False
+    assert Run.model_validate({**data, "allow_production": True}).allow_production is True
 
 
 def test_call_without_simulated_validates_with_none() -> None:

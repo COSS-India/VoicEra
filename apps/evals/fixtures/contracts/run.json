@@ -9,10 +9,10 @@
       "api_base_url": "https://api.staging.example.com",
       "org_id": "org_123",
       "agent_id": "agent_456",
-      "token_ref": "voicera_target.staging-agent",
-      "allow_production": false
+      "production": false
     }
   ],
+  "allow_production": false,
   "scenario_versions": {"cotton-pink-bollworm-01": "3"},
   "language": "mr",
   "kind": "suite",

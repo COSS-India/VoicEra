@@ -109,14 +109,11 @@ async def exercise(client, call_id: str | None) -> None:
 
 
 async def main(call_id: str | None, agent_id: str | None) -> None:
-    from apps.evals.common.config import AllowEntry, AllowList, load_config
+    from apps.evals.common.config import AllowList, load_config
     from apps.evals.common.storage import EXTCALLS, open_store
-    from apps.evals.common.target_client import (
-        TargetClient,
-        TargetRefusedError,
-        token_ref_for,
-    )
+    from apps.evals.common.target_client import TargetClient, TargetRefusedError
     from apps.evals.contracts import Target
+    from apps.evals.contracts.common import token_ref_for
 
     token_ref = token_ref_for(TARGET_ID)
     s_org, l_org, agent_id, call_id, l_token = await store_staging_token(call_id, agent_id)
@@ -138,28 +135,16 @@ async def main(call_id: str | None, agent_id: str | None) -> None:
             api_base_url=STAGING,
             org_id=s_org,
             agent_id=agent_id,
-            token_ref=token_ref,
+            production=False,
         )
         cfg = load_config()
         try:
-            await TargetClient.open(target, cfg, store=store)
+            await TargetClient.open(TARGET_ID, cfg, store=store)
         except TargetRefusedError as exc:
             print("2. not on allow-list ->", type(exc).__name__, exc)
 
-        cfg = dataclasses.replace(
-            cfg,
-            allowlist=AllowList(
-                entries=[
-                    AllowEntry(
-                        runtime_host=STAGING_HOST,
-                        api_host=STAGING_HOST,
-                        agent_id=agent_id,
-                        production=False,
-                    )
-                ]
-            ),
-        )
-        async with await TargetClient.open(target, cfg, store=store) as client:
+        cfg = dataclasses.replace(cfg, allowlist=AllowList(entries=[target]))
+        async with await TargetClient.open(TARGET_ID, cfg, store=store) as client:
             print("3. opened ->", client)
             await exercise(client, call_id)
         count = store.db[EXTCALLS].count_documents({"started_at": {"$gte": started}})
