@@ -38,7 +38,7 @@ except ModuleNotFoundError as e:
     logger.error("Install with: pip install websockets")
     raise Exception(f"Missing module: {e}") from e
 
-from .catalog import SAMPLE_RATE
+from .catalog import SAMPLE_RATE, STT_MODEL
 
 # How long to drop the server's transcripts after asking it to reset, if its
 # ``session_reset`` answer never comes (an older model server, say).
@@ -83,7 +83,11 @@ class IndicNemotronSTTService(STTService):
         sample_rate: int | None = None,
         **kwargs,
     ):
-        super().__init__(sample_rate=sample_rate, **kwargs)
+        super().__init__(
+            sample_rate=sample_rate,
+            settings=STTSettings(model=STT_MODEL, language=language.strip().lower()),
+            **kwargs,
+        )
 
         self._ws_url = ws_url.rstrip("/")
         self._language = language.strip().lower()
@@ -407,6 +411,20 @@ class IndicNemotronSTTService(STTService):
 
         try:
             await self._send_buffered(outgoing)
+        except websockets.exceptions.ConnectionClosed as e:
+            # The server closes streams idle for 30 s (session reaper). Reopen
+            # once and resend what is still buffered (a piece leaves the buffer
+            # only once it is sent), instead of failing every frame for the
+            # rest of the call.
+            logger.warning("Nemotron STT stream closed ({}); reconnecting", e)
+            try:
+                await self._disconnect()
+                await self._connect()
+                await self._send_buffered(b"")
+            except Exception as e2:
+                logger.error("Nemotron STT reconnect failed: {}", e2)
+                yield ErrorFrame(f"Nemotron STT reconnect failed: {e2}")
+                return
         except Exception as e:
             logger.error("Nemotron STT send error: {}", e)
             yield ErrorFrame(f"Nemotron STT send failed: {e}")

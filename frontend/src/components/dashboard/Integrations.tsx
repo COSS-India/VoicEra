@@ -294,7 +294,7 @@ function SecretField({
           <input
             id={fieldKey}
             type={visible ? "text" : "password"}
-            autoComplete="off"
+            autoComplete="new-password"
             spellCheck={false}
             disabled={disabled}
             placeholder={disabled ? "Loading…" : `Enter ${label.toLowerCase()}`}
