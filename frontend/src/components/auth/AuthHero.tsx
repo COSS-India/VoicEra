@@ -1,24 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Noto_Sans_Kannada, Noto_Sans_Devanagari, Noto_Sans_Tamil } from "next/font/google";
 import { LogoMark } from "@/components/ui/VoicEraMark";
-
-const notoKannada = Noto_Sans_Kannada({
-  subsets: ["kannada"],
-  weight: ["400", "600"],
-  variable: "--font-kannada",
-});
-const notoDevanagari = Noto_Sans_Devanagari({
-  subsets: ["devanagari"],
-  weight: ["400", "600"],
-  variable: "--font-devanagari",
-});
-const notoTamil = Noto_Sans_Tamil({
-  subsets: ["tamil"],
-  weight: ["400", "600"],
-  variable: "--font-tamil",
-});
 
 interface Turn {
   text: string;
@@ -34,7 +17,7 @@ interface Lang {
 const LANGS: Lang[] = [
   {
     label: "ಕನ್ನಡ · Kannada",
-    fontClass: notoKannada.className,
+    fontClass: "font-kannada",
     turns: [
       { text: "ಇಂದಿನ ಟೊಮೇಟೊ ಮಂಡಿ ದರ ಎಷ್ಟು?", gloss: "What is today's tomato mandi rate?" },
       { text: "ಬೆಳಗಾವಿ ಎಪಿಎಂಸಿಯಲ್ಲಿ ಕ್ವಿಂಟಲ್‌ಗೆ ₹1,850.", gloss: "₹1,850 per quintal at Belagavi APMC." },
@@ -42,7 +25,7 @@ const LANGS: Lang[] = [
   },
   {
     label: "हिन्दी · Hindi",
-    fontClass: notoDevanagari.className,
+    fontClass: "font-devanagari",
     turns: [
       { text: "मेरी फसल के पत्ते पीले हो रहे हैं।", gloss: "The leaves of my crop are turning yellow." },
       { text: "यह नाइट्रोजन की कमी है — उपाय बताता हूँ।", gloss: "That is nitrogen deficiency — here is what to do." },
@@ -50,7 +33,7 @@ const LANGS: Lang[] = [
   },
   {
     label: "தமிழ் · Tamil",
-    fontClass: notoTamil.className,
+    fontClass: "font-tamil",
     turns: [
       { text: "எனது ஓய்வூதியம் இன்னும் வரவில்லை.", gloss: "My pension has not arrived yet." },
       { text: "பத்து வேலை நாட்களுக்குள் வரும்.", gloss: "It will arrive within ten working days." },
