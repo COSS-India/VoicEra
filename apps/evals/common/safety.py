@@ -1,4 +1,4 @@
-"""Safety guards: target allow-list and production flag, pre-run summary, confirmation, and call limits."""
+"""Safety guards: target allow-list and run production confirmation, pre-run summary, confirmation, and call limits."""
 
 from __future__ import annotations
 
@@ -7,13 +7,13 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 
-from apps.evals.common.config import AllowEntry, AllowList, EvalConfig, Limits
+from apps.evals.common.config import AllowList, EvalConfig, Limits
 from apps.evals.common.storage import EvalStore, StatusConflict
 from apps.evals.contracts import Run, Scenario, Target
 
 
 class TargetRefusedError(Exception):
-    """The target is not on the allow-list, is production without opt-in, or is the wrong agent."""
+    """The target is not on the allow-list, production without the run's confirmation, changed since the run was created, or the wrong agent."""
 
 
 class LimitReached(Exception):
@@ -24,19 +24,38 @@ class RunNotRunning(Exception):
     """A call was attempted while the run is missing or not ``running``."""
 
 
-def check_target(target: Target, allowlist: AllowList) -> AllowEntry:
-    """Return the allow-list entry for ``target``, or raise ``TargetRefusedError``."""
-    entry = allowlist.find(target)
+def check_target(
+    target_id: str, allowlist: AllowList, allow_production: bool
+) -> Target:
+    """Return the allow-list target for ``target_id``, or raise ``TargetRefusedError``."""
+    entry = allowlist.find(target_id)
     if entry is None:
         raise TargetRefusedError(
-            f"Target {target.target_id} is not on the allow-list; add it to config/allowlist.yaml"
+            f"Target {target_id} is not on the allow-list; add it to config/allowlist.yaml"
         )
-    if entry.production and not target.allow_production:
+    if entry.production and not allow_production:
         raise TargetRefusedError(
-            f"Target {target.target_id} is a production target; "
-            "set allow_production on the target to call it"
+            f"Target {target_id} is a production target; "
+            "set allow_production on the run to call it"
         )
     return entry
+
+
+def resolve_targets(target_ids: list[str], allowlist: AllowList) -> list[Target]:
+    """Resolve target ids from the allow-list when creating a run."""
+    return [check_target(tid, allowlist, allow_production=True) for tid in target_ids]
+
+
+def _check_run_targets(run: Run, allowlist: AllowList) -> list[Target]:
+    resolved = []
+    for target in run.targets:
+        entry = check_target(target.target_id, allowlist, run.allow_production)
+        if entry != target:
+            raise TargetRefusedError(
+                f"Target {target.target_id} in allow-list changed since run {run.run_id} was created"
+            )
+        resolved.append(entry)
+    return resolved
 
 
 @dataclass(frozen=True)
@@ -80,7 +99,7 @@ class RunSummary:
 def run_summary(run: Run, planned_calls: int, config: EvalConfig) -> RunSummary:
     """Validate every target and return the pre-run summary."""
     targets = [
-        (t.target_id, check_target(t, config.allowlist).production) for t in run.targets
+        (t.target_id, t.production) for t in _check_run_targets(run, config.allowlist)
     ]
     limits = config.limits
     return RunSummary(
@@ -104,8 +123,7 @@ def confirm_run(run_id: str, store: EvalStore, config: EvalConfig) -> Run:
         raise StatusConflict(f"run {run_id!r} not found")
     if not run.targets:
         raise ValueError(f"run {run_id!r} has no targets")
-    for target in run.targets:
-        check_target(target, config.allowlist)
+    _check_run_targets(run, config.allowlist)
     store.set_run_status(run_id, "awaiting_confirmation", "running")
     confirmed = store.get_run(run_id)
     if confirmed is None:

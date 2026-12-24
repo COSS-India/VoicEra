@@ -14,6 +14,9 @@ class Run(ContractModel):
     schema_version: str = SCHEMA_VERSION
     run_id: str
     targets: list[Target]
+    """Frozen copy of the allow-list entries at run creation (report snapshot); guards re-read the allow-list and never trust it."""
+    allow_production: bool = False
+    """The run's confirmation that it may call production targets; the allow-list marks which targets are production."""
     scenario_versions: dict[str, str]
     """Scenario id to the version run (S5-R2)."""
     language: Literal["mr"]

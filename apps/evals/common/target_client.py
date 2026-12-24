@@ -27,11 +27,6 @@ _UUID_RE = re.compile(
 )
 
 
-def token_ref_for(target_id: str) -> str:
-    """Provider-auth entry name for one target's bearer token."""
-    return f"voicera_target.{target_id}"
-
-
 def _check_call_id(call_id: str) -> str:
     # ponytail: validated UUID needs no URL-escaping
     if not isinstance(call_id, str) or not _UUID_RE.match(call_id):
@@ -99,21 +94,17 @@ class TargetClient:
     @classmethod
     async def open(
         cls,
-        target: Target,
+        target_id: str,
         config: EvalConfig,
         *,
+        allow_production: bool = False,
         store: Any,
         run_id: str | None = None,
         backend: Any = None,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> TargetClient:
         """Check the allow-list, read the token, build the client, and check the agent."""
-        check_target(target, config.allowlist)
-        expected_ref = token_ref_for(target.target_id)
-        if target.token_ref != expected_ref:
-            raise TargetRefusedError(
-                f"Target {target.target_id} must use token_ref {expected_ref}"
-            )
+        target = check_target(target_id, config.allowlist, allow_production)
         token = await _read_token(target, backend or backend_client)
         http = httpx.AsyncClient(
             base_url=target.api_base_url.rstrip("/") + "/api/v1",
