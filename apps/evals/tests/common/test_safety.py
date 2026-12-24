@@ -373,3 +373,55 @@ async def test_two_limiters_share_the_run_limit(store: EvalStore) -> None:
     with pytest.raises(LimitReached):
         async with lim_b.call():
             pass
+
+
+@pytest.mark.asyncio
+async def test_stop_blocks_calls_waiting_for_a_slot(store: EvalStore) -> None:
+    make_run(store, status="running")
+    limiter = CallLimiter(
+        "run_001", store, cfg(max_calls_per_run=5).limits, InstanceSlots(1)
+    )
+    entered, release = asyncio.Event(), asyncio.Event()
+    second_ran = False
+
+    async def hold() -> None:
+        async with limiter.call():
+            entered.set()
+            await release.wait()
+
+    async def second() -> None:
+        nonlocal second_ran
+        async with limiter.call():
+            second_ran = True
+
+    first = asyncio.create_task(hold())
+    await entered.wait()
+    queued = asyncio.create_task(second())
+    await asyncio.sleep(0)
+    store.set_run_status("run_001", "running", "stopped", stop_reason="user stop")
+    release.set()
+    await first
+    with pytest.raises(RunNotRunning):
+        await queued
+    assert second_ran is False
+
+
+@pytest.mark.asyncio
+async def test_claim_refused_after_stop_reports_not_running(
+    store: EvalStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    make_run(store, status="running")
+    limiter = CallLimiter(
+        "run_001", store, cfg(max_calls_per_run=5).limits, InstanceSlots(1)
+    )
+    real = store.claim_call
+
+    def stop_then_claim(run_id: str, limit: int) -> bool:
+        store.set_run_status(run_id, "running", "stopped", stop_reason="user stop")
+        return real(run_id, limit)
+
+    monkeypatch.setattr(store, "claim_call", stop_then_claim)
+    with pytest.raises(RunNotRunning):
+        async with limiter.call():
+            pass
+    assert store.get_run("run_001").stop_reason == "user stop"

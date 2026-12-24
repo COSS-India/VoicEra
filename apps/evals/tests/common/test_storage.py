@@ -508,7 +508,7 @@ def test_purge_call_log_error_does_not_fail_the_runs(store, monkeypatch):
 
 
 def test_claim_call_counts_up_to_limit(store):
-    store.save_run(sample(Run, "run.json"))
+    store.save_run(sample(Run, "run.json", status="running"))
     assert [store.claim_call("run_001", 2) for _ in range(3)] == [True, True, False]
 
 
@@ -517,8 +517,20 @@ def test_claim_call_missing_run_is_false(store):
 
 
 def test_save_run_keeps_calls_made(store):
-    run = sample(Run, "run.json")
+    run = sample(Run, "run.json", status="running")
     store.save_run(run)
     assert store.claim_call("run_001", 5) is True
     store.save_run(run)
     assert [store.claim_call("run_001", 2) for _ in range(2)] == [True, False]
+
+
+def test_claim_call_refuses_stopped_run(store):
+    store.save_run(sample(Run, "run.json", status="running"))
+    store.set_run_status("run_001", "running", "stopped", stop_reason="x")
+    assert store.claim_call("run_001", 5) is False
+
+
+def test_claim_call_refuses_purging_run(store):
+    store.save_run(sample(Run, "run.json", status="running"))
+    store.db["eval_runs"].update_one({"_id": "run_001"}, {"$set": {"purging": True}})
+    assert store.claim_call("run_001", 5) is False
