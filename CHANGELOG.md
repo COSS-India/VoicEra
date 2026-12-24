@@ -181,6 +181,7 @@ several subsystems are new.
   `GET /api/v1/auth/{provider}` return `voicera_target.*` tokens masked for
   every caller (including admins and bot JWTs); full credentials are read only
   via `GET /api/v1/auth/internal/{provider}` (`X-API-Key`).
+- TargetClient.open() fetches the agent and refuses non-websocket agents, other orgs and a mismatched agent_id (#338 review)
 
 ### Changed
 
