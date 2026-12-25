@@ -28,6 +28,7 @@ from .call_ending import MahaVistaarCallEndingMixin, response_requests_end_call,
 from .vistaar_jwt import build_vistaar_payload, sign_vistaar_token
 
 ADVISORY_TEXT_PARAM = "advisory_text"
+_TEXT_PARAMS = frozenset({"query", ADVISORY_TEXT_PARAM})
 
 
 @dataclass
@@ -181,11 +182,20 @@ class MahaVistaarLLMService(ParticipantPhoneMixin, MahaVistaarCallEndingMixin, L
         sub_source = None
         if jwt_payload is not None:
             sub_source = "participant" if self._participant_phone else "jwt_sub"
+        # The query and advisory text are what the caller and agent said: log their length only.
+        loggable_params = {
+            key: (
+                f"<{len(value)} chars>"
+                if key in _TEXT_PARAMS and isinstance(value, str)
+                else value
+            )
+            for key, value in params.items()
+        }
         logger.info(
             "MahaVISTAAR outbound | {} | url={} | params={} | jwt_sub_source={} | jwt_claims={}",
             label,
             url,
-            params,
+            loggable_params,
             sub_source,
             jwt_payload,
         )
@@ -239,7 +249,7 @@ class MahaVistaarLLMService(ParticipantPhoneMixin, MahaVistaarCallEndingMixin, L
             logger.warning("MahaVISTAAR: no user message found in context")
             return ""
 
-        logger.info("MahaVISTAAR processing: '{}...'", user_message[:50])
+        logger.info("MahaVISTAAR processing ({} chars)", len(user_message))
         await self.start_ttfb_metrics()
 
         first_chunk = True
@@ -316,10 +326,11 @@ class MahaVistaarLLMService(ParticipantPhoneMixin, MahaVistaarCallEndingMixin, L
         )
         if response.status_code != 200:
             logger.error(
-                "Voice Bhili API error {}: {}",
+                "Voice Bhili API error {} ({} bytes)",
                 response.status_code,
-                response.text,
+                len(response.content),
             )
+            logger.debug("Voice Bhili API error body: {}", response.text)
             raise RuntimeError(f"Voice Bhili API Error {response.status_code}")
 
         data = response.json()
@@ -374,8 +385,12 @@ class MahaVistaarLLMService(ParticipantPhoneMixin, MahaVistaarCallEndingMixin, L
             if response.status_code != 200:
                 error_text = await response.aread()
                 logger.error(
-                    "Vistaar API error {}: {}",
+                    "Vistaar API error {} ({} bytes)",
                     response.status_code,
+                    len(error_text),
+                )
+                logger.debug(
+                    "Vistaar API error body: {}",
                     error_text.decode("utf-8", errors="replace"),
                 )
                 raise RuntimeError(f"Vistaar API Error {response.status_code}")

@@ -191,14 +191,16 @@ Infrastructure passwords — `MONGODB_PASSWORD`, `S3_SECRET_KEY`, `REDIS_PASSWOR
 
 ## Redacting PII in transcripts
 
-Set `PII_REDACTION_ENABLED=true` in `.env`, then recreate the runtime with `docker compose up -d runtime`. `docker compose restart runtime` does not re-read `.env`, so the old setting would stay in effect. Check it took with `docker compose exec runtime printenv PII_REDACTION_ENABLED`.
+Redaction is on by default. To turn it off, set `PII_REDACTION_ENABLED=false` in `.env`, then recreate the runtime with `docker compose up -d runtime`. `docker compose restart runtime` does not re-read `.env`, so the old setting would stay in effect. Check it took with `docker compose exec runtime printenv PII_REDACTION_ENABLED`.
 
-Redaction then applies in three places:
+With redaction on, tracebacks are written without local variable values. To see them while debugging, turn redaction off on a non-production runtime.
+
+With it on, redaction applies in three places:
 
 | Where | What is redacted |
 | --- | --- |
 | Stored transcript (`transcript.txt` in MinIO) | Every line, when the call ends, using the whole call as context. The History page, transcript download, OBD report and translate endpoint only ever see this redacted text. |
-| Runtime logs | Every line the runtime writes through its logger: its own lines, Pipecat's (including `DEBUG` output such as `Generating TTS [...]`) and the STT adapters'. Digits inside long letter-and-digit tokens such as call IDs, UUIDs and object IDs are left intact so logs stay traceable. Tracebacks are redacted too (the error text often repeats the failing value) and are written without local variable values. Uvicorn's request lines do not pass through it; they carry paths and IDs, not transcript text. |
+| Runtime logs | `INFO` lines carry IDs, lengths and timings, never transcript text, whatever the setting; the text is logged only at `DEBUG`. Every line the runtime writes through its logger: its own lines, Pipecat's (including `DEBUG` output such as `Generating TTS [...]`) and the STT adapters'. Digits inside long letter-and-digit tokens such as call IDs, UUIDs and object IDs are left intact so logs stay traceable. Tracebacks are redacted too (the error text often repeats the failing value) and are written without local variable values. Uvicorn's request lines do not pass through it; they carry paths and IDs, not transcript text. |
 | Browser test panel | The live caller and agent text, as each line arrives. The agent's token-by-token text streams (`bot-llm-text`, `bot-tts-text`) are not sent while redaction is on; the panel does not use them. |
 
 Every detected item is replaced with the same placeholder, `[REDACTED_TEXT]`, whatever its type. A per-type label such as `[REDACTED_PHONE]` would tell anyone reading the transcript what kind of detail was there, which helps them guess it from the rest of the conversation. The types below are what is detected; their names are used only to choose types in `PII_REDACTION_ENTITIES`, and never appear in redacted text.
@@ -257,8 +259,8 @@ Two settings in `.env` decide what is recorded. As with PII redaction, recreate 
 
 | `CALL_RECORDING_ENABLED` | `PII_REDACTION_ENABLED` | System recording | Carrier recording |
 | --- | --- | --- | --- |
-| `true` (default) | `false` | Stored as recorded | Started and stored |
-| `true` | `true` | Stored with PII muted | Not started, not stored |
+| `true` (default) | `true` (default) | Stored with PII muted | Not started, not stored |
+| `true` | `false` | Stored as recorded | Started and stored |
 | `false` | either | Not made | Not started, not stored |
 
 **How muting works.** When the call ends, the transcript is redacted first. Every caller utterance, and every agent sentence (or word, see below) that had something redacted, is then replaced with a quiet 1 kHz tone in the recording, on that speaker's side only, with a short margin either side. The tone is the same whatever was removed, like `[REDACTED_TEXT]` in the transcript. Caller utterances with four or more digits read out are muted too, even where the transcript keeps them. Only the muted recording is uploaded: the unmuted audio stays in the runtime's memory and is dropped. If muting fails for any reason, or the transcript could not be redacted, the recording is not stored at all rather than stored unmuted, and the runtime logs an error saying so. A failure in an earlier call-end step, such as the transcript upload, does not stop the recording from being muted and stored. The recording keeps its full length, so the transcript's timestamps still line up with it.
