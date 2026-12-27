@@ -269,6 +269,8 @@ def apply_facts(output: dict[str, Any], facts: CallFacts) -> tuple[dict[str, Any
         force("jobs_recommended", [], "no successful fetch_jobs")
         force("jobs_offered_count", 0, "no successful fetch_jobs")
         force("job_roles_offered", NA, "no successful fetch_jobs")
+        if out.get("job_no_match") == "No":  # "No" means a relevant job was offered (spec 24)
+            force("job_no_match", NA, "no successful fetch_jobs")
     if not facts.job_list_known or not input_location_is_place(facts.input_location):
         force("input_location_had_jobs", NA, "job list not available" if input_location_is_place(
             facts.input_location) else "input location is not a place")

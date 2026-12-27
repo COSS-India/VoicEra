@@ -854,3 +854,15 @@ def test_recompute_and_call_record_routes(db):
         res = client.post(f"/api/v1/calls/{SAMPLE_CALL_ID}/call-output/recompute")
         assert res.status_code == 202 and res.json()["call_output_status"] == "pending"
         assert client.post("/api/v1/calls/live/call-output/recompute").status_code == 409
+
+
+@pytest.mark.parametrize(
+    ("answer", "searches", "expected"),
+    [("No", 0, "NA"), ("Yes", 0, "Yes"), ("No", 1, "No"), ("NA", 0, "NA")],
+)
+def test_job_no_match_is_no_only_when_jobs_were_fetched(answer, searches, expected):
+    facts = schema.CallFacts(caller_turns=3)
+    if searches:
+        facts.calls["fetch_jobs"] = facts.successes["fetch_jobs"] = searches
+    out, _ = schema.apply_facts(schema.normalise({"job_no_match": answer}), facts)
+    assert out["job_no_match"] == expected
