@@ -80,6 +80,23 @@ function testCallErrorMessage(err: unknown): string {
   return raw || "Couldn't start the test call";
 }
 
+/** Close codes of a normal hang-up: the agent ended the call, or no code was given. */
+const NORMAL_CLOSE_CODES = new Set([1000, 1001, 1005]);
+
+/**
+ * The transport reports every close it did not start as an error, including the
+ * agent hanging up after a goodbye. Returns the message to show, or null when
+ * the call simply ended.
+ */
+function transportErrorMessage(raw: string, wasLive: boolean): string | null {
+  const match = /websocket connection closed\D*(\d+)/i.exec(raw);
+  const code = match ? Number(match[1]) : null;
+  if (code === 1013) return "Call limit reached. Wait for another call to finish, then try again.";
+  if (code === null || !wasLive) return testCallErrorMessage(new Error(raw));
+  if (NORMAL_CLOSE_CODES.has(code)) return null;
+  return `The call was cut off (code ${code}). Start a new call to continue.`;
+}
+
 /**
  * Video-call-style stage built on Pipecat React primitives. Shared by the
  * dashboard test modal and the wizard Review step.
@@ -100,10 +117,13 @@ export function CallStage({
   const { messages } = usePipecatConversation();
   const transcriptRef = useRef<HTMLDivElement>(null);
   const userStoppedAtRef = useRef<number | null>(null);
+  // True from the moment the agent is ready until the next call starts.
+  const wasLiveRef = useRef(false);
 
   const [seconds, setSeconds] = useState(0);
   const [connecting, setConnecting] = useState(false);
   const [connectError, setConnectError] = useState("");
+  const [ended, setEnded] = useState(false);
   const [botSpeaking, setBotSpeaking] = useState(false);
   const [latencyMs, setLatencyMs] = useState<number | null>(null);
   // Optimistic mic UI — Pipecat's React mic flag starts false and can drift
@@ -131,6 +151,13 @@ export function CallStage({
       panel.scrollTop = panel.scrollHeight;
     });
   }, [messages]);
+
+  useRTVIClientEvent(
+    RTVIEvent.BotReady,
+    useCallback(() => {
+      wasLiveRef.current = true;
+    }, []),
+  );
 
   useRTVIClientEvent(
     RTVIEvent.UserStoppedSpeaking,
@@ -174,7 +201,9 @@ export function CallStage({
     RTVIEvent.Error,
     useCallback((msg: RTVIMessage) => {
       const data = msg.data as { message?: string } | undefined;
-      setConnectError(testCallErrorMessage(new Error(data?.message || "Call error")));
+      const message = transportErrorMessage(data?.message || "Call error", wasLiveRef.current);
+      if (message === null) setEnded(true);
+      else setConnectError(message);
       setConnecting(false);
     }, []),
   );
@@ -182,6 +211,8 @@ export function CallStage({
   const startCall = useCallback(async () => {
     if (!client || !orgId || !agentId) return;
     setConnectError("");
+    setEnded(false);
+    wasLiveRef.current = false;
     setConnecting(true);
     setSeconds(0);
     setLatencyMs(null);
@@ -226,7 +257,9 @@ export function CallStage({
         ? "Connected"
         : transportState === "error"
           ? "Error"
-          : "Ready";
+          : ended
+            ? "Call ended"
+            : "Ready";
 
   const callState: CallUiState = !isConnected ? "idle" : botSpeaking ? "speaking" : "listening";
   const visibleMessages = messages.filter((m) => m.role === "user" || m.role === "assistant");
