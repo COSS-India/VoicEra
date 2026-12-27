@@ -42,6 +42,14 @@ const nextConfig: NextConfig = {
         source: "/agent/:orgId/:agentId",
         destination: `${runtimeProxyTarget}/agent/:orgId/:agentId`,
       },
+      {
+        source: "/answer",
+        destination: `${runtimeProxyTarget}/answer`,
+      },
+      {
+        source: "/plivo/:path*",
+        destination: `${runtimeProxyTarget}/plivo/:path*`,
+      },
     ];
   },
 };
