@@ -2,13 +2,11 @@
 
 from ...capabilities import expand_settings
 
+# gpt-4.1 and gpt-4.1-mini shut down on 2027-01-14 (replacement: gpt-6-luna,
+# not yet tested here). gpt-4.1-nano and the gpt-5 family are already gone.
 LLM_MODELS: tuple[str, ...] = (
     "gpt-4.1",
     "gpt-4.1-mini",
-    "gpt-4.1-nano",
-    "gpt-5",
-    "gpt-5-mini",
-    "gpt-5-nano",
     "gpt-3.5-turbo",
 )
 
