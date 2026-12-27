@@ -24,11 +24,10 @@
           "language": "hi"
         },
         "tts_config": {
-          "provider": "indic_orpheus",
-          "model": "orpheus-indic",
+          "provider": "maya2_native",
+          "model": "maya2-native",
           "language": "hi",
-          "voice": "Amit",
-          "style": "Customer Care"
+          "voice": "Anirban"
         },
         "llm_config": {
           "provider": "gemma4",
@@ -65,11 +64,10 @@
           "language": "hi"
         },
         "tts_config": {
-          "provider": "indic_orpheus",
-          "model": "orpheus-indic",
+          "provider": "maya2_native",
+          "model": "maya2-native",
           "language": "hi",
-          "voice": "Kavya",
-          "style": "Customer Care"
+          "voice": "Ahana"
         },
         "llm_config": {
           "provider": "gemma4",
@@ -106,11 +104,10 @@
           "language": "hi"
         },
         "tts_config": {
-          "provider": "indic_orpheus",
-          "model": "orpheus-indic",
+          "provider": "maya2_native",
+          "model": "maya2-native",
           "language": "hi",
-          "voice": "Kavya",
-          "style": "Customer Care"
+          "voice": "Ahana"
         },
         "llm_config": {
           "provider": "gemma4",
@@ -147,11 +144,10 @@
           "language": "hi"
         },
         "tts_config": {
-          "provider": "indic_orpheus",
-          "model": "orpheus-indic",
+          "provider": "maya2_native",
+          "model": "maya2-native",
           "language": "hi",
-          "voice": "Amit",
-          "style": "Customer Care"
+          "voice": "Anirban"
         },
         "llm_config": {
           "provider": "gemma4",
@@ -188,11 +184,10 @@
           "language": "hi"
         },
         "tts_config": {
-          "provider": "indic_orpheus",
-          "model": "orpheus-indic",
+          "provider": "maya2_native",
+          "model": "maya2-native",
           "language": "hi",
-          "voice": "Kavya",
-          "style": "Customer Care"
+          "voice": "Ahana"
         },
         "llm_config": {
           "provider": "gemma4",
@@ -229,11 +224,10 @@
           "language": "mr"
         },
         "tts_config": {
-          "provider": "indic_orpheus",
-          "model": "orpheus-indic",
+          "provider": "maya2_native",
+          "model": "maya2-native",
           "language": "mr",
-          "voice": "Anagha",
-          "style": "Customer Care"
+          "voice": "Ahana"
         },
         "llm_config": {
           "provider": "gemma4",
