@@ -8,7 +8,8 @@
 #   real calls cleanly, 50 replicas carried 300 calls against mock models.
 # - runtime-lb: nginx in front of the replicas (least connections), published on
 #   RUNTIME_HOST_PORT where the single runtime used to be.
-# - frontend: proxies browser calls to runtime-lb.
+# - frontend: proxies browser calls to runtime-lb. Next fixes the target at build
+#   time, so the frontend image must be built with this overlay (`up --build`).
 # - api: API_WORKERS uvicorn workers and no --reload. With one process, call
 #   registration took 8.3 s at 300 calls and greetings never arrived; 4 workers
 #   kept it at ~22 ms.
@@ -41,6 +42,9 @@ services:
         hard: 65535
 
   frontend:
+    build:
+      args:
+        RUNTIME_PROXY_TARGET: "http://runtime-lb:7860"
     environment:
       RUNTIME_PROXY_TARGET: "http://runtime-lb:7860"
 
