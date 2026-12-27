@@ -16,7 +16,9 @@ from apps.providers.schema import (
 
 from app.models.schemas import AgentConfigPayload, AgentKnowledgeBase, AgentModels
 
-KB_TOOL_LLM_PROVIDERS = frozenset({"openai", "groq", "azure_openai", "anthropic"})
+KB_TOOL_LLM_PROVIDERS = frozenset(
+    {"openai", "groq", "azure_openai", "anthropic", "gemma4"}
+)
 # Discriminator / display fields from provider config classes — not agent settings.
 _PERSISTED_OMIT = frozenset({"kind", "name"})
 
