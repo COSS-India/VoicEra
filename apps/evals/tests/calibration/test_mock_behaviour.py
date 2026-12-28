@@ -142,6 +142,36 @@ async def test_greeting_plays_after_its_delay() -> None:
 
 
 @pytest.mark.asyncio
+async def test_spoken_records_greeting_cut_off_by_caller_hang_up() -> None:
+    async with call(MockBehaviour(greeting=tone(1.5))) as s:
+        await s.wait_bytes(1)
+        await asyncio.sleep(0.3)
+    spoken = s.target.calls[0].spoken
+    assert len(spoken) == 1
+    assert spoken[0].kind == "greeting"
+    assert 0.1 < spoken[0].end - spoken[0].start < 0.6
+
+
+@pytest.mark.asyncio
+async def test_spoken_records_greeting_cut_off_by_hang_up_after() -> None:
+    async with (
+        MockTarget(
+            behaviour=MockBehaviour(greeting=tone(1.5)),
+            hang_up_after=1,
+        ) as target,
+        _open_call(target) as s,
+    ):
+        await s.wait_bytes(1)
+        await asyncio.sleep(0.3)
+        await s.conn.send_frame(_const_frame(0))
+        await asyncio.wait_for(s.conn.closed.wait(), timeout=TIMEOUT)
+    spoken = target.calls[0].spoken
+    assert len(spoken) == 1
+    assert spoken[0].kind == "greeting"
+    assert 0.1 < spoken[0].end - spoken[0].start < 0.6
+
+
+@pytest.mark.asyncio
 async def test_bot_audio_is_paced_in_real_time() -> None:
     clip = tone(0.6)
     async with call(MockBehaviour(greeting=clip)) as s:

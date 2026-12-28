@@ -265,27 +265,34 @@ class _Bot:
     ) -> None:
         start = time.monotonic()
         self._speaking = True
-        sent = await self._send_pieces(clip, start)
-        end = start + sent / (2 * self._b.rate)
-        if sent:
-            self._call.spoken.append(Spoken(kind, start, end, caller_end))
-        if sent and kind != "prompt":
-            self._last_speech = max(self._last_speech, end)
+        sent = 0
+        try:
+            step = _piece_bytes(self._b.rate)
+            for idx, offset in enumerate(range(0, len(clip), step)):
+                piece = clip[offset : offset + step]
+                if not await self._send_one(piece, start + idx * _PIECE_S):
+                    break
+                sent += len(piece)
+        finally:
+            end = self._record_spoken(kind, start, sent, caller_end)
         await _sleep_until(end)
         self._speaking = False
         self._stop_at = None
 
-    async def _send_pieces(self, clip: bytes, start: float) -> int:
-        step = _piece_bytes(self._b.rate)
-        pieces = [clip[i : i + step] for i in range(0, len(clip), step)]
-        sent = 0
-        idx = 0
-        while idx < len(pieces) and await self._send_one(
-            pieces[idx], start + idx * _PIECE_S
-        ):
-            sent += len(pieces[idx])
-            idx += 1
-        return sent
+    def _record_spoken(
+        self,
+        kind: Literal["greeting", "reply", "prompt"],
+        start: float,
+        sent: int,
+        caller_end: float | None,
+    ) -> float:
+        end = start + sent / (2 * self._b.rate)
+        if not sent:
+            return end
+        self._call.spoken.append(Spoken(kind, start, end, caller_end))
+        if kind != "prompt":
+            self._last_speech = max(self._last_speech, end)
+        return end
 
     async def _send_one(self, piece: bytes, due: float) -> bool:
         if self._stopped(due):
