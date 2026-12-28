@@ -1,0 +1,66 @@
+# An isolated copy of the app stack for load tests, with every model replaced
+# by model-server/tests/mock_models.py. Layer it on the base and scale files:
+#
+#   docker compose -f docker-compose.yaml -f docker-compose.scale.yaml \
+#     -f scripts/loadtest/docker-compose.loadtest.yaml up -d
+#
+# Run it from a checkout used only for this: the services read ./.env.
+#
+# Own project name, containers and volumes; host ports bound to 127.0.0.1 only
+# (LOADTEST_*_PORT, not the *_HOST_PORT that .env.example sets for a normal stack),
+# so it can run beside other stacks on the same box. No frontend, workers or
+# object storage: browser-style calls go straight to runtime-lb.
+# Requires Docker Compose >= 2.24.4 (!reset, !override).
+
+name: voicera-loadtest
+
+services:
+  postgres:
+    container_name: !reset null
+
+  ferretdb:
+    container_name: !reset null
+    ports: !override
+      - "127.0.0.1:${LOADTEST_DB_PORT:-27118}:27017"
+
+  redis:
+    container_name: !reset null
+
+  api:
+    container_name: !reset null
+    ports: !override
+      - "127.0.0.1:${LOADTEST_API_PORT:-18000}:8000"
+    environment:
+      # Readiness of local models (Gemma) is read from the mock's /v1/models.
+      MODEL_SERVER_URL: http://mock:8000/v1
+
+  runtime:
+    environment:
+      MODEL_SERVER_URL: http://mock:8000/v1
+      MODEL_SERVER_WS_URL: ws://mock:8000/v1/asr/ws
+      MODEL_SERVER_REALTIME_URL: ws://mock:8000/v1/realtime
+      BODHAN_API_BASE_URL: http://mock:8000/v1
+      BODHAN_REALTIME_URL: ws://mock:8000/v1/realtime
+      CALL_RECORDING_ENABLED: "false"
+      RUNTIME_LOG_LEVEL: INFO
+    depends_on: !override
+      api:
+        condition: service_started
+      mock:
+        condition: service_started
+
+  runtime-lb:
+    ports: !override
+      - "127.0.0.1:${LOADTEST_RUNTIME_PORT:-17860}:7860"
+
+  mock:
+    image: python:3.11-slim
+    restart: unless-stopped
+    command:
+      - sh
+      - -c
+      - pip install -q aiohttp && exec python /mock/mock_models.py --port 8000 --procs ${MOCK_PROCS:-8}
+    volumes:
+      - ./model-server/tests:/mock:ro
+    networks:
+      - app-network

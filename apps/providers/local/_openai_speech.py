@@ -158,7 +158,7 @@ class ModelServerSpeechTTSService(TTSService):
 
     @traced_tts
     async def run_tts(self, text: str, context_id: str) -> AsyncGenerator[Frame, None]:
-        if not text.strip():
+        if not any(ch.isalnum() for ch in text):
             return
 
         refusal = self._missing_voice_error()
