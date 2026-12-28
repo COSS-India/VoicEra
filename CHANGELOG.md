@@ -164,6 +164,11 @@ several subsystems are new.
 - `make evals-setup` creates the Python 3.11 venvs; evals targets default to
   them and say so when missing; the target tools stop with one line instead of
   a traceback.
+- **Evals safety** (FN-7) — `apps/evals/common/safety.py` checks targets against
+  the allow-list and `allow_production` (before any token is read), builds the
+  pre-run summary, confirms runs (`awaiting_confirmation` → `running`), and
+  enforces per-instance concurrency (`InstanceSlots`), per-run call limits with
+  a saved `stop_reason` (`CallLimiter`), and per-call duration caps.
 
 ### Changed
 
