@@ -11,6 +11,13 @@ from apps.evals.common.config import AllowList, EvalConfig, Limits
 from apps.evals.common.storage import EvalStore, StatusConflict
 from apps.evals.contracts import Run, Scenario, Target
 
+_LIMIT_PREFIX = "max_calls_per_run"
+
+
+def _stopped_by_limit(run: Run) -> bool:
+    """The run was stopped because it reached ``max_calls_per_run``."""
+    return run.status == "stopped" and (run.stop_reason or "").startswith(_LIMIT_PREFIX)
+
 
 class TargetRefusedError(Exception):
     """The target is not on the allow-list, production without the run's confirmation, changed since the run was created, or the wrong agent."""
@@ -167,8 +174,6 @@ class InstanceSlots:
 class CallLimiter:
     """Enforces per-run call count and per-instance concurrency for one run."""
 
-    # ponytail: count is in memory and resets if the process restarts mid-run.
-
     def __init__(
         self, run_id: str, store: EvalStore, limits: Limits, slots: InstanceSlots
     ) -> None:
@@ -176,22 +181,31 @@ class CallLimiter:
         self._store = store
         self._limits = limits
         self._slots = slots
-        self._calls = 0
+
+    def _require_running(self, *, allow_limit_stop: bool = False) -> None:
+        run = self._store.get_run(self._run_id)
+        if run is None:
+            raise RunNotRunning(f"run {self._run_id!r} is missing, not running")
+        allowed = run.status == "running"
+        if allow_limit_stop and not allowed:
+            allowed = _stopped_by_limit(run)
+        if not allowed:
+            raise RunNotRunning(f"run {self._run_id!r} is {run.status}, not running")
 
     @asynccontextmanager
     async def call(self) -> AsyncIterator[None]:
         """Count a call attempt and hold one shared instance slot for its duration.
 
         Every call re-reads the run status, so a stop (by limit or by a user)
-        blocks further calls; calls already in flight finish.
+        blocks further calls; a user stop also blocks calls still waiting for a
+        slot; calls already counted within the limit still run after a limit
+        stop; calls in flight finish.
         """
-        run = self._store.get_run(self._run_id)
-        if run is None or run.status != "running":
-            status = "missing" if run is None else run.status
-            raise RunNotRunning(f"run {self._run_id!r} is {status}, not running")
+        self._require_running()
         limit = self._limits.max_calls_per_run
-        if self._calls >= limit:
-            reason = f"max_calls_per_run ({limit}) reached"
+        if not self._store.claim_call(self._run_id, limit):
+            self._require_running()
+            reason = f"{_LIMIT_PREFIX} ({limit}) reached"
             try:
                 self._store.set_run_status(
                     self._run_id, "running", "stopped", stop_reason=reason
@@ -199,8 +213,8 @@ class CallLimiter:
             except StatusConflict:
                 pass
             raise LimitReached(reason)
-        self._calls += 1
         async with self._slots:
+            self._require_running(allow_limit_stop=True)
             yield
 
     def max_call_s(self, scenario: Scenario) -> float:
