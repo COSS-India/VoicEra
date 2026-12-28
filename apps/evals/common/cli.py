@@ -28,7 +28,8 @@ def purge(args: argparse.Namespace) -> int:
     result = storage.open_store().purge(cutoff, stuck_cutoff, dry_run=args.dry_run)
     verb = "Would purge" if args.dry_run else "Purged"
     print(
-        f"{verb} {result.runs_purged} runs and {result.files_deleted} files "
+        f"{verb} {result.runs_purged} runs, {result.files_deleted} files and "
+        f"{result.extcalls_deleted} call-log entries "
         f"older than {cutoff.isoformat()}; {result.runs_failed} runs failed."
     )
     return 1 if result.runs_failed else 0

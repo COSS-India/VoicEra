@@ -14,10 +14,11 @@ from datetime import datetime, timezone
 from typing import Any, NamedTuple, get_args
 from urllib.parse import quote, urlparse
 
-from pydantic import BaseModel
+from pydantic import AwareDatetime, BaseModel, Field, StrictInt
 from pymongo.errors import DuplicateKeyError, PyMongoError
 
 from apps.evals.contracts import Finding, Run, TestCall
+from apps.evals.contracts.common import ContractModel
 from apps.storage.client import (
     STORAGE_ERRORS,
     build_client,
@@ -32,6 +33,7 @@ logger = logging.getLogger(__name__)
 RUNS = "eval_runs"
 CALLS = "eval_calls"
 FINDINGS = "eval_findings"
+EXTCALLS = "eval_extcalls"
 PREFIX = "evals/"
 RUN_STATUSES = get_args(Run.model_fields["status"].annotation)
 _STATUS_FIELDS = ("status", "stop_reason")  # only set_run_status changes these after insert
@@ -42,6 +44,17 @@ _MOVES = {
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 
 
+class _ExtCallEntry(ContractModel):
+    run_id: str | None = Field(pattern=rf"^{_ID.pattern}$")
+    service: str = Field(pattern=r"^[a-z][a-z_]{0,39}$")
+    data_type: str = Field(pattern=r"^[a-z][a-z_]{0,39}$")
+    bytes_out: StrictInt = Field(ge=0)
+    bytes_in: StrictInt = Field(ge=0)
+    started_at: AwareDatetime
+    ms: StrictInt = Field(ge=0)
+    status: str = Field(pattern=r"^[A-Za-z0-9_]{1,60}$")
+
+
 class StatusConflict(Exception):
     """The run was not in the expected status (or does not exist)."""
 
@@ -50,6 +63,7 @@ class PurgeResult(NamedTuple):
     runs_purged: int
     runs_failed: int
     files_deleted: int
+    extcalls_deleted: int = 0
 
 
 def _check(*values: str) -> None:
@@ -69,6 +83,7 @@ class EvalStore:
         self.db[CALLS].create_index("run_id")
         self.db[FINDINGS].create_index("run_id")
         self.db[RUNS].create_index("created_at")
+        self.db[EXTCALLS].create_index([("run_id", 1), ("started_at", 1)])
 
     # --- records ---
 
@@ -124,6 +139,17 @@ class EvalStore:
 
     def list_findings(self, run_id: str) -> list[Finding]:
         return self._list(FINDINGS, run_id, Finding)
+
+    def log_external_call(
+        self, *, run_id: str | None, service: str, data_type: str,
+        bytes_out: int, bytes_in: int, started_at: datetime, ms: int, status: str,
+    ) -> None:
+        entry = _ExtCallEntry(
+            run_id=run_id, service=service, data_type=data_type,
+            bytes_out=bytes_out, bytes_in=bytes_in, started_at=started_at,
+            ms=ms, status=status,
+        )
+        self.db[EXTCALLS].insert_one(entry.model_dump())
 
     def set_run_status(
         self, run_id: str, expected: str, new: str, stop_reason: str | None = None
@@ -208,6 +234,7 @@ class EvalStore:
         ``doc``), so it can no longer change status; a run whose claim is lost is
         skipped. Files go next. If anything fails the record stays claimed and the
         next purge retries it. A dry run claims and deletes nothing and counts.
+        External call-log entries before ``cutoff`` are deleted last (errors log and retry next purge).
         """
         eligible = {
             "created_at": {"$lt": cutoff},
@@ -240,7 +267,14 @@ class EvalStore:
                     failed += 1
                     continue
             purged += 1
-        return PurgeResult(purged, failed, files)
+        extcalls = 0
+        try:
+            flt = {"started_at": {"$lt": cutoff}}
+            col = self.db[EXTCALLS]
+            extcalls = col.count_documents(flt) if dry_run else col.delete_many(flt).deleted_count
+        except PyMongoError as exc:
+            logger.error("Purge of call log failed: %s", type(exc).__name__)
+        return PurgeResult(purged, failed, files, extcalls)
 
 
 def mongodb_uri() -> str:

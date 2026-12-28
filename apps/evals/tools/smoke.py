@@ -181,6 +181,14 @@ class FakeBackend:
         return {"token": TOKEN}
 
 
+class FakeStore:
+    def __init__(self):
+        self.entries: list[dict] = []
+
+    def log_external_call(self, **entry) -> None:
+        self.entries.append(entry)
+
+
 def serve(handler):
     srv = ThreadingHTTPServer(("127.0.0.1", 0), handler)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -230,11 +238,13 @@ async def fn3() -> None:
     )
 
     # unlisted target: refused before any token read
+    store = FakeStore()
     backend = FakeBackend()
     try:
         await TargetClient.open(
             target,
             dataclasses.replace(cfg, allowlist=AllowList(entries=[])),
+            store=store,
             backend=backend,
         )
         check("FN-3 unlisted target refused", False)
@@ -244,13 +254,13 @@ async def fn3() -> None:
     # look-alike target (same host, other agent) refused
     other = target.model_copy(update={"agent_id": "agent_999"})
     try:
-        await TargetClient.open(other, cfg, backend=FakeBackend())
+        await TargetClient.open(other, cfg, store=store, backend=FakeBackend())
         check("FN-3 other agent on same host refused", False)
     except TargetRefusedError:
         check("FN-3 other agent on same host refused", True)
 
     backend = FakeBackend()
-    async with await TargetClient.open(target, cfg, backend=backend) as c:
+    async with await TargetClient.open(target, cfg, store=store, backend=backend) as c:
         check(
             "FN-3 token read from eval org provider auth",
             backend.calls == [("voicera_target", "eval_org")],
@@ -319,6 +329,12 @@ async def fn3() -> None:
             not leaked,
             f"{len(logs)} log lines checked",
         )
+        s = str(store.entries)
+        ok = bool(store.entries) and all(
+            e["service"] == "target_api" for e in store.entries
+        )
+        ok = ok and TOKEN not in s and "RIFF" not in s and (not t or t not in s)
+        check("FN-8 call log (no token/body)", ok, f"{len(store.entries)} entries")
     logger.remove(sink)
     api.shutdown()
     evil.shutdown()
