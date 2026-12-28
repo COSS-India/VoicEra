@@ -24,7 +24,12 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from apps.evals.tools._pick import NoWebsocketAgent, resolve_agent_and_call
+from apps.evals.tools._pick import (
+    NoWebsocketAgent,
+    TokenAlreadyStored,
+    resolve_agent_and_call,
+    store_target_token,
+)
 
 LOCAL = os.environ.get("LOCAL_API_URL", "http://localhost:8000")
 STAGING = os.environ.get("STAGING_URL", "https://staging.voicera.world").rstrip("/")
@@ -60,24 +65,10 @@ async def store_staging_token(
         agent_id, call_id = await resolve_agent_and_call(api, s_org, call_id, agent_id)
     print("0. agent ->", agent_id, "| call ->", call_id or "none (will skip reads)")
     l_token, l_org = await login(LOCAL, "LOCAL (eval instance)")
-    h = {"Authorization": f"Bearer {l_token}"}
-    async with httpx.AsyncClient(base_url=LOCAL + "/api/v1") as api:
-        check = await api.get("/auth/voicera_target", headers=h)
-        print("1a. existing voicera_target ->", check.status_code)
-        if check.status_code == 200:
-            sys.exit(
-                "voicera_target is already saved in this org; these tools would overwrite it. "
-                "Remove it in the dashboard or use another org."
-            )
-        if check.status_code != 404:
-            check.raise_for_status()
-        r = await api.post(
-            "/auth",
-            json={"provider": "voicera_target", "auth": {"token": s_token}},
-            headers=h,
-        )
-    print("1. staging token stored in LOCAL provider auth ->", r.status_code)
-    r.raise_for_status()
+    async with httpx.AsyncClient(
+        base_url=LOCAL + "/api/v1", timeout=20, headers={"Authorization": f"Bearer {l_token}"}
+    ) as api:
+        await store_target_token(api, s_token)
     return s_org, l_org, agent_id, call_id, l_token
 
 
@@ -195,6 +186,7 @@ if __name__ == "__main__":
         )
     except (
         NoWebsocketAgent,
+        TokenAlreadyStored,
         TargetRefusedError,
         TargetAuthError,
         TargetApiError,

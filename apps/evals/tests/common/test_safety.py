@@ -257,3 +257,34 @@ def test_instance_slots_rejects_second_event_loop() -> None:
     asyncio.run(enter())
     with pytest.raises(RuntimeError, match="another event loop"):
         asyncio.run(enter())
+
+
+def test_confirm_run_refuses_a_run_with_no_targets(store: EvalStore) -> None:
+    make_run(store)
+    store.save_run(store.get_run("run_001").model_copy(update={"targets": []}))
+    with pytest.raises(ValueError, match="no targets"):
+        confirm_run("run_001", store, cfg())
+    assert store.get_run("run_001").status == "awaiting_confirmation"
+
+
+@pytest.mark.asyncio
+async def test_limit_reached_even_if_run_was_already_stopped(
+    store: EvalStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    make_run(store, status="running")
+    limiter = CallLimiter(
+        "run_001", store, cfg(max_calls_per_run=1).limits, InstanceSlots(1)
+    )
+    async with limiter.call():
+        pass
+    real = store.set_run_status
+
+    def lose_race(*a, **k):
+        real("run_001", "running", "stopped", stop_reason="user stop")
+        return real(*a, **k)  # second move now conflicts
+
+    monkeypatch.setattr(store, "set_run_status", lose_race)
+    with pytest.raises(LimitReached):
+        async with limiter.call():
+            pass
+    assert store.get_run("run_001").stop_reason == "user stop"

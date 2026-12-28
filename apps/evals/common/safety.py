@@ -102,6 +102,8 @@ def confirm_run(run_id: str, store: EvalStore, config: EvalConfig) -> Run:
     run = store.get_run(run_id)
     if run is None:
         raise StatusConflict(f"run {run_id!r} not found")
+    if not run.targets:
+        raise ValueError(f"run {run_id!r} has no targets")
     for target in run.targets:
         check_target(target, config.allowlist)
     store.set_run_status(run_id, "awaiting_confirmation", "running")
