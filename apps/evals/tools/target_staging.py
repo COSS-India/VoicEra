@@ -57,11 +57,21 @@ async def store_staging_token(
         agent_id = r.json()["agent_id"]
         print("0. agent of call", call_id, "->", agent_id)
     l_token, l_org = await login(LOCAL, "LOCAL (eval instance)")
+    h = {"Authorization": f"Bearer {l_token}"}
     async with httpx.AsyncClient(base_url=LOCAL + "/api/v1") as api:
+        check = await api.get("/auth/voicera_target", headers=h)
+        print("1a. existing voicera_target ->", check.status_code)
+        if check.status_code == 200:
+            sys.exit(
+                "voicera_target is already saved in this org; these tools would overwrite it. "
+                "Remove it in the dashboard or use another org."
+            )
+        if check.status_code != 404:
+            check.raise_for_status()
         r = await api.post(
             "/auth",
             json={"provider": "voicera_target", "auth": {"token": s_token}},
-            headers={"Authorization": f"Bearer {l_token}"},
+            headers=h,
         )
     print("1. staging token stored in LOCAL provider auth ->", r.status_code)
     r.raise_for_status()
