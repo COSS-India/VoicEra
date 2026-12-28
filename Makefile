@@ -18,7 +18,8 @@ MS_COMPOSE = $(COMPOSE) $$(sh $(MS_DIR)/compose-files.sh) --project-directory $(
 .PHONY: help up down restart logs ps \
         ms-setup ms-up ms-down ms-logs ms-ps \
         down-all \
-        test test-providers test-api test-runtime test-model-server lint
+        test test-providers test-api test-runtime test-model-server lint \
+        evals-test evals-smoke
 
 # ---------------------------------------------------------------- application
 # Object storage is selected via STORAGE_PROVIDER (s3|minio|rustfs|seaweedfs|ceph):
@@ -64,6 +65,21 @@ model-server-logs:  ## Follow model-server logs
 
 model-server-ps:  ## Show model-server containers
 	$(MS_COMPOSE) ps
+
+# ---------------------------------------------------------------- evals
+# Hands-on testing for apps/evals. Use Python 3.11 (as CI), e.g.
+#   make evals-test PYTHON=~/.venvs/evals/bin/python API_PYTHON=~/.venvs/api/bin/python
+PYTHON      ?= python
+API_PYTHON  ?= $(PYTHON)
+EVALS_RUN    = PYTHONPATH=. $(PYTHON)
+
+evals-test:  ## Evals + API tests and schema check (PYTHON=, API_PYTHON=)
+	$(EVALS_RUN) -m pytest apps/evals/tests -q
+	PYTHONPATH=. $(API_PYTHON) -m pytest apps/api/tests -q
+	$(EVALS_RUN) -m apps.evals.contracts.export --check
+
+evals-smoke:  ## Evals smoke checks: contracts, config, target client (no network)
+	$(EVALS_RUN) apps/evals/tools/smoke.py
 
 down-all: ## Stop both stacks
 	-$(MAKE) application-down
