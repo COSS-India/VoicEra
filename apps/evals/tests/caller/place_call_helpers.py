@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import re
 import socket
 import time
 import uuid
@@ -239,6 +240,7 @@ class SetupOpts:
 class ValidCase:
     kind: str
     want_reason: str
+    want_error: str | None = None
     frames: int | None = None
     caller_reason: str = "scenario_end"
     max_duration_s: float = 10.0
@@ -248,6 +250,7 @@ class ValidCase:
 class InvalidCase:
     kind: str
     connected: bool
+    want_error: str | re.Pattern[str]
     want_call_id: str | None = CALL_ID
 
 

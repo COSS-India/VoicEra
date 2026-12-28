@@ -92,6 +92,19 @@
       "title": "End Reason",
       "type": "string"
     },
+    "error": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Short cause when the call failed or a recording could not be saved,\nelse None. Never holds a token, a URL or raw exception text (X-R19).",
+      "title": "Error"
+    },
     "files": {
       "additionalProperties": {
         "type": "string"

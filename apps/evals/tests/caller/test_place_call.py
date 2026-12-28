@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import itertools
+import re
 import time
 from typing import Any
 from urllib.parse import quote
@@ -12,7 +13,7 @@ import pytest
 from loguru import logger
 
 from apps.evals.calibration.mock_target import MockBehaviour, MockTarget, tone
-from apps.evals.caller.place_call import place_call
+from apps.evals.caller.place_call import Caller, CallSetup, place_call
 from apps.evals.common.safety import (
     InstanceSlots,
     LimitReached,
@@ -20,6 +21,7 @@ from apps.evals.common.safety import (
     TargetRefusedError,
 )
 from apps.evals.common.target_client import TargetAuthError
+from apps.evals.contracts import Target, TestCall
 from apps.evals.tests.caller.place_call_helpers import (
     EXPECTED_FILES,
     GREETING_TIMEOUT_S,
@@ -64,6 +66,24 @@ def logs() -> Any:
     logger.remove(sink)
 
 
+async def _place(
+    target: Target,
+    setup: CallSetup,
+    caller: Caller,
+    **options: Any,
+) -> TestCall:
+    scenario = options.get("scenario")
+    return await place_call(
+        load_scenario() if scenario is None else scenario,
+        target,
+        RUN_ID,
+        options.get("condition", "clean"),
+        options.get("concurrency_level"),
+        caller=caller,
+        setup=setup,
+    )
+
+
 @pytest.mark.parametrize(
     "case",
     [
@@ -72,8 +92,8 @@ def logs() -> Any:
             "farmer_gave_up", "farmer_gave_up", frames=8, caller_reason="farmer_gave_up"
         ),
         ValidCase("bot_ended", "bot_ended"),
-        ValidCase("close_1011", "error"),
-        ValidCase("drop_tcp", "error"),
+        ValidCase("close_1011", "error", want_error="connection closed, code 1011"),
+        ValidCase("drop_tcp", "error", want_error="connection closed, code 1006"),
         ValidCase("timeout", "timeout", max_duration_s=0.25),
     ],
     ids=lambda c: c.kind,
@@ -82,18 +102,21 @@ async def test_valid_ends(case: ValidCase) -> None:
     scenario = load_scenario(max_duration_s=case.max_duration_s)
     async with valid_case_server(case.kind) as url:
         target, setup, _ = make_setup(url)
-        result = await place_call(
-            scenario,
+        result = await _place(
             target,
-            RUN_ID,
-            "background_noise",
-            4,
-            caller=SilentCaller(frames=case.frames, reason=case.caller_reason),
-            setup=setup,
+            setup,
+            SilentCaller(frames=case.frames, reason=case.caller_reason),
+            scenario=scenario,
+            condition="background_noise",
+            concurrency_level=4,
         )
     assert result == setup.store.get_call(result.call_ref)
     assert setup.store.list_calls(RUN_ID) == [result]
-    assert (result.end_reason, result.status) == (case.want_reason, "valid")
+    assert (result.end_reason, result.status, result.error) == (
+        case.want_reason,
+        "valid",
+        case.want_error,
+    )
     assert (result.call_id, result.run_id, result.target_id) == (
         CALL_ID,
         RUN_ID,
@@ -119,20 +142,30 @@ async def test_valid_ends(case: ValidCase) -> None:
 @pytest.mark.parametrize(
     "case",
     [
-        InvalidCase("silent_bot", True),
-        InvalidCase("close_1000_early", True),
-        InvalidCase("close_1011_early", True),
-        InvalidCase("all_zero", True),
-        InvalidCase("talk_early", True),
-        InvalidCase("nonsense_reason", True),
-        InvalidCase("connect_refused", False),
-        InvalidCase("register_500", False, want_call_id=None),
-        InvalidCase("call_check_500", False),
-        InvalidCase("call_check_404", False),
-        InvalidCase("wrong_agent", False),
-        InvalidCase("not_web", False),
-        InvalidCase("caller_raises", True),
-        InvalidCase("wrong_rate", True),
+        InvalidCase("silent_bot", True, f"no greeting within {GREETING_TIMEOUT_S:g} s"),
+        InvalidCase("close_1000_early", True, "closed before the greeting, code 1000"),
+        InvalidCase("close_1011_early", True, "closed before the greeting, code 1011"),
+        InvalidCase("all_zero", True, f"no greeting within {GREETING_TIMEOUT_S:g} s"),
+        InvalidCase("talk_early", True, "caller finished before the greeting"),
+        InvalidCase("nonsense_reason", True, "caller returned an unknown end reason"),
+        InvalidCase("connect_refused", False, "could not connect"),
+        InvalidCase(
+            "register_500", False, "POST /calls/web failed: 500", want_call_id=None
+        ),
+        InvalidCase("call_check_500", False, "GET /calls/{call_id} failed: 500"),
+        InvalidCase("call_check_404", False, "GET /calls/{call_id} failed: 404"),
+        InvalidCase(
+            "wrong_agent", False, "registered call agent_id does not match target"
+        ),
+        InvalidCase("not_web", False, "registered call is not a web call"),
+        InvalidCase(
+            "caller_raises",
+            True,
+            re.compile(r"^RuntimeError at place_call_helpers\.py:\d+$"),
+        ),
+        InvalidCase(
+            "wrong_rate", True, re.compile(r"^ValueError at recorder\.py:\d+$")
+        ),
     ],
     ids=lambda c: c.kind,
 )
@@ -140,14 +173,8 @@ async def test_invalid_ends(case: InvalidCase) -> None:
     scenario = load_scenario(max_duration_s=5.0)
     async with invalid_case_server(case.kind) as (url, calls):
         target, setup, _ = make_setup(url, SetupOpts(api=invalid_case_api(case.kind)))
-        result = await place_call(
-            scenario,
-            target,
-            RUN_ID,
-            "clean",
-            None,
-            caller=invalid_case_caller(case.kind),
-            setup=setup,
+        result = await _place(
+            target, setup, invalid_case_caller(case.kind), scenario=scenario
         )
     assert result == setup.store.get_call(result.call_ref)
     assert setup.store.list_calls(RUN_ID) == [result]
@@ -156,6 +183,10 @@ async def test_invalid_ends(case: InvalidCase) -> None:
         "invalid",
         case.want_call_id,
     )
+    if isinstance(case.want_error, re.Pattern):
+        assert result.error is not None and re.fullmatch(case.want_error, result.error)
+    else:
+        assert result.error == case.want_error
     if case.connected:
         assert_three_files(setup.store, result)
         return
@@ -185,15 +216,7 @@ async def test_target_refusals_and_auth_error_propagate(
             ws_base(mock), SetupOpts(api=api, run_targets=run_targets)
         )
         with pytest.raises(exc_type):
-            await place_call(
-                load_scenario(),
-                target,
-                RUN_ID,
-                "clean",
-                None,
-                caller=SilentCaller(),
-                setup=setup,
-            )
+            await _place(target, setup, SilentCaller())
     assert not any(r.url.path == "/api/v1/calls/web" for r in api.requests)
     assert mock.calls == []
     assert setup.store.list_calls(RUN_ID) == []
@@ -204,15 +227,7 @@ async def test_register_401_raises_target_auth_error() -> None:
     async with MockTarget(behaviour=MockBehaviour(greeting=tone(0.1))) as mock:
         target, setup, _ = make_setup(ws_base(mock), SetupOpts(api=api))
         with pytest.raises(TargetAuthError):
-            await place_call(
-                load_scenario(),
-                target,
-                RUN_ID,
-                "clean",
-                None,
-                caller=SilentCaller(),
-                setup=setup,
-            )
+            await _place(target, setup, SilentCaller())
     assert mock.calls == []
     assert setup.store.list_calls(RUN_ID) == []
 
@@ -228,15 +243,7 @@ async def test_target_argument_only_uses_target_id() -> None:
                 "agent_id": "evil_agent",
             }
         )
-        result = await place_call(
-            load_scenario(),
-            spoofed,
-            RUN_ID,
-            "clean",
-            None,
-            caller=SilentCaller(frames=6),
-            setup=setup,
-        )
+        result = await _place(spoofed, setup, SilentCaller(frames=6))
     assert result.status == "valid"
     assert len(mock.calls) == 1
     assert mock.calls[0].path == f"/agent/org_123/agent_456?call_id={CALL_ID}"
@@ -254,15 +261,7 @@ async def test_org_and_agent_ids_quoted_in_ws_path() -> None:
         target, setup, _ = make_setup(
             ws_base(mock), SetupOpts(api=api, target=custom_target)
         )
-        result = await place_call(
-            load_scenario(),
-            target,
-            RUN_ID,
-            "clean",
-            None,
-            caller=SilentCaller(frames=6),
-            setup=setup,
-        )
+        result = await _place(target, setup, SilentCaller(frames=6))
     assert result.status == "valid"
     assert len(mock.calls) == 1
     want = (
@@ -285,15 +284,7 @@ async def test_limiter_refusals_do_nothing(
         else:
             assert setup.store.claim_call(RUN_ID, 1) is True
         with pytest.raises(exc_type):
-            await place_call(
-                load_scenario(),
-                target,
-                RUN_ID,
-                "clean",
-                None,
-                caller=SilentCaller(),
-                setup=setup,
-            )
+            await _place(target, setup, SilentCaller())
     assert api.requests == []
     assert mock.calls == []
     assert setup.store.list_calls(RUN_ID) == []
@@ -309,14 +300,12 @@ async def test_bot_hangup_while_sending_is_bot_ended_repeated() -> None:
         )
         results = await asyncio.gather(
             *(
-                place_call(
-                    scenario,
+                _place(
                     target,
-                    RUN_ID,
-                    "clean",
-                    10,
-                    caller=SilentCaller(frames=None),
-                    setup=setup,
+                    setup,
+                    SilentCaller(frames=None),
+                    scenario=scenario,
+                    concurrency_level=10,
                 )
                 for _ in range(10)
             )
@@ -329,14 +318,8 @@ async def test_bot_hangup_cancels_silent_caller() -> None:
     behaviour = MockBehaviour(greeting=tone(0.1), hang_up_after_s=0.1)
     async with MockTarget(behaviour=behaviour) as mock:
         target, setup, _ = make_setup(ws_base(mock))
-        result = await place_call(
-            load_scenario(max_duration_s=5.0),
-            target,
-            RUN_ID,
-            "clean",
-            None,
-            caller=caller,
-            setup=setup,
+        result = await _place(
+            target, setup, caller, scenario=load_scenario(max_duration_s=5.0)
         )
     assert (result.end_reason, result.status) == ("bot_ended", "valid")
     assert caller.cancelled is True
@@ -364,14 +347,8 @@ async def test_late_greeting(
             ws_base(mock), SetupOpts(greeting_timeout_s=GREETING_TIMEOUT_S)
         )
         t0 = time.monotonic()
-        result = await place_call(
-            load_scenario(max_duration_s=5.0),
-            target,
-            RUN_ID,
-            "clean",
-            None,
-            caller=caller,
-            setup=setup,
+        result = await _place(
+            target, setup, caller, scenario=load_scenario(max_duration_s=5.0)
         )
         elapsed = time.monotonic() - t0
     assert (result.end_reason, result.status) == want
@@ -388,12 +365,8 @@ async def test_slow_upload_does_not_disturb_other_call_pace() -> None:
             ws_base(mock), SetupOpts(api=FakeApi(call_id=None), s3=SlowS3(0.4))
         )
         res_a, res_b = await asyncio.gather(
-            place_call(
-                scenario, target, RUN_ID, "clean", 2, caller=fast_caller, setup=setup
-            ),
-            place_call(
-                scenario, target, RUN_ID, "clean", 2, caller=paced_caller, setup=setup
-            ),
+            _place(target, setup, fast_caller, scenario=scenario, concurrency_level=2),
+            _place(target, setup, paced_caller, scenario=scenario, concurrency_level=2),
         )
     assert (res_a.status, res_b.status) == ("valid", "valid")
     gaps = [b - a for a, b in itertools.pairwise(paced_caller.sent_times)]
@@ -415,16 +388,14 @@ async def test_upload_failure_keeps_end_reason_and_saves_invalid(
         target, setup, _ = make_setup(
             ws_base(mock), SetupOpts(s3=FailingS3(fail_suffix))
         )
-        result = await place_call(
-            load_scenario(),
-            target,
-            RUN_ID,
-            "clean",
-            None,
-            caller=SilentCaller(frames=6, reason="scenario_end"),
-            setup=setup,
+        result = await _place(
+            target, setup, SilentCaller(frames=6, reason="scenario_end")
         )
-    assert (result.end_reason, result.status) == ("scenario_end", "invalid")
+    assert (result.end_reason, result.status, result.error) == (
+        "scenario_end",
+        "invalid",
+        "recording not saved: OSError",
+    )
     assert setup.store.get_call(result.call_ref) == result
     assert set(result.files) == want_files
     for uri in result.files.values():
@@ -452,24 +423,8 @@ async def test_slot_held_until_call_is_saved() -> None:
         )
         setup_ref.append(setup)
         res_a, res_b = await asyncio.gather(
-            place_call(
-                load_scenario(),
-                target,
-                RUN_ID,
-                "clean",
-                1,
-                caller=SilentCaller(frames=4),
-                setup=setup,
-            ),
-            place_call(
-                load_scenario(),
-                target,
-                RUN_ID,
-                "clean",
-                1,
-                caller=SilentCaller(frames=4),
-                setup=setup,
-            ),
+            _place(target, setup, SilentCaller(frames=4), concurrency_level=1),
+            _place(target, setup, SilentCaller(frames=4), concurrency_level=1),
         )
     assert mock.max_active == 1
     assert saved_on_connect == [0, 1]
@@ -489,14 +444,11 @@ async def test_cancelling_place_call_closes_frees_slot_and_leaves_no_tasks() -> 
             ),
         )
         task = asyncio.create_task(
-            place_call(
-                load_scenario(),
+            _place(
                 target,
-                RUN_ID,
-                "clean",
-                1,
-                caller=SilentCaller(frames=None, started=started),
-                setup=setup,
+                setup,
+                SilentCaller(frames=None, started=started),
+                concurrency_level=1,
             )
         )
         await asyncio.wait_for(started.wait(), timeout=2.0)
@@ -506,15 +458,7 @@ async def test_cancelling_place_call_closes_frees_slot_and_leaves_no_tasks() -> 
         assert mock._server is not None
         assert await wait_until(lambda: not mock._server.connections)
         second = await asyncio.wait_for(
-            place_call(
-                load_scenario(),
-                target,
-                RUN_ID,
-                "clean",
-                1,
-                caller=SilentCaller(frames=4),
-                setup=setup,
-            ),
+            _place(target, setup, SilentCaller(frames=4), concurrency_level=1),
             timeout=2.0,
         )
         assert second.status == "valid"
@@ -534,14 +478,12 @@ async def test_fifty_calls_at_once() -> None:
         )
         results = await asyncio.gather(
             *(
-                place_call(
-                    scenario,
+                _place(
                     target,
-                    RUN_ID,
-                    "clean",
-                    50,
-                    caller=SilentCaller(frames=4),
-                    setup=setup,
+                    setup,
+                    SilentCaller(frames=4),
+                    scenario=scenario,
+                    concurrency_level=50,
                 )
                 for _ in range(50)
             )
@@ -556,15 +498,7 @@ async def test_token_never_leaks(good: bool, logs: list[str]) -> None:
     async with MockTarget(behaviour=MockBehaviour(greeting=tone(0.1))) as mock:
         url = ws_base(mock) if good else unused_ws_base()
         target, setup, _ = make_setup(url)
-        result = await place_call(
-            load_scenario(),
-            target,
-            RUN_ID,
-            "clean",
-            None,
-            caller=SilentCaller(frames=6),
-            setup=setup,
-        )
+        result = await _place(target, setup, SilentCaller(frames=6))
     assert TOKEN not in "\n".join(logs)
     assert TOKEN not in result.model_dump_json()
     for uri in result.files.values():
@@ -574,16 +508,13 @@ async def test_token_never_leaks(good: bool, logs: list[str]) -> None:
 async def test_caller_error_logs_class_and_ref_without_token(logs: list[str]) -> None:
     async with MockTarget(behaviour=MockBehaviour(greeting=tone(0.1))) as mock:
         target, setup, _ = make_setup(ws_base(mock))
-        result = await place_call(
-            load_scenario(),
-            target,
-            RUN_ID,
-            "clean",
-            None,
-            caller=RaisingCaller(RuntimeError(f"boom {TOKEN}")),
-            setup=setup,
+        result = await _place(
+            target, setup, RaisingCaller(RuntimeError(f"boom {TOKEN}"))
         )
     assert (result.end_reason, result.status) == ("error", "invalid")
+    assert result.error is not None
+    assert TOKEN not in result.model_dump_json()
+    assert "boom" not in result.error
     joined = "\n".join(logs)
     assert TOKEN not in joined
     assert "RuntimeError" in joined
@@ -596,16 +527,33 @@ async def test_call_length_timeout_and_cancels_hanging_talk() -> None:
     async with MockTarget(behaviour=MockBehaviour(greeting=tone(0.1))) as mock:
         target, setup, _ = make_setup(ws_base(mock))
         t0 = time.monotonic()
-        result = await place_call(
-            load_scenario(max_duration_s=limit_s),
-            target,
-            RUN_ID,
-            "clean",
-            None,
-            caller=caller,
-            setup=setup,
+        result = await _place(
+            target, setup, caller, scenario=load_scenario(max_duration_s=limit_s)
         )
         elapsed = time.monotonic() - t0
     assert (result.end_reason, result.status) == ("timeout", "valid")
     assert abs(elapsed - limit_s) < 0.3
     assert caller.cancelled is True
+
+
+async def test_broken_call_with_upload_failure_joins_errors() -> None:
+    async with valid_case_server("close_1011") as url:
+        target, setup, _ = make_setup(url, SetupOpts(s3=FailingS3()))
+        result = await _place(target, setup, SilentCaller(frames=None))
+    assert (result.end_reason, result.status) == ("error", "invalid")
+    assert result.error == "connection closed, code 1011; recording not saved: OSError"
+
+
+async def test_no_greeting_uses_shorter_call_length_limit() -> None:
+    async with MockTarget(behaviour=MockBehaviour()) as mock:
+        target, setup, _ = make_setup(
+            ws_base(mock), SetupOpts(greeting_timeout_s=GREETING_TIMEOUT_S)
+        )
+        result = await _place(
+            target, setup, HangingCaller(), scenario=load_scenario(max_duration_s=0.2)
+        )
+    assert (result.end_reason, result.status, result.error) == (
+        "error",
+        "invalid",
+        "no greeting within 0.2 s",
+    )

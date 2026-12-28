@@ -34,6 +34,9 @@ class TestCall(ContractModel):
     end_reason: Literal[
         "scenario_end", "bot_ended", "timeout", "error", "farmer_gave_up"
     ]
+    error: str | None = None
+    """Short cause when the call failed or a recording could not be saved,
+    else None. Never holds a token, a URL or raw exception text (X-R19)."""
     files: dict[str, str]
     """Name to file. Names are ``caller_track.wav``, ``bot_track.wav``,
     ``frames.jsonl``, ``server_transcript``, ``server_metrics``,

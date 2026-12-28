@@ -16,7 +16,12 @@ import httpx
 from loguru import logger
 from pipecat.frames.frames import Frame, InputAudioRawFrame
 
-from apps.evals.caller.client import CLOSE_TIMEOUT_S, CallClosed, CallConnection
+from apps.evals.caller.client import (
+    CLOSE_TIMEOUT_S,
+    CallClosed,
+    CallConnection,
+    ConnectFailed,
+)
 from apps.evals.caller.recorder import Recorder
 from apps.evals.common.config import EvalConfig
 from apps.evals.common.safety import CallLimiter, InstanceSlots, TargetRefusedError
@@ -58,6 +63,13 @@ class CallSetup:
 
 
 @dataclass(frozen=True)
+class _Outcome:
+    end_reason: EndReason
+    status: CallStatus
+    error: str | None = None
+
+
+@dataclass(frozen=True)
 class _Timeouts:
     greeting_s: float
     max_call_s: float
@@ -75,13 +87,28 @@ class _CallState:
     recorder: Recorder | None = None
 
 
-def _log_failure(call_ref: str, exc: BaseException) -> None:
-    """Log failure class and last frame without exception text or variables (S1-R9)."""
+def _exc_summary(exc: BaseException) -> str:
+    """Format failure class and last frame without exception text or variables (S1-R9)."""
     frames = traceback.extract_tb(exc.__traceback__)
     where = (
         f"{Path(frames[-1].filename).name}:{frames[-1].lineno}" if frames else "unknown"
     )
-    logger.warning(f"call {call_ref} failed: {type(exc).__name__} at {where}")
+    return f"{type(exc).__name__} at {where}"
+
+
+def _log_failure(call_ref: str, exc: BaseException) -> None:
+    """Log failure class and last frame without exception text or variables (S1-R9)."""
+    logger.warning(f"call {call_ref} failed: {_exc_summary(exc)}")
+
+
+def _error_text(exc: BaseException, call_id: str | None) -> str:
+    """Build safe error text for a call failure (X-R19)."""
+    if isinstance(exc, ConnectFailed):
+        return "could not connect"
+    if isinstance(exc, TargetApiError):
+        text = str(exc)
+        return text.replace(call_id, "{call_id}") if call_id else text
+    return _exc_summary(exc)
 
 
 def _ws_url(target: Target, call_id: str) -> str:
@@ -92,23 +119,37 @@ def _ws_url(target: Target, call_id: str) -> str:
     return f"{base}/agent/{org}/{agent}?call_id={quote(call_id, safe='')}"
 
 
-def _classify_end(
-    *,
-    greeted: bool,
-    talk_reason: str | None = None,
-    closed: bool = False,
-    close_code: int | None = None,
-) -> tuple[EndReason, CallStatus]:
-    """Map call end signals to (end_reason, status) (S1-R7, S1-R8)."""
+def _classify_talk_reason(reason: str) -> _Outcome:
+    """Map caller end reason after greeting to an outcome (S1-R7, S1-R8)."""
+    if reason in _END_REASONS:
+        return _Outcome(cast(EndReason, reason), "valid")
+    return _Outcome("error", "invalid", "caller returned an unknown end reason")
+
+
+def _classify_close(close_code: int | None, *, greeted: bool) -> _Outcome:
+    """Map connection close to an outcome (S1-R7, S1-R8)."""
     if not greeted:
-        return "error", "invalid"
-    if talk_reason is not None:
-        if talk_reason in _END_REASONS:
-            return cast(EndReason, talk_reason), "valid"
-        return "error", "invalid"
-    if closed:
-        return ("bot_ended" if close_code == 1000 else "error"), "valid"
-    return "timeout", "valid"
+        return _Outcome(
+            "error", "invalid", f"closed before the greeting, code {close_code}"
+        )
+    if close_code == 1000:
+        return _Outcome("bot_ended", "valid")
+    return _Outcome("error", "valid", f"connection closed, code {close_code}")
+
+
+def _classify_non_talk_end(
+    conn: CallConnection,
+    greeted: asyncio.Event,
+    greeting_limit_s: float,
+) -> _Outcome:
+    """Map close, greeting timeout, or call-length timeout to an outcome (S1-R7, S1-R8)."""
+    if conn.closed.is_set():
+        return _classify_close(conn.close_code, greeted=greeted.is_set())
+    if not greeted.is_set():
+        return _Outcome(
+            "error", "invalid", f"no greeting within {greeting_limit_s:g} s"
+        )
+    return _Outcome("timeout", "valid")
 
 
 async def _verify_call(client: TargetClient, call_id: str) -> None:
@@ -131,17 +172,17 @@ async def _cancel_tasks(tasks: list[asyncio.Task[Any]]) -> None:
 
 async def _finish_talk(
     conn: CallConnection, talk_task: asyncio.Task[str], greeted: asyncio.Event
-) -> tuple[EndReason, CallStatus]:
+) -> _Outcome:
     """Resolve a finished talk task, treating CallClosed as connection closed (S1-R7)."""
     try:
         reason = talk_task.result()
     except CallClosed:
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(conn.closed.wait(), timeout=CLOSE_TIMEOUT_S)
-        return _classify_end(
-            greeted=greeted.is_set(), closed=True, close_code=conn.close_code
-        )
-    return _classify_end(greeted=greeted.is_set(), talk_reason=reason)
+        return _classify_close(conn.close_code, greeted=greeted.is_set())
+    if not greeted.is_set():
+        return _Outcome("error", "invalid", "caller finished before the greeting")
+    return _classify_talk_reason(reason)
 
 
 def _call_active(
@@ -162,8 +203,9 @@ async def _wait_for_end(
     talk_task: asyncio.Task[str],
     greeted: asyncio.Event,
     timeouts: _Timeouts,
-) -> tuple[EndReason, CallStatus]:
+) -> _Outcome:
     """Wait for talk, close, greeting deadline or call-length deadline (S1-R7, S1-R8)."""
+    greeting_limit_s = min(timeouts.greeting_s, timeouts.max_call_s)
     deadline = time.monotonic() + timeouts.max_call_s
     closed_task = asyncio.create_task(conn.closed.wait())
     greeted_task = asyncio.create_task(greeted.wait())
@@ -171,7 +213,7 @@ async def _wait_for_end(
         if not greeted.is_set():
             await asyncio.wait(
                 [talk_task, closed_task, greeted_task],
-                timeout=max(0.0, min(timeouts.greeting_s, timeouts.max_call_s)),
+                timeout=max(0.0, greeting_limit_s),
                 return_when=asyncio.FIRST_COMPLETED,
             )
         if _call_active(greeted, talk_task, closed_task):
@@ -182,18 +224,14 @@ async def _wait_for_end(
             )
         if talk_task.done():
             return await _finish_talk(conn, talk_task, greeted)
-        return _classify_end(
-            greeted=greeted.is_set(),
-            closed=closed_task.done() or conn.closed.is_set(),
-            close_code=conn.close_code,
-        )
+        return _classify_non_talk_end(conn, greeted, greeting_limit_s)
     finally:
         await _cancel_tasks([talk_task, closed_task, greeted_task])
 
 
 async def _connect_and_talk(
     url: str, state: _CallState, caller: Caller, timeouts: _Timeouts
-) -> tuple[EndReason, CallStatus]:
+) -> _Outcome:
     """Open the WebSocket, track greeting, and wait for the call to end (S1-R7, S1-R8)."""
     rate = websocket_sample_rate()
     recorder = Recorder(rate=rate, start=time.monotonic())
@@ -213,7 +251,7 @@ async def _connect_and_talk(
 
 async def _execute_call(
     state: _CallState, caller: Caller, setup: CallSetup, timeouts: _Timeouts
-) -> tuple[EndReason, CallStatus]:
+) -> _Outcome:
     """Open target client, register web call, connect and run (S1-R1, S1-R2, S1-R7)."""
     async with await TargetClient.open(
         state.target_id,
@@ -233,10 +271,10 @@ async def _execute_call(
 
 async def _upload_files(
     store: EvalStore, run_id: str, call_ref: str, blobs: dict[str, bytes]
-) -> tuple[dict[str, str], bool]:
+) -> tuple[dict[str, str], str | None]:
     """Upload recorded tracks and frame log off the event loop (S1-R9)."""
     files: dict[str, str] = {}
-    ok = True
+    errors: list[str] = []
     for name, data in blobs.items():
         try:
             files[name] = await asyncio.to_thread(
@@ -244,18 +282,38 @@ async def _upload_files(
             )
         except Exception as exc:  # noqa: BLE001
             _log_failure(call_ref, exc)
-            ok = False
-    return files, ok
+            errors.append(f"recording not saved: {type(exc).__name__}")
+    return files, (errors[0] if errors else None)
+
+
+async def _maybe_upload(
+    state: _CallState, setup: CallSetup
+) -> tuple[dict[str, str], str | None]:
+    """Upload recorded files when the call connected and has a recorder."""
+    if not state.connected:
+        return {}, None
+    if state.recorder is None:
+        return {}, None
+    return await _upload_files(
+        setup.store, state.run_id, state.call_ref, state.recorder.close()
+    )
+
+
+def _with_upload_error(outcome: _Outcome, upload_error: str | None) -> _Outcome:
+    """Attach the first upload error and mark status invalid when uploads fail."""
+    if upload_error is None:
+        return outcome
+    error = f"{outcome.error}; {upload_error}" if outcome.error else upload_error
+    return _Outcome(outcome.end_reason, "invalid", error)
 
 
 def _build_record(
     state: _CallState,
     scenario: Scenario,
-    outcome: tuple[EndReason, CallStatus],
+    outcome: _Outcome,
     files: dict[str, str],
 ) -> TestCall:
     """Assemble the TestCall record for storage."""
-    end_reason, status = outcome
     return TestCall(
         call_ref=state.call_ref,
         call_id=state.call_id,
@@ -266,8 +324,9 @@ def _build_record(
         caller_mode=scenario.caller_mode,
         condition=state.condition,
         concurrency_level=state.concurrency_level,
-        status=status,
-        end_reason=end_reason,
+        status=outcome.status,
+        end_reason=outcome.end_reason,
+        error=outcome.error,
         files=files,
     )
 
@@ -297,21 +356,16 @@ async def place_call(
             max_call_s=limiter.max_call_s(scenario),
         )
         try:
-            end_reason, status = await _execute_call(state, caller, setup, timeouts)
+            outcome = await _execute_call(state, caller, setup, timeouts)
         except (TargetRefusedError, TargetAuthError):
             raise
         except Exception as exc:  # noqa: BLE001
             _log_failure(state.call_ref, exc)
-            end_reason, status = "error", "invalid"
+            outcome = _Outcome("error", "invalid", _error_text(exc, state.call_id))
 
-        files: dict[str, str] = {}
-        if state.connected and state.recorder is not None:
-            files, uploaded = await _upload_files(
-                setup.store, run_id, state.call_ref, state.recorder.close()
-            )
-            if not uploaded:
-                status = "invalid"
+        files, upload_error = await _maybe_upload(state, setup)
+        outcome = _with_upload_error(outcome, upload_error)
 
-        record = _build_record(state, scenario, (end_reason, status), files)
+        record = _build_record(state, scenario, outcome, files)
         setup.store.save_call(record)
         return record
