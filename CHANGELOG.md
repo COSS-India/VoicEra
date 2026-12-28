@@ -209,6 +209,12 @@ several subsystems are new.
 
 ### Fixed
 
+- **Evals target client call ID checks** (`apps/evals/common/target_client.py`,
+  `apps/evals/tools/target_local.py`, `apps/evals/tools/target_staging.py`) —
+  `TargetClient` now rejects non-UUID `call_id` values before sending any
+  request (preventing path injection), adds `require_call` with a clear
+  wrong-target 404 message, and the target tools check `CALL_ID` on the target
+  before registering a web call.
 - **Evals safety, target client, and tools** — `CallLimiter` now refuses calls
   unless the run is `running`, `InstanceSlots` rejects use across event loops,
   `TargetClient` wraps non-JSON 2xx responses as `TargetApiError` without

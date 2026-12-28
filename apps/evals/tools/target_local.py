@@ -57,6 +57,37 @@ async def login_and_store_token() -> tuple[str, list[dict], str]:
     return org, agents, token
 
 
+async def exercise(client, call_id: str | None) -> None:
+    if call_id is not None:
+        await client.require_call(call_id)
+        print("3b. call found ->", call_id)
+    agent = await client.get_agent()
+    client.check_agent(agent)
+    print("4. agent ->", agent["agent_id"], agent["agent_category"])
+    new_id = await client.register_web_call()
+    print(
+        "5. web call registered ->",
+        new_id,
+        (await client.get_call(new_id))["status"],
+    )
+    cid = call_id or new_id
+    transcript = await client.get_transcript(cid)
+    metrics = await client.get_metrics(cid)
+    recording = await client.get_recording(cid)
+    print(
+        f"6. call {cid}: transcript",
+        None if transcript is None else f"{len(transcript)} chars",
+        "| metrics",
+        None if metrics is None else sorted(metrics)[:6],
+        "| recording",
+        None if recording is None else f"{len(recording)} bytes",
+    )
+    print(
+        "7. missing call ->",
+        await client.get_transcript("00000000-0000-0000-0000-000000000000"),
+    )
+
+
 async def main(call_id: str | None) -> None:
     from apps.evals.common.config import AllowEntry, AllowList, load_config
     from apps.evals.common.storage import EXTCALLS, open_store
@@ -112,31 +143,7 @@ async def main(call_id: str | None) -> None:
         )
         async with await TargetClient.open(target, cfg, store=store) as client:
             print("3. opened ->", client)
-            agent = await client.get_agent()
-            client.check_agent(agent)
-            print("4. agent ->", agent["agent_id"], agent["agent_category"])
-            new_id = await client.register_web_call()
-            print(
-                "5. web call registered ->",
-                new_id,
-                (await client.get_call(new_id))["status"],
-            )
-            cid = call_id or new_id
-            transcript = await client.get_transcript(cid)
-            metrics = await client.get_metrics(cid)
-            recording = await client.get_recording(cid)
-            print(
-                f"6. call {cid}: transcript",
-                None if transcript is None else f"{len(transcript)} chars",
-                "| metrics",
-                None if metrics is None else sorted(metrics)[:6],
-                "| recording",
-                None if recording is None else f"{len(recording)} bytes",
-            )
-            print(
-                "7. missing call ->",
-                await client.get_transcript("000000000000000000000000"),
-            )
+            await exercise(client, call_id)
         count = store.db[EXTCALLS].count_documents({"started_at": {"$gte": started}})
         print(f"call log: {count} entries")
     finally:
@@ -161,6 +168,7 @@ if __name__ == "__main__":
         TargetRefusedError,
         TargetAuthError,
         TargetApiError,
+        ValueError,
         httpx.HTTPStatusError,
     ) as exc:
         sys.exit(f"stopped: {type(exc).__name__}: {exc}")

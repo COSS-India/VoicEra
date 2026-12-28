@@ -25,6 +25,7 @@ pytestmark = pytest.mark.asyncio
 FIX = Path(__file__).resolve().parents[2] / "fixtures" / "target_api"
 TOKEN = "tok-SECRET-123"
 BASE = "https://api.staging.example.com"
+CALL_ID = "550e8400-e29b-41d4-a716-446655440000"
 TARGET = Target(
     target_id="staging-agent",
     label="Staging agent",
@@ -156,8 +157,8 @@ async def test_register_web_call() -> None:
 async def test_get_call() -> None:
     rec = Recorder(json_response("call.json"))
     async with await open_client(rec) as client:
-        assert (await client.get_call("call_789"))["status"] == "completed"
-    assert rec.requests[0].url.path == "/api/v1/calls/call_789"
+        assert (await client.get_call(CALL_ID))["status"] == "completed"
+    assert rec.requests[0].url.path == f"/api/v1/calls/{CALL_ID}"
     assert rec.requests[0].headers["Authorization"] == f"Bearer {TOKEN}"
 
 
@@ -169,13 +170,13 @@ async def test_get_transcript_metrics_recording() -> None:
         httpx.Response(200, content=b"RIFFaudio"),
     )
     async with await open_client(rec) as client:
-        assert await client.get_transcript("call_789") == text
-        assert (await client.get_metrics("call_789"))["call_id"] == "call_789"
-        assert await client.get_recording("call_789") == b"RIFFaudio"
+        assert await client.get_transcript(CALL_ID) == text
+        assert (await client.get_metrics(CALL_ID))["call_id"] == "call_789"
+        assert await client.get_recording(CALL_ID) == b"RIFFaudio"
     assert [r.url.path for r in rec.requests] == [
-        "/api/v1/calls/call_789/transcript",
-        "/api/v1/calls/call_789/metrics",
-        "/api/v1/calls/call_789/recording",
+        f"/api/v1/calls/{CALL_ID}/transcript",
+        f"/api/v1/calls/{CALL_ID}/metrics",
+        f"/api/v1/calls/{CALL_ID}/recording",
     ]
     assert all(r.headers["Authorization"] == f"Bearer {TOKEN}" for r in rec.requests)
 
@@ -183,13 +184,13 @@ async def test_get_transcript_metrics_recording() -> None:
 async def test_404_is_none_for_optional_and_error_for_required() -> None:
     rec = Recorder(httpx.Response(404))
     async with await open_client(rec) as client:
-        assert await client.get_transcript("c") is None
-        assert await client.get_metrics("c") is None
-        assert await client.get_recording("c") is None
+        assert await client.get_transcript(CALL_ID) is None
+        assert await client.get_metrics(CALL_ID) is None
+        assert await client.get_recording(CALL_ID) is None
         with pytest.raises(TargetApiError, match="404"):
             await client.get_agent()
         with pytest.raises(TargetApiError, match="404"):
-            await client.get_call("c")
+            await client.get_call(CALL_ID)
 
 
 async def test_401_is_auth_error(logs: list[str]) -> None:
@@ -227,7 +228,7 @@ async def test_gives_up_after_retries(env: list[float], logs: list[str]) -> None
 async def test_transport_error_retried_without_leak(logs: list[str]) -> None:
     rec = Recorder(httpx.ReadTimeout(f"timeout {TOKEN}"), json_response("call.json"))
     async with await open_client(rec) as client:
-        await client.get_call("call_789")
+        await client.get_call(CALL_ID)
     assert len(rec.requests) == 2
     assert "ReadTimeout" in logs[0]
     assert_no_token(*logs)
@@ -237,7 +238,7 @@ async def test_transport_error_exhausted(logs: list[str]) -> None:
     rec = Recorder(httpx.ConnectError(f"boom {TOKEN}"))
     async with await open_client(rec) as client:
         with pytest.raises(TargetApiError, match="ConnectError") as e:
-            await client.get_call("c")
+            await client.get_call(CALL_ID)
     assert len(rec.requests) == 4
     assert_no_token(e.value, *logs)
 
@@ -386,7 +387,7 @@ async def test_check_agent() -> None:
 
 @pytest.mark.parametrize(
     ("method", "args"),
-    [("get_agent", ()), ("get_call", ("call_789",)), ("get_metrics", ("call_789",))],
+    [("get_agent", ()), ("get_call", (CALL_ID,)), ("get_metrics", (CALL_ID,))],
 )
 async def test_non_json_200_raises_target_api_error(
     method: str, args: tuple[str, ...]
@@ -415,10 +416,10 @@ async def test_extcall_log_per_method_sizes_and_no_leak() -> None:
     async with await open_client(rec, store=store, run_id="run_42") as c:
         await c.get_agent()
         await c.register_web_call()
-        await c.get_call("c1")
-        await c.get_transcript("c1")
-        await c.get_metrics("c1")
-        await c.get_recording("c1")
+        await c.get_call(CALL_ID)
+        await c.get_transcript(CALL_ID)
+        await c.get_metrics(CALL_ID)
+        await c.get_recording(CALL_ID)
     want = "agent_record call_registration call_record transcript metrics recording"
     es = store.entries
     assert [e["data_type"] for e in es] == want.split()
@@ -447,3 +448,63 @@ async def test_extcall_log_retries_timeout_401_and_null_run_id() -> None:
     assert [e["status"] for e in store.entries] == want
     assert all(e["run_id"] is None for e in store.entries)
     assert TOKEN not in str(store.entries)
+
+
+@pytest.mark.parametrize(
+    "bad_id",
+    ["../x", "a/b", "", "x?y", "0" * 24, CALL_ID + "/", CALL_ID + "\n"],
+)
+@pytest.mark.parametrize(
+    "method", ["get_call", "get_transcript", "get_metrics", "get_recording"]
+)
+async def test_bad_call_id_rejected_before_request(bad_id: str, method: str) -> None:
+    rec, store = Recorder(httpx.Response(200, json={})), FakeStore()
+    async with await open_client(rec, store=store) as client:
+        with pytest.raises(ValueError) as exc:
+            await getattr(client, method)(bad_id)
+    assert rec.requests == []
+    assert store.entries == []
+    if bad_id:
+        assert bad_id not in str(exc.value)
+
+
+async def test_uppercase_uuid_accepted_unchanged() -> None:
+    upper = CALL_ID.upper()
+    rec = Recorder(json_response("call.json"))
+    async with await open_client(rec) as client:
+        await client.get_call(upper)
+    assert rec.requests[0].url.path == f"/api/v1/calls/{upper}"
+
+
+async def test_require_call_returns_call_on_200() -> None:
+    rec = Recorder(json_response("call.json"))
+    async with await open_client(rec) as client:
+        call = await client.require_call(CALL_ID)
+    assert call["status"] == "completed"
+    assert rec.requests[0].url.path == f"/api/v1/calls/{CALL_ID}"
+
+
+async def test_require_call_404_gives_target_message() -> None:
+    rec = Recorder(httpx.Response(404))
+    async with await open_client(rec) as client:
+        with pytest.raises(TargetApiError) as exc:
+            await client.require_call(CALL_ID)
+    assert str(exc.value) == (
+        f"Call {CALL_ID} not found on {TARGET.target_id}; "
+        "use a call made in that stack's dashboard"
+    )
+
+
+async def test_require_call_bad_id_raises_without_request() -> None:
+    rec = Recorder(httpx.Response(200, json={}))
+    async with await open_client(rec) as client:
+        with pytest.raises(ValueError):
+            await client.require_call("../x")
+    assert rec.requests == []
+
+
+async def test_require_call_401_unchanged() -> None:
+    rec = Recorder(httpx.Response(401))
+    async with await open_client(rec) as client:
+        with pytest.raises(TargetAuthError):
+            await client.require_call(CALL_ID)

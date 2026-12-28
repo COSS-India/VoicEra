@@ -103,6 +103,14 @@ EVIL_HITS: list[str] = []
 FLAKY = {"n": 0}
 
 
+CALL_OK = "00000000-0000-0000-0000-000000000001"
+CALL_MISSING = "00000000-0000-0000-0000-000000000000"
+CALL_FLAKY = "00000000-0000-0000-0000-000000000002"
+CALL_SLOW = "00000000-0000-0000-0000-000000000003"
+CALL_REDIR = "00000000-0000-0000-0000-000000000004"
+CALL_EXPIRED = "00000000-0000-0000-0000-000000000005"
+
+
 class Api(BaseHTTPRequestHandler):
     def log_message(self, *a):  # keep stdout clean
         pass
@@ -121,31 +129,31 @@ class Api(BaseHTTPRequestHandler):
         p = self.path
         if p == "/api/v1/agents/agent_456":
             return self._send(200, (FIX / "target_api/agent.json").read_bytes())
-        if p == "/api/v1/calls/call_1":
+        if p == f"/api/v1/calls/{CALL_OK}":
             return self._send(200, (FIX / "target_api/call.json").read_bytes())
-        if p == "/api/v1/calls/call_1/transcript":
+        if p == f"/api/v1/calls/{CALL_OK}/transcript":
             return self._send(
                 200,
                 (FIX / "target_api/transcript.txt").read_bytes(),
                 "text/plain; charset=utf-8",
             )
-        if p == "/api/v1/calls/call_1/metrics":
+        if p == f"/api/v1/calls/{CALL_OK}/metrics":
             return self._send(200, (FIX / "target_api/metrics.json").read_bytes())
-        if p == "/api/v1/calls/call_1/recording":
+        if p == f"/api/v1/calls/{CALL_OK}/recording":
             return self._send(200, b"RIFF....WAVEfake", "audio/wav")
-        if p == "/api/v1/calls/flaky/metrics":
+        if p == f"/api/v1/calls/{CALL_FLAKY}/metrics":
             FLAKY["n"] += 1
             return (
                 self._send(503) if FLAKY["n"] == 1 else self._send(200, b'{"ok": true}')
             )
-        if p == "/api/v1/calls/slow/metrics":
+        if p == f"/api/v1/calls/{CALL_SLOW}/metrics":
             time.sleep(2)
             return self._send(200, b"{}")
-        if p == "/api/v1/calls/redir/metrics":
+        if p == f"/api/v1/calls/{CALL_REDIR}/metrics":
             return self._send(
                 302, headers={"Location": f"http://127.0.0.1:{EVIL_PORT}/steal"}
             )
-        if p == "/api/v1/calls/expired/metrics":
+        if p == f"/api/v1/calls/{CALL_EXPIRED}/metrics":
             return self._send(
                 401, json.dumps({"detail": f"bad token {TOKEN}"}).encode()
             )
@@ -156,7 +164,10 @@ class Api(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(n) or b"{}")
         HITS.append(("POST", self.path, self.headers.get("Authorization", "")))
         if self.path == "/api/v1/calls/web" and body.get("agent_id") == "agent_456":
-            return self._send(201, b'{"call_id": "call_1", "status": "initiated"}')
+            return self._send(
+                201,
+                json.dumps({"call_id": CALL_OK, "status": "initiated"}).encode(),
+            )
         return self._send(500)
 
 
@@ -271,7 +282,7 @@ async def fn3() -> None:
             "FN-3 get_agent + websocket check", agent["agent_category"] == "websocket"
         )
         call_id = await c.register_web_call()
-        check("FN-3 register_web_call returns call_id", call_id == "call_1")
+        check("FN-3 register_web_call returns call_id", call_id == CALL_OK)
         check("FN-3 get_call", (await c.get_call(call_id))["call_id"] is not None)
         t = await c.get_transcript(call_id)
         check(
@@ -283,14 +294,17 @@ async def fn3() -> None:
             "FN-3 get_recording bytes",
             (await c.get_recording(call_id)).startswith(b"RIFF"),
         )
-        check("FN-3 missing transcript -> None", await c.get_transcript("nope") is None)
+        check(
+            "FN-3 missing transcript -> None",
+            await c.get_transcript(CALL_MISSING) is None,
+        )
         check(
             "FN-3 503 then 200 retried",
-            (await c.get_metrics("flaky")) == {"ok": True} and FLAKY["n"] == 2,
+            (await c.get_metrics(CALL_FLAKY)) == {"ok": True} and FLAKY["n"] == 2,
         )
         t0 = time.monotonic()
         try:
-            await c.get_metrics("slow")
+            await c.get_metrics(CALL_SLOW)
             check("FN-3 timeout from limits.yaml", False)
         except TargetApiError as e:
             check(
@@ -299,7 +313,7 @@ async def fn3() -> None:
                 f"{time.monotonic() - t0:.1f}s",
             )
         try:
-            await c.get_metrics("redir")
+            await c.get_metrics(CALL_REDIR)
             check("FN-3 redirect not followed", False)
         except TargetApiError:
             check(
@@ -307,7 +321,7 @@ async def fn3() -> None:
             )
         err = None
         try:
-            await c.get_metrics("expired")
+            await c.get_metrics(CALL_EXPIRED)
             check("FN-3 401 -> clear auth error", False)
         except TargetAuthError as e:
             check("FN-3 401 -> clear auth error", "save a new one" in str(e))
