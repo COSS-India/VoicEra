@@ -16,6 +16,7 @@ from apps.evals.common.safety import (
     TargetRefusedError,
     check_target,
     confirm_run,
+    resolve_targets,
     run_summary,
 )
 from apps.evals.common.storage import EvalStore, StatusConflict
@@ -50,12 +51,11 @@ def cfg(
     )
 
 
-def make_run(
-    store: EvalStore, run_id: str = "run_001", status: str = "awaiting_confirmation"
-) -> Run:
-    run = sample(
-        Run, "run.json", run_id=run_id, status=status, targets=[TARGET.model_dump()]
-    )
+def make_run(store: EvalStore, run_id: str = "run_001", **updates) -> Run:
+    updates.setdefault("status", "awaiting_confirmation")
+    updates.setdefault("targets", [TARGET.model_dump()])
+    updates.setdefault("allow_production", False)
+    run = sample(Run, "run.json", run_id=run_id, **updates)
     store.save_run(run)
     return run
 
@@ -66,19 +66,32 @@ def store() -> EvalStore:
 
 
 def test_check_target_rules() -> None:
-    with pytest.raises(TargetRefusedError, match="staging-agent.*allowlist.yaml"):
-        check_target(TARGET, cfg(listed=False).allowlist)
+    with pytest.raises(TargetRefusedError, match="not on the allow-list"):
+        check_target("staging-agent", cfg(listed=False).allowlist, False)
     prod = cfg(production=True).allowlist
-    with pytest.raises(TargetRefusedError, match="production target.*allow_production"):
-        check_target(TARGET, prod)
-    allowed = TARGET.model_copy(update={"allow_production": True})
-    assert check_target(allowed, prod).production is True
-    assert check_target(TARGET, cfg().allowlist).production is False
+    with pytest.raises(
+        TargetRefusedError, match="production target.*allow_production on the run"
+    ):
+        check_target("staging-agent", prod, False)
+    assert check_target("staging-agent", prod, True).production is True
+    assert check_target("staging-agent", cfg().allowlist, False) == TARGET
+
+
+def test_resolve_targets_returns_entries_and_refuses_unknown() -> None:
+    allowlist = cfg().allowlist
+    assert resolve_targets(["staging-agent"], allowlist) == [TARGET]
+    with pytest.raises(TargetRefusedError, match="not on the allow-list"):
+        resolve_targets(["nope"], allowlist)
 
 
 def test_run_summary_fields_text_and_refusal() -> None:
-    prod_target = TARGET.model_copy(update={"allow_production": True})
-    run = sample(Run, "run.json", targets=[prod_target.model_dump()])
+    prod_target = TARGET.model_copy(update={"production": True})
+    run = sample(
+        Run,
+        "run.json",
+        targets=[prod_target.model_dump()],
+        allow_production=True,
+    )
     config = cfg(
         production=True, max_parallel_calls=4, max_calls_per_run=10, max_call_s=90
     )
@@ -103,6 +116,11 @@ def test_run_summary_fields_text_and_refusal() -> None:
     assert over.over_limit is True and "stop at 10" in over.to_text()
     with pytest.raises(TargetRefusedError):
         run_summary(run, 1, cfg(listed=False))
+    unconfirmed = run.model_copy(update={"allow_production": False})
+    with pytest.raises(
+        TargetRefusedError, match="production target.*allow_production on the run"
+    ):
+        run_summary(unconfirmed, 1, config)
 
 
 def test_confirm_run_transitions_and_rechecks(store: EvalStore) -> None:
@@ -118,6 +136,45 @@ def test_confirm_run_transitions_and_rechecks(store: EvalStore) -> None:
     assert store.get_run("run_002").status == "awaiting_confirmation"
     with pytest.raises(StatusConflict):
         confirm_run("missing", store, config)
+
+
+def test_confirm_run_refuses_production_without_run_flag(store: EvalStore) -> None:
+    make_run(
+        store,
+        "run_prod",
+        targets=[TARGET.model_copy(update={"production": True}).model_dump()],
+    )
+    with pytest.raises(
+        TargetRefusedError, match="production target.*allow_production on the run"
+    ):
+        confirm_run("run_prod", store, cfg(production=True))
+    assert store.get_run("run_prod").status == "awaiting_confirmation"
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"api_base_url": "https://other.example.com"},
+        {"agent_id": "agent_999"},
+    ],
+    ids=["api-changed", "agent-changed"],
+)
+def test_confirm_run_and_summary_refuse_changed_allowlist(
+    store: EvalStore, change: dict[str, str]
+) -> None:
+    run = make_run(store, "run_drift")
+    base = cfg()
+    changed = EvalConfig(
+        limits=base.limits,
+        thresholds=base.thresholds,
+        allowlist=AllowList(entries=[TARGET.model_copy(update=change)]),
+        version=base.version,
+    )
+    with pytest.raises(TargetRefusedError, match="allow-list changed since run"):
+        run_summary(run, 1, changed)
+    with pytest.raises(TargetRefusedError, match="allow-list changed since run"):
+        confirm_run("run_drift", store, changed)
+    assert store.get_run("run_drift").status == "awaiting_confirmation"
 
 
 @pytest.mark.asyncio

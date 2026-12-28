@@ -1,7 +1,7 @@
-"""Config loader: limits, thresholds and the target allow-list, from ``config/*.yaml``.
+"""Config loader: limits, thresholds and the owner's target allow-list, from ``config/*.yaml``.
 
 The numbers live only in the YAML files, so the models have no defaults and a
-missing key fails the load.
+missing key fails the load. The allow-list entries are the targets themselves.
 """
 
 from __future__ import annotations
@@ -12,12 +12,12 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated
-from urllib.parse import urlsplit
 
 import yaml
 from pydantic import Field, ValidationError, model_validator
 
 from apps.evals.contracts import ContractModel, Target
+from apps.evals.contracts.common import _netloc
 
 CONFIG_DIR = Path(__file__).resolve().parents[1] / "config"
 
@@ -26,7 +26,6 @@ PosFloat = Annotated[float, Field(gt=0)]
 PosInt = Annotated[int, Field(gt=0)]
 PosInts = Annotated[list[PosInt], Field(min_length=1)]
 PosFloats = Annotated[list[PosFloat], Field(min_length=1)]
-Host = Annotated[str, Field(pattern=r"^[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]{1,5})?$")]
 
 
 class TargetApi(ContractModel):
@@ -128,57 +127,35 @@ class Thresholds(ContractModel):
     calibration: Calibration
 
 
-class AllowEntry(ContractModel):
-    """One agent evals may call."""
-
-    runtime_host: Host
-    api_host: Host
-    agent_id: Annotated[str, Field(min_length=1)]
-    production: bool
-
-    @property
-    def key(self) -> tuple[str, str, str]:
-        """What identifies the agent: both hosts and its id."""
-        return (self.runtime_host, self.api_host, self.agent_id)
-
-
 class AllowList(ContractModel):
-    """Agents evals may call (allowlist.yaml)."""
+    """Targets evals may call (allowlist.yaml)."""
 
-    entries: list[AllowEntry]
+    entries: list[Target]
 
     @model_validator(mode="after")
     def _no_duplicates(self) -> AllowList:
-        # Two entries for one agent could disagree about ``production``.
-        keys = [e.key for e in self.entries]
-        if len(keys) != len(set(keys)):
-            raise ValueError("duplicate allow-list entry")
+        # Two entries for the same target or agent could disagree about production.
+        seen_ids: set[str] = set()
+        seen_agents: set[tuple[str | None, str | None, str]] = set()
+        for entry in self.entries:
+            if entry.target_id in seen_ids:
+                raise ValueError(f"duplicate target_id {entry.target_id!r}")
+            seen_ids.add(entry.target_id)
+            key = (
+                _netloc(entry.runtime_ws_base, "wss", "ws"),
+                _netloc(entry.api_base_url, "https", "http"),
+                entry.agent_id,
+            )
+            if key in seen_agents:
+                raise ValueError(
+                    f"duplicate allow-list entry for agent {entry.agent_id!r}"
+                )
+            seen_agents.add(key)
         return self
 
-    def find(self, target: Target) -> AllowEntry | None:
-        """The entry for ``target``, or None when it may not be called."""
-        wanted = (
-            _netloc(target.runtime_ws_base, "wss", "ws"),
-            _netloc(target.api_base_url, "https", "http"),
-            target.agent_id,
-        )
-        return next((e for e in self.entries if e.key == wanted), None)
-
-
-def _netloc(url: str, secure: str, plain: str) -> str | None:
-    """Lower-cased netloc of ``url`` if its scheme is allowed, else None.
-
-    The whole netloc is compared, so the port and any userinfo count:
-    ``good.example.com@evil.example.org`` is host ``evil.example.org`` and never
-    matches ``good.example.com``. The plain scheme is accepted only for the local mock.
-    """
-    try:
-        parts = urlsplit(url)
-        local = parts.hostname in ("localhost", "127.0.0.1")
-    except ValueError:
-        return None
-    schemes = (secure, plain) if local else (secure,)
-    return parts.netloc.lower() if parts.scheme in schemes else None
+    def find(self, target_id: str) -> Target | None:
+        """The target for ``target_id``, or None when it may not be called."""
+        return next((e for e in self.entries if e.target_id == target_id), None)
 
 
 @dataclass(frozen=True)

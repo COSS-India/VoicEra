@@ -11,10 +11,10 @@ Places simulated calls against a VoicEra agent, checks them against rules and ju
 | `__main__.py` | Command line, `python -m apps.evals`. Only dispatches; each area adds its sub-commands from its own `cli.py` |
 | `app.py` | Evals service (FastAPI, port 8100): `GET /health`, and the runs router under `/api/v1/evals` |
 | `contracts/` | Shared data formats as Pydantic models, and their JSON Schema in `contracts/schema/` |
-| `common/` | Service pieces: auth, secrets, storage, named targets, target client, and the config loader (`common/config.py`) |
+| `common/` | Service pieces: auth, secrets, storage, target client, and the config loader (`common/config.py`) |
 | `common/target_client.py` | Client for a target VoicEra API (agent, web call, call record, transcript, metrics, recording). See Target API |
 | `common/extcall_log.py` | External-call metadata logger (`external_call`) writing to `eval_extcalls` (X-R17). See Call log |
-| `common/safety.py` | Allow-list and `allow_production` check, pre-run summary, confirmation, per-instance parallel cap and per-run call limit |
+| `common/safety.py` | Owner-written allow-list (`allowlist.yaml`) lookup by `target_id`, `Run.allow_production` confirmation, pre-run summary, `confirm_run` (refuses allow-list drift), per-instance parallel cap and per-run call limit |
 | `config/` | Limits, thresholds and the allow-list, as YAML. See Configuration |
 | `caller/` | The eval caller |
 | `runs/` | Orchestrator, collector, Run API (`runs/api.py`) and CLI (`runs/cli.py`) |
@@ -71,9 +71,9 @@ Each change is its own pull request, reviewed by the other workstreams.
 
 ## Target API
 
-`common/target_client.py` (`TargetClient`) talks to a target VoicEra API under `{api_base_url}/api/v1`. `TargetClient.open(target, config)` refuses a target that is not on the allow-list before it reads any token. It then reads the bearer token from the provider-auth entry `target.token_ref` (field `token`), which must be `voicera_target.<target_id>`, of the org named by the `EVAL_ORG_ID` environment variable. Store the token with `POST /api/v1/auth` and body `{"provider": "voicera_target.<target_id>", "auth": {"token": "..."}}` (one entry per target) in the eval instance's org. `GET /auth/<token_ref>` returns the token masked for every caller; the eval agent reads it through `GET /api/v1/auth/internal/<token_ref>?org_id=<org>` with `X-API-Key: INTERNAL_API_KEY`. Timeout and retry delays come from `config/limits.yaml` (`target_api`). `open()` also fetches the agent record and refuses it unless it is a `websocket` agent of the target's org with the target's `agent_id`; the record is kept on `client.agent`. Call IDs must be UUIDs, and the target tools check that `CALL_ID` exists on the target before registering a web call. The token never appears in errors or logs.
+`common/target_client.py` (`TargetClient`) talks to a target VoicEra API under `{api_base_url}/api/v1`. `TargetClient.open(target_id, config)` resolves the target from the allow-list (`config/allowlist.yaml`) and refuses unknown ids or unconfirmed production targets before reading any token. With `run_id`, `open()` takes the target and the production confirmation from the run (and refuses if the allow-list changed since the run was created); `allow_production` is only for callers without a run. It then reads the bearer token from the provider-auth entry `voicera_target.<target_id>` (derived from `target_id` as `target.token_ref`, no `token_ref` field, field `token`) of the org named by the `EVAL_ORG_ID` environment variable. Store the token with `POST /api/v1/auth` and body `{"provider": "voicera_target.<target_id>", "auth": {"token": "..."}}` (one entry per target) in the eval instance's org. `GET /auth/<token_ref>` returns the token masked for every caller; the eval agent reads it through `GET /api/v1/auth/internal/<token_ref>?org_id=<org>` with `X-API-Key: INTERNAL_API_KEY`. Timeout and retry delays come from `config/limits.yaml` (`target_api`). `open()` also fetches the agent record and refuses it unless it is a `websocket` agent of the target's org with the target's `agent_id`; the record is kept on `client.agent`. Call IDs must be UUIDs, and the target tools check that `CALL_ID` exists on the target before registering a web call. The token never appears in errors or logs.
 
-The staging test registers one web call on a real instance. Set `EVAL_ORG_ID` and `EVAL_STAGING_TARGET` (path to a target JSON file on the allow-list), then run `pytest apps/evals/tests/common/test_target_staging.py -m staging`.
+The staging test registers one web call on a real instance. Set `EVAL_ORG_ID` and `EVAL_STAGING_TARGET` (a `target_id` on the allow-list), then run `pytest apps/evals/tests/common/test_target_staging.py -m staging`.
 
 ## Configuration
 
@@ -105,7 +105,7 @@ WS1 adds no route that returns results. Any WS3 route that does must use the Voi
 
 ## Safety
 
-`common/safety.py` checks every target against `allowlist.yaml` and requires `allow_production` for production entries (also called by `TargetClient.open` before reading a token). `run_summary` builds the pre-run summary, `confirm_run` is the only path that moves a run to `running`, and `CallLimiter` with a process-wide `InstanceSlots` enforces the per-instance parallel cap, per-run call limit (saving `stop_reason`), and per-call duration cap. `CallLimiter` refuses calls unless the run is `running`, and `InstanceSlots` is one per process, created in the service loop.
+`common/safety.py` resolves targets from the owner-written `allowlist.yaml` by `target_id` and requires `allow_production` on the run for production entries (also called by `TargetClient.open` before reading a token). `run_summary` builds the pre-run summary, `confirm_run` is the only path that moves a run to `running` (and both refuse if the allow-list changed since the run was created), and `CallLimiter` with a process-wide `InstanceSlots` enforces the per-instance parallel cap, per-run call limit (saving `stop_reason`), and per-call duration cap. `CallLimiter` refuses calls unless the run is `running`, and `InstanceSlots` is one per process, created in the service loop.
 
 ## Adding a sub-command or route
 

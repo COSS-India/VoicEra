@@ -22,7 +22,6 @@ from loguru import logger
 
 from apps.evals.common.config import (
     CONFIG_DIR,
-    AllowEntry,
     AllowList,
     load_config,
     run_versions,
@@ -216,11 +215,21 @@ async def open_refuses_telephony(target, cfg, store) -> bool:
     transport = httpx.MockTransport(lambda _: httpx.Response(200, json=agent))
     try:
         async with await TargetClient.open(
-            target, cfg, store=store, backend=FakeBackend(), transport=transport
+            target.target_id, cfg, store=store, backend=FakeBackend(), transport=transport
         ):
             return False
     except TargetRefusedError:
         return True
+
+
+async def refused_before_token(target_id: str, cfg, store) -> bool:
+    """open() raises TargetRefusedError and never reads the token."""
+    backend = FakeBackend()
+    try:
+        await TargetClient.open(target_id, cfg, store=store, backend=backend)
+    except TargetRefusedError:
+        return backend.calls == []
+    return False
 
 
 async def fn3() -> None:
@@ -241,20 +250,6 @@ async def fn3() -> None:
         }
     )
     host = f"127.0.0.1:{port}"
-    cfg = dataclasses.replace(
-        base,
-        limits=limits,
-        allowlist=AllowList(
-            entries=[
-                AllowEntry(
-                    runtime_host=host,
-                    api_host=host,
-                    agent_id="agent_456",
-                    production=False,
-                )
-            ]
-        ),
-    )
     target = Target(
         target_id="local-stub",
         label="Local stub",
@@ -262,33 +257,37 @@ async def fn3() -> None:
         api_base_url=f"http://{host}/",
         org_id="org_123",
         agent_id="agent_456",
-        token_ref="voicera_target.local-stub",
+        production=False,
+    )
+    prod_target = target.model_copy(
+        update={
+            "target_id": "local-prod",
+            "agent_id": "agent_prod",
+            "production": True,
+        }
+    )
+    cfg = dataclasses.replace(
+        base,
+        limits=limits,
+        allowlist=AllowList(entries=[target, prod_target]),
     )
 
-    # unlisted target: refused before any token read
     store = FakeStore()
-    backend = FakeBackend()
-    try:
-        await TargetClient.open(
-            target,
+    check(
+        "FN-3 unlisted target refused before token read",
+        await refused_before_token(
+            target.target_id,
             dataclasses.replace(cfg, allowlist=AllowList(entries=[])),
-            store=store,
-            backend=backend,
-        )
-        check("FN-3 unlisted target refused", False)
-    except TargetRefusedError:
-        check("FN-3 unlisted target refused before token read", backend.calls == [])
-
-    # look-alike target (same host, other agent) refused
-    other = target.model_copy(update={"agent_id": "agent_999"})
-    try:
-        await TargetClient.open(other, cfg, store=store, backend=FakeBackend())
-        check("FN-3 other agent on same host refused", False)
-    except TargetRefusedError:
-        check("FN-3 other agent on same host refused", True)
+            store,
+        ),
+    )
+    check("FN-7 unknown target_id refused before token read", await refused_before_token("nope", cfg, store))
+    check("FN-7 production target refused without run confirmation", await refused_before_token(prod_target.target_id, cfg, store))
 
     backend = FakeBackend()
-    async with await TargetClient.open(target, cfg, store=store, backend=backend) as c:
+    async with await TargetClient.open(
+        target.target_id, cfg, store=store, backend=backend
+    ) as c:
         check(
             "FN-3 token read from eval org provider auth",
             backend.calls == [("voicera_target.local-stub", "eval_org")],
