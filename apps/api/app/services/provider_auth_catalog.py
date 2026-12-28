@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 from typing import Any
 
 from apps.providers.schema import (
@@ -25,7 +26,34 @@ class UnknownAuthProviderError(KeyError):
         return f"Unknown provider: {self.provider}"
 
 
+# Credentials that are not a media/telephony provider. Kept out of
+# ``all_auth_catalog`` so the dashboard does not list them.
+SERVICE_CREDENTIALS: dict[str, dict[str, Any]] = {
+    "voicera_target": {
+        "provider": "voicera_target",
+        "name": "VoicEra target API",
+        "kinds": ["service"],
+        "fields": {
+            "token": {
+                "type": "string",
+                "description": "Bearer token for the target VoicEra API (Eval Agent).",
+                "secret": True,
+            }
+        },
+        "required": ["token"],
+        "secrets": ["token"],
+    }
+}
+
+
 def provider_auth_catalog(provider: str) -> dict[str, Any]:
+    """Auth catalog for ``provider``: a service credential, else media + telephony registries."""
+    if provider in SERVICE_CREDENTIALS:
+        return deepcopy(SERVICE_CREDENTIALS[provider])
+    return _registry_catalog(provider)
+
+
+def _registry_catalog(provider: str) -> dict[str, Any]:
     """Auth catalog for ``provider`` across media + telephony registries."""
     media = providers_level_auth(provider)
     telephony = telephony_level_auth(provider)

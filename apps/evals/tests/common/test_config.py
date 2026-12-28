@@ -41,6 +41,8 @@ def test_committed_files_load() -> None:
         config.limits.max_calls_per_run,
         config.limits.max_call_s,
     ) == (50, 500, 180)
+    assert config.limits.target_api.timeout_s == 10
+    assert config.limits.target_api.retry_delays_s == [0.5, 1, 2]
     assert config.thresholds.latency.reply_max_s == 2.8
     assert config.thresholds.latency.reply_p90_max_s == 4
     assert config.thresholds.load.levels == [1, 5, 10, 20, 40]
@@ -70,6 +72,9 @@ def test_committed_files_load() -> None:
         ),
         ("thresholds.yaml", None, ""),
         ("limits.yaml", None, "limits: [unclosed"),
+        ("limits.yaml", "target_api:", "target_api_x:"),
+        ("limits.yaml", "  timeout_s: 10", "  timeout_s: 10\n  bogus: 1"),
+        ("limits.yaml", "[0.5, 1, 2]", "[0.5, 0, 2]"),
     ],
     ids=[
         "unknown-top",
@@ -83,6 +88,9 @@ def test_committed_files_load() -> None:
         "host-url",
         "empty-file",
         "broken-yaml",
+        "no-target-api",
+        "unknown-target-api-key",
+        "zero-delay",
     ],
 )
 def test_bad_file_is_rejected_with_its_name(

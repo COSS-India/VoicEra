@@ -2,3 +2,6 @@
 max_parallel_calls: 50 # X-R12, X-R24: calls in flight at once
 max_calls_per_run: 500 # X-R12: calls one run may place
 max_call_s: 180 # X-R12: longest one call may last
+target_api: # FN-3: calls to a target VoicEra API
+  timeout_s: 10 # per request
+  retry_delays_s: [0.5, 1, 2] # wait before each retry; length = number of retries
