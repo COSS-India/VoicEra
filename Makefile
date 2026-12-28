@@ -19,7 +19,7 @@ MS_COMPOSE = $(COMPOSE) $$(sh $(MS_DIR)/compose-files.sh) --project-directory $(
         ms-setup ms-up ms-down ms-logs ms-ps \
         down-all \
         test test-providers test-api test-runtime test-model-server lint \
-        evals-test evals-smoke
+        evals-test evals-smoke evals-stub evals-target-local evals-target-staging
 
 # ---------------------------------------------------------------- application
 # Object storage is selected via STORAGE_PROVIDER (s3|minio|rustfs|seaweedfs|ceph):
@@ -71,6 +71,9 @@ model-server-ps:  ## Show model-server containers
 #   make evals-test PYTHON=~/.venvs/evals/bin/python API_PYTHON=~/.venvs/api/bin/python
 PYTHON      ?= python
 API_PYTHON  ?= $(PYTHON)
+STAGING_URL ?= https://staging.voicera.world
+CALL_ID     ?=
+AGENT_ID    ?=
 EVALS_RUN    = PYTHONPATH=. $(PYTHON)
 
 evals-test:  ## Evals + API tests and schema check (PYTHON=, API_PYTHON=)
@@ -80,6 +83,13 @@ evals-test:  ## Evals + API tests and schema check (PYTHON=, API_PYTHON=)
 
 evals-smoke:  ## Evals smoke checks: contracts, config, target client (no network)
 	$(EVALS_RUN) apps/evals/tools/smoke.py
+
+evals-target-local:  ## TargetClient against the local stack (CALL_ID= optional)
+	$(EVALS_RUN) apps/evals/tools/target_local.py $(CALL_ID)
+
+evals-target-staging:  ## TargetClient against staging; registers 1 web call (CALL_ID= required)
+	@test -n "$(CALL_ID)" || { echo "Usage: make evals-target-staging CALL_ID=<staging call id> [AGENT_ID=...]"; exit 1; }
+	STAGING_URL=$(STAGING_URL) $(EVALS_RUN) apps/evals/tools/target_staging.py $(CALL_ID) $(AGENT_ID)
 
 down-all: ## Stop both stacks
 	-$(MAKE) application-down
