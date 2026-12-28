@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 
-from app.auth import get_current_user
+from app.auth import get_current_user, verify_api_key
 from app.database_init import ROLE_ADMIN, ROLE_SUPER_ADMIN
 from app.models.schemas import (
     ProviderAuthResponse,
@@ -24,6 +24,7 @@ from app.services.secret_crypto import EncryptionNotConfiguredError
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 _WRITE_ROLES = frozenset({ROLE_SUPER_ADMIN, ROLE_ADMIN})
+_MASKED_PREFIX = "voicera_target."  # always masked; full value via /auth/internal
 
 
 def _require_write_role(current_user: dict[str, Any]) -> None:
@@ -95,7 +96,7 @@ async def upsert_auth(
     _require_write_role(current_user)
     try:
         provider_auth_catalog(body.provider)
-        return auth_service.upsert_provider_auth(
+        result = auth_service.upsert_provider_auth(
             current_user["org_id"],
             body.provider,
             body.auth,
@@ -103,6 +104,34 @@ async def upsert_auth(
     except Exception as exc:
         _catalog_http_error(exc)
         raise
+    if body.provider.startswith(_MASKED_PREFIX):
+        return {
+            **result,
+            "auth": auth_service.mask_auth_secrets(body.provider, result["auth"]),
+        }
+    return result
+
+
+@router.get("/internal/{provider}", response_model=ProviderAuthResponse)
+async def resolve_auth_internal(
+    provider: str,
+    org_id: str = Query(..., description="Organisation the call belongs to"),
+    _: bool = Depends(verify_api_key),
+) -> dict[str, Any]:
+    """Decrypted credentials for internal services (``X-API-Key`` only)."""
+    try:
+        provider_auth_catalog(provider)
+        stored = auth_service.get_provider_auth(org_id, provider)
+    except Exception as exc:
+        _catalog_http_error(exc)
+        raise
+
+    if not stored:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"No auth stored for provider: {provider}",
+        )
+    return stored
 
 
 @router.get("/{provider}", response_model=ProviderAuthResponse)
@@ -121,7 +150,7 @@ async def get_auth(
         stored = auth_service.get_provider_auth(
             current_user["org_id"],
             provider,
-            mask_secrets=_mask_for_user(current_user),
+            mask_secrets=_mask_for_user(current_user) or provider.startswith(_MASKED_PREFIX),
         )
     except Exception as exc:
         _catalog_http_error(exc)
