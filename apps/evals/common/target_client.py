@@ -94,6 +94,7 @@ class TargetClient:
         self._retry_delays_s = list(retry_delays_s)
         self._store = store
         self._run_id = run_id
+        self.agent: dict | None = None
 
     @classmethod
     async def open(
@@ -106,7 +107,7 @@ class TargetClient:
         backend: Any = None,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> TargetClient:
-        """Check the allow-list, read the token, and build the client."""
+        """Check the allow-list, read the token, build the client, and check the agent."""
         check_target(target, config.allowlist)
         expected_ref = token_ref_for(target.target_id)
         if target.token_ref != expected_ref:
@@ -121,7 +122,15 @@ class TargetClient:
             follow_redirects=False,
             transport=transport,
         )
-        return cls(target, http, config.limits.target_api.retry_delays_s, store, run_id)
+        client = cls(target, http, config.limits.target_api.retry_delays_s, store, run_id)
+        try:
+            agent = await client.get_agent()
+            client._check_agent(agent)
+        except BaseException:
+            await client.aclose()
+            raise
+        client.agent = agent
+        return client
 
     async def aclose(self) -> None:
         await self._http.aclose()
@@ -246,10 +255,12 @@ class TargetClient:
         )
         return None if response is None else response.content
 
-    def check_agent(self, agent: dict) -> None:
-        """S1-R1: only a websocket agent of the target's org may be called."""
+    def _check_agent(self, agent: dict) -> None:
+        """S1-R1: only a websocket agent of the target's org with the target's agent_id may be called."""
         category = agent.get("agent_category")
         if category != "websocket":
             raise TargetRefusedError(f"Agent category is {category!r}, not 'websocket'")
         if agent.get("org_id") != self.target.org_id:
             raise TargetRefusedError("Agent belongs to a different org than the target")
+        if agent.get("agent_id") != self.target.agent_id:
+            raise TargetRefusedError("Agent id does not match the target")

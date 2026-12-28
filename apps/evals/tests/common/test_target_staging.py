@@ -29,5 +29,5 @@ async def test_register_web_call_on_staging() -> None:
     path = Path(os.environ["EVAL_STAGING_TARGET"])
     target = Target.model_validate_json(path.read_text(encoding="utf-8"))
     async with await TargetClient.open(target, load_config()) as client:
-        client.check_agent(await client.get_agent())
+        assert client.agent["agent_category"] == "websocket"
         assert await client.register_web_call()
