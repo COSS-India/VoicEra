@@ -1,10 +1,11 @@
 """Hands-on: TargetClient against the local VoicEra stack (`make application-up`).
 
 Run from the voicERA repo root:
-    make evals-target-local [CALL_ID=...]
+    make evals-target-local [CALL_ID=...] [AGENT_ID=...]
 
-It asks for your dashboard login and never prints a token. Pass the ID of a call
-you made in the dashboard to see a real transcript, metrics and recording.
+It asks for your dashboard login and never prints a token. No IDs are needed:
+the newest websocket agent and its latest completed call are used. Pass CALL_ID
+or AGENT_ID only to choose another.
 """
 
 import asyncio
@@ -18,6 +19,8 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from apps.evals.tools._pick import NoWebsocketAgent, resolve_agent_and_call
+
 API = os.environ.get("LOCAL_API_URL", "http://localhost:8000")
 
 
@@ -28,7 +31,9 @@ def env_value(key: str) -> str:
     return ""
 
 
-async def login_and_store_token() -> tuple[str, list[dict], str]:
+async def login_and_store_token(
+    call_id: str | None, agent_id: str | None
+) -> tuple[str, str, str | None, str]:
     """Step 1: log in, save the token as provider auth `voicera_target`."""
     email = input("Dashboard email: ")
     password = getpass.getpass("Password: ")
@@ -53,8 +58,19 @@ async def login_and_store_token() -> tuple[str, list[dict], str]:
         )
         print("1. store voicera_target ->", r.status_code)
         r.raise_for_status()
-        agents = (await api.get("/agents", headers=h)).json()
-    return org, agents, token
+    async with httpx.AsyncClient(
+        base_url=API + "/api/v1", headers=h, timeout=20
+    ) as api:
+        try:
+            agent_id, call_id = await resolve_agent_and_call(
+                api, org, call_id, agent_id
+            )
+        except Exception:
+            # Do not leave the token stored if no agent can be found.
+            await api.delete("/auth/voicera_target")
+            raise
+    print("1b. agent ->", agent_id, "| call ->", call_id or "none (new web call)")
+    return org, agent_id, call_id, token
 
 
 async def exercise(client, call_id: str | None) -> None:
@@ -88,20 +104,14 @@ async def exercise(client, call_id: str | None) -> None:
     )
 
 
-async def main(call_id: str | None) -> None:
+async def main(call_id: str | None, agent_id: str | None) -> None:
     from apps.evals.common.config import AllowEntry, AllowList, load_config
     from apps.evals.common.storage import EXTCALLS, open_store
     from apps.evals.common.target_client import TargetClient, TargetRefusedError
     from apps.evals.contracts import Target
 
-    org, agents, token = await login_and_store_token()
+    org, agent_id, call_id, token = await login_and_store_token(call_id, agent_id)
     try:
-        ws = [a for a in agents if a.get("agent_category") == "websocket"]
-        if not ws:
-            sys.exit(
-                "No websocket agent in this org; create one in the dashboard first."
-            )
-
         # The real provider-auth lookup: bot token via INTERNAL_API_KEY, then GET /auth/voicera_target.
         os.environ["API_BASE_URL"] = API + "/api/v1"
         os.environ["INTERNAL_API_KEY"] = env_value("INTERNAL_API_KEY")
@@ -119,7 +129,7 @@ async def main(call_id: str | None) -> None:
             runtime_ws_base="ws://localhost:7860",
             api_base_url=API,
             org_id=org,
-            agent_id=ws[0]["agent_id"],
+            agent_id=agent_id,
             token_ref="voicera_target",
         )
         cfg = load_config()
@@ -163,8 +173,14 @@ if __name__ == "__main__":
     )
 
     try:
-        asyncio.run(main(sys.argv[1] if len(sys.argv) > 1 else None))
+        asyncio.run(
+            main(
+                sys.argv[1] if len(sys.argv) > 1 and sys.argv[1] else None,
+                sys.argv[2] if len(sys.argv) > 2 and sys.argv[2] else None,
+            )
+        )
     except (
+        NoWebsocketAgent,
         TargetRefusedError,
         TargetAuthError,
         TargetApiError,

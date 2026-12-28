@@ -48,8 +48,10 @@ From the repo root:
 - `make evals-setup` creates the Python 3.11 venvs (`~/.venvs/evals` and `~/.venvs/api`) with `uv`.
 - `make evals-test` runs the evals and API tests and the schema check.
 - `make evals-smoke` runs smoke checks for contracts, config and the target client (no network).
-- `make evals-target-local [CALL_ID=...]` runs `TargetClient` against the local stack.
-- `make evals-target-staging CALL_ID=... [AGENT_ID=...]` runs `TargetClient` against staging.
+- `make evals-target-local` runs `TargetClient` against the local stack.
+- `make evals-target-staging` runs `TargetClient` against staging.
+
+Neither needs an agent ID or call ID. They use the newest websocket agent and its latest completed call. Set `AGENT_ID=...` or `CALL_ID=...` only to pick another.
 
 The `evals-*` targets default to `~/.venvs/evals/bin/python` and `~/.venvs/api/bin/python` (matching CI); override with `PYTHON=...` / `API_PYTHON=...`.
 
