@@ -9,7 +9,7 @@ import traceback
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Literal, Protocol, cast, get_args
+from typing import Any, Literal, Protocol, get_args
 from urllib.parse import quote
 
 import httpx
@@ -121,8 +121,10 @@ def _ws_url(target: Target, call_id: str) -> str:
 
 def _classify_talk_reason(reason: str) -> _Outcome:
     """Map caller end reason after greeting to an outcome (S1-R7, S1-R8)."""
+    if reason == "scenario_end" or reason == "farmer_gave_up":
+        return _Outcome(reason, "valid")
     if reason in _END_REASONS:
-        return _Outcome(cast(EndReason, reason), "valid")
+        return _Outcome("error", "invalid", f"caller reported {reason}")
     return _Outcome("error", "invalid", "caller returned an unknown end reason")
 
 
@@ -185,6 +187,8 @@ async def _finish_talk(
     conn: CallConnection, talk_task: asyncio.Task[str], greeted: asyncio.Event
 ) -> _Outcome:
     """Resolve a finished talk task, treating CallClosed as connection closed (S1-R7)."""
+    if talk_task.cancelled():
+        return _Outcome("error", "invalid", "caller task was cancelled")
     try:
         reason = talk_task.result()
     except CallClosed:

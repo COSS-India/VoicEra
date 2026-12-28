@@ -187,6 +187,39 @@ async def test_invalid_ends(case: InvalidCase) -> None:
     assert calls == []
 
 
+async def test_caller_cancelled_saves_invalid_error() -> None:
+    class SelfCancellingCaller:
+        async def talk(self, connection: Any, recorder: Any) -> str:
+            await asyncio.sleep(0.2)
+            inner = asyncio.create_task(asyncio.sleep(10))
+            inner.cancel()
+            await inner
+            return "scenario_end"
+
+    async with MockTarget(behaviour=MockBehaviour(greeting=tone(0.1))) as mock:
+        target, setup, _ = make_setup(ws_base(mock))
+        result = await _place(target, setup, SelfCancellingCaller())
+    assert result == setup.store.get_call(result.call_ref)
+    assert (result.end_reason, result.status, result.error) == (
+        "error",
+        "invalid",
+        "caller task was cancelled",
+    )
+
+
+@pytest.mark.parametrize("reason", ["error", "timeout", "bot_ended"])
+async def test_caller_non_caller_end_reason_saves_invalid_error(reason: str) -> None:
+    async with MockTarget(behaviour=MockBehaviour(greeting=tone(0.1))) as mock:
+        target, setup, _ = make_setup(ws_base(mock))
+        result = await _place(target, setup, SilentCaller(frames=12, reason=reason))
+    assert result == setup.store.get_call(result.call_ref)
+    assert (result.end_reason, result.status, result.error) == (
+        "error",
+        "invalid",
+        f"caller reported {reason}",
+    )
+
+
 @pytest.mark.parametrize(
     ("kind", "exc_type"),
     [
