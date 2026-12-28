@@ -101,6 +101,23 @@ function testCallErrorMessage(err: unknown): string {
   return raw || "Couldn't start the test call";
 }
 
+/** Close codes of a normal hang-up: the agent ended the call, or no code was given. */
+const NORMAL_CLOSE_CODES = new Set([1000, 1001, 1005]);
+
+/**
+ * The transport reports every close it did not start as an error, including the
+ * agent hanging up after a goodbye. Returns the message to show, or null when
+ * the call simply ended.
+ */
+function transportErrorMessage(raw: string, wasConnected: boolean): string | null {
+  const match = /websocket connection closed\D*(\d+)/i.exec(raw);
+  const code = match ? Number(match[1]) : null;
+  if (code === 1013) return "Call limit reached. Wait for another call to finish, then try again.";
+  if (code === null || !wasConnected) return testCallErrorMessage(new Error(raw));
+  if (NORMAL_CLOSE_CODES.has(code)) return null;
+  return `The call was cut off (code ${code}). Start a new call to continue.`;
+}
+
 interface TranslatedLine {
   role: string;
   content: string;
@@ -270,7 +287,9 @@ function CallStage({
     RTVIEvent.Error,
     useCallback((msg: RTVIMessage) => {
       const data = msg.data as { message?: string } | undefined;
-      setConnectError(testCallErrorMessage(new Error(data?.message || "Call error")));
+      const message = transportErrorMessage(data?.message || "Call error", connectedOnceRef.current);
+      // A normal hang-up is not an error: Disconnected shows the ended-call view.
+      if (message !== null) setConnectError(message);
       setConnecting(false);
     }, []),
   );
