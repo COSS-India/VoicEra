@@ -7,6 +7,7 @@ import contextlib
 import json
 import re
 import socket
+import time
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
@@ -158,6 +159,33 @@ class RaisingCaller:
         raise self._error
 
 
+class HangingCaller:
+    """Waits forever until cancelled, recording cancellation."""
+
+    def __init__(self) -> None:
+        self.cancelled = False
+
+    async def talk(self, connection: CallConnection, recorder: Recorder) -> str:
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            self.cancelled = True
+            raise
+        return "scenario_end"
+
+
+class SlowS3(FakeS3):
+    """FakeS3 whose put_object blocks the thread to test event-loop offload."""
+
+    def __init__(self, delay_s: float) -> None:
+        super().__init__()
+        self._delay_s = delay_s
+
+    def put_object(self, **kw: Any) -> None:
+        time.sleep(self._delay_s)
+        super().put_object(**kw)
+
+
 class FailingS3(FakeS3):
     """FakeS3 whose put_object raises on all keys or a matching suffix."""
 
@@ -169,6 +197,31 @@ class FailingS3(FakeS3):
         if self._fail_suffix is None or str(kw["Key"]).endswith(self._fail_suffix):
             raise OSError("s3 unavailable")
         super().put_object(**kw)
+
+
+class TrackingMockTarget(MockTarget):
+    """MockTarget that records peak concurrent connections and optional connect hook."""
+
+    def __init__(
+        self,
+        *,
+        behaviour: MockBehaviour,
+        on_connect_hook: Callable[[], None] | None = None,
+    ) -> None:
+        super().__init__(behaviour=behaviour)
+        self._on_connect_hook = on_connect_hook
+        self.active = 0
+        self.max_active = 0
+
+    async def _handle(self, ws: ServerConnection) -> None:
+        self.active += 1
+        self.max_active = max(self.max_active, self.active)
+        if self._on_connect_hook is not None:
+            self._on_connect_hook()
+        try:
+            await super()._handle(ws)
+        finally:
+            self.active -= 1
 
 
 @dataclass(frozen=True)
@@ -253,6 +306,13 @@ def make_setup(
         transport=httpx.MockTransport(used_api),
     )
     return target, setup, used_api
+
+
+async def wait_until(predicate: Callable[[], bool], timeout: float = 2.0) -> bool:
+    deadline = time.monotonic() + timeout
+    while not predicate() and time.monotonic() < deadline:
+        await asyncio.sleep(0.01)
+    return predicate()
 
 
 @asynccontextmanager
