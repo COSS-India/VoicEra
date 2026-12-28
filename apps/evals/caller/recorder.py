@@ -53,10 +53,12 @@ class Recorder:
     """Records one call: every frame in frames.jsonl, caller and bot audio as two WAV tracks (S1-R5, S1-R6).
 
     Audio is placed at its timestamp with silence filling gaps; audio less than
-    512 samples late joins the preceding audio, and early bot audio queues after
-    what is already buffered so nothing is dropped or overlapped. Both tracks
-    are padded to the same length on close. Log lines are FrameLogLine JSON
-    without null fields, seq from 1, t in seconds from start.
+    512 samples late joins the preceding audio. Early caller audio trims the
+    latest silence padding (never real audio) to recover alignment after a
+    stall, while early bot audio queues after what is already buffered so
+    nothing is dropped or overlapped. Both tracks are padded to the same length
+    on close. Log lines are FrameLogLine JSON without null fields, seq from 1,
+    t in seconds from start.
     """
 
     def __init__(self, *, rate: int, start: float) -> None:
@@ -64,8 +66,17 @@ class Recorder:
         self._rate = rate
         self._start = start
         self._caller = bytearray()
+        self._caller_pad_pos = 0
+        self._caller_pad_len = 0
         self._bot = bytearray()
         self._lines: list[str] = []
+
+    def _reclaim_caller_pad(self, gap: int) -> None:
+        # Reclaim stall padding on a catch-up burst so the caller track stays aligned.
+        trim = min(-gap * 2, self._caller_pad_len)
+        end = self._caller_pad_pos + self._caller_pad_len
+        del self._caller[end - trim : end]
+        self._caller_pad_len -= trim
 
     def _place(self, track: bytearray, pcm: bytes, t: float) -> None:
         if len(pcm) % 2:
@@ -74,7 +85,12 @@ class Recorder:
         gap = offset - len(track) // 2
         # Sub-frame lateness is clock jitter; padding it would split continuous speech.
         if gap >= FRAME_SAMPLES:
+            if track is self._caller:
+                self._caller_pad_pos = len(track)
+                self._caller_pad_len = gap * 2
             track.extend(b"\x00" * (gap * 2))
+        elif track is self._caller and gap <= -FRAME_SAMPLES:
+            self._reclaim_caller_pad(gap)
         track.extend(pcm)
 
     def _log(self, t: float, direction: Literal["sent", "recv"], **fields: Any) -> None:

@@ -227,3 +227,73 @@ async def test_log_times_match_track_positions() -> None:
     assert len(recv_lines) == 1
     _assert_audio_aligned(caller_pcm, list(zip(sent_lines, sent_frames, strict=True)))
     _assert_audio_aligned(bot_pcm, [(recv_lines[0], bot_pcm_frame)])
+
+
+def test_caller_recovers_alignment_after_short_stall() -> None:
+    rec = Recorder(rate=RATE, start=START)
+    step = FRAME_SAMPLES / RATE
+    late = START + 20 * step + 0.15
+    times = [
+        START + i * step if i < 20 else max(START + i * step, late) for i in range(81)
+    ]
+    silence = b"\x00" * (FRAME_SAMPLES * 2)
+    marker = _pcm(1)
+
+    for i, t in enumerate(times):
+        rec.sent(marker if i == 70 else silence, t, speech=i == 70)
+
+    _, _, _, pcm = _read_wav(rec.close()["caller_track.wav"])
+    pos_bytes = pcm.index(marker)
+    assert pos_bytes % 2 == 0
+    assert abs(pos_bytes // 2 - round((times[70] - START) * RATE)) < FRAME_SAMPLES
+
+
+def test_caller_short_stall_keeps_all_frames_in_order() -> None:
+    rec = Recorder(rate=RATE, start=START)
+    step = FRAME_SAMPLES / RATE
+    late = START + 20 * step + 0.15
+    times = [
+        START + i * step if i < 20 else max(START + i * step, late) for i in range(81)
+    ]
+    frames = [_pcm(i + 1) for i in range(81)]
+
+    for frame, t in zip(frames, times, strict=True):
+        rec.sent(frame, t, speech=True)
+
+    _, _, _, pcm = _read_wav(rec.close()["caller_track.wav"])
+    cursor = 0
+    positions: list[int] = []
+    for frame in frames:
+        pos = pcm.index(frame, cursor)
+        assert pos % 2 == 0
+        positions.append(pos // 2)
+        cursor = pos + len(frame)
+    assert abs(positions[70] - round((times[70] - START) * RATE)) < FRAME_SAMPLES
+
+
+def test_caller_real_pause_keeps_gap() -> None:
+    rec = Recorder(rate=RATE, start=START)
+    step = FRAME_SAMPLES / RATE
+    for i in range(10):
+        rec.sent(_pcm(i + 1), START + i * step, speech=True)
+
+    resume = START + 10 * step + 1.0
+    first_after = _pcm(11)
+    for j in range(10):
+        frame = first_after if j == 0 else _pcm(11 + j)
+        rec.sent(frame, resume + j * step, speech=True)
+
+    _, _, _, pcm = _read_wav(rec.close()["caller_track.wav"])
+    pos_bytes = pcm.index(first_after)
+    assert pos_bytes % 2 == 0
+    assert abs(pos_bytes // 2 - round((resume - START) * RATE)) < FRAME_SAMPLES
+
+
+def test_bot_burst_audio_still_queues_after_first_frame() -> None:
+    rec = Recorder(rate=RATE, start=START)
+    frames = [_pcm(i + 1) for i in range(11)]
+    for frame in frames:
+        rec.received(InputAudioRawFrame(frame, RATE, 1), START + 1.0)
+
+    _, _, _, pcm = _read_wav(rec.close()["bot_track.wav"])
+    assert pcm == b"\x00" * (RATE * 2) + b"".join(frames)
