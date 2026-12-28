@@ -2,13 +2,19 @@
 
 from __future__ import annotations
 
+import asyncio
+import gc
+import itertools
+import time
 from typing import Any
 from urllib.parse import quote
 
 import pytest
 
 from apps.evals.calibration.mock_target import MockBehaviour, MockTarget, tone
+from apps.evals.caller.client import CallConnection
 from apps.evals.caller.place_call import Caller, CallSetup, place_call
+from apps.evals.caller.recorder import Recorder
 from apps.evals.common.safety import TargetRefusedError
 from apps.evals.common.target_client import TargetAuthError
 from apps.evals.contracts import Target, TestCall
@@ -86,6 +92,94 @@ async def test_register_401_raises_target_auth_error() -> None:
             await _place(target, setup, SilentCaller())
     assert mock.calls == []
     assert setup.store.list_calls(RUN_ID) == []
+
+
+async def test_timeout_detaches_slow_caller_cleanup_without_unhandled_error() -> None:
+    class SlowCleanupCaller:
+        async def talk(self, connection: CallConnection, recorder: Recorder) -> str:
+            try:
+                await asyncio.Event().wait()
+            finally:
+                try:
+                    await asyncio.sleep(6)
+                finally:
+                    raise RuntimeError("cleanup boom secret-xyz")
+            return "scenario_end"
+
+    loop = asyncio.get_running_loop()
+    loop_errors: list[dict[str, Any]] = []
+    previous_handler = loop.get_exception_handler()
+    loop.set_exception_handler(lambda _loop, ctx: loop_errors.append(ctx))
+    before = set(asyncio.all_tasks())
+    try:
+        async with MockTarget(behaviour=MockBehaviour(greeting=tone(0.1))) as mock:
+            target, setup, _ = make_setup(
+                ws_base(mock), SetupOpts(max_parallel_calls=1)
+            )
+            started = time.monotonic()
+            result = await _place(
+                target,
+                setup,
+                SlowCleanupCaller(),
+                scenario=load_scenario(max_duration_s=0.5),
+            )
+            elapsed = time.monotonic() - started
+            second = await asyncio.wait_for(
+                _place(target, setup, SilentCaller(frames=6)), timeout=2.0
+            )
+    finally:
+        leftover = [t for t in asyncio.all_tasks() if t not in before]
+        if leftover:
+            for task in leftover:
+                task.cancel()
+            await asyncio.wait(leftover)
+            del task
+        del leftover
+        await asyncio.sleep(0)
+        gc.collect()
+        loop.set_exception_handler(previous_handler)
+
+    assert elapsed < 4.0
+    assert result.end_reason == "timeout"
+    assert result.status == "valid"
+    assert setup.store.get_call(result.call_ref) == result
+    assert second.status == "valid"
+    assert loop_errors == []
+
+
+async def test_save_call_does_not_block_event_loop(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async with MockTarget(behaviour=MockBehaviour(greeting=tone(0.1))) as mock:
+        target, setup, _ = make_setup(ws_base(mock))
+        real_save = setup.store.save_call
+
+        def slow_save(record: TestCall) -> None:
+            time.sleep(0.4)
+            real_save(record)
+
+        monkeypatch.setattr(setup.store, "save_call", slow_save)
+
+        ticks: list[float] = []
+        stop = asyncio.Event()
+
+        async def ticker() -> None:
+            while not stop.is_set():
+                ticks.append(time.monotonic())
+                await asyncio.sleep(0.02)
+
+        ticker_task = asyncio.create_task(ticker())
+        try:
+            result = await _place(target, setup, SilentCaller(frames=6))
+            ticks.append(time.monotonic())
+        finally:
+            stop.set()
+            await ticker_task
+
+    gaps = [b - a for a, b in itertools.pairwise(ticks)]
+    assert gaps
+    assert max(gaps) < 0.2
+    assert setup.store.get_call(result.call_ref) == result
 
 
 async def test_target_argument_only_uses_target_id() -> None:

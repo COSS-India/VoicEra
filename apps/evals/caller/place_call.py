@@ -120,13 +120,24 @@ async def _verify_call(client: TargetClient, call_id: str) -> None:
         raise TargetApiError("registered call agent_id does not match target")
 
 
+def _consume_task_exception(task: asyncio.Task[Any]) -> None:
+    if not task.cancelled():
+        task.exception()
+
+
 async def _cancel_tasks(tasks: list[asyncio.Task[Any]]) -> None:
-    """Cancel and await unfinished tasks so none leak (S1-R7)."""
+    """Cancel and await unfinished tasks up to CLOSE_TIMEOUT_S (S1-R7)."""
     pending = [task for task in tasks if not task.done()]
+    if not pending:
+        return
     for task in pending:
+        task.add_done_callback(_consume_task_exception)
         task.cancel()
-    if pending:
-        await asyncio.gather(*pending, return_exceptions=True)
+    _, still_running = await asyncio.wait(pending, timeout=CLOSE_TIMEOUT_S)
+    if still_running:
+        logger.warning(
+            f"{len(still_running)} cancelled call task(s) still running after {CLOSE_TIMEOUT_S}s"
+        )
 
 
 async def _finish_talk(
@@ -313,5 +324,5 @@ async def place_call(
                 status = "invalid"
 
         record = _build_record(state, scenario, (end_reason, status), files)
-        setup.store.save_call(record)
+        await asyncio.to_thread(setup.store.save_call, record)
         return record
