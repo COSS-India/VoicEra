@@ -12,7 +12,12 @@ from typing import Literal, Self
 from pipecat.audio.vad.silero import SileroVADAnalyzer
 
 from apps.evals.caller.bot_speech import BotSpeech, is_speech, load_vad
-from apps.evals.caller.client import FRAME_SAMPLES, CallConnection, split_frames
+from apps.evals.caller.client import (
+    FRAME_SAMPLES,
+    CallConnection,
+    CannotPlayLine,
+    split_frames,
+)
 from apps.evals.caller.recorder import Recorder
 from apps.evals.caller.turn_model import TurnModel
 from apps.evals.common.config import CallerSettings
@@ -84,6 +89,10 @@ class _Call:
 
     async def wait(self, start: _Start) -> None:
         while not self._due(start):
+            if isinstance(start, DuringBotSpeech) and self.bot.answer_over(
+                self.now, asked_from=self.asked_from, asked_to=self.asked_to
+            ):
+                raise CannotPlayLine("the answer ended before the planned interruption")
             await self.send(_SILENCE, speech=False)
 
     async def play(self, line: _Line) -> None:

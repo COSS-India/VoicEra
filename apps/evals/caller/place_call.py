@@ -20,6 +20,7 @@ from apps.evals.caller.client import (
     CLOSE_TIMEOUT_S,
     CallClosed,
     CallConnection,
+    CannotPlayLine,
     ConnectFailed,
 )
 from apps.evals.caller.recorder import Recorder
@@ -105,6 +106,8 @@ def _error_text(exc: BaseException, call_id: str | None) -> str:
     """Build safe error text for a call failure (X-R19)."""
     if isinstance(exc, ConnectFailed):
         return "could not connect"
+    if isinstance(exc, CannotPlayLine):
+        return str(exc)
     if isinstance(exc, TargetApiError):
         text = str(exc)
         return text.replace(call_id, "{call_id}") if call_id else text

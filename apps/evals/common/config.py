@@ -135,6 +135,11 @@ class CallerSettings(ContractModel):
     )
     """Quiet time after agent speech before asking the turn model."""
 
+    give_up_interrupting_s: float = Field(
+        ge=1.0, le=60.0, title="Silence before giving up a planned interruption (s)"
+    )
+    """Quiet time after a too-short answer before a line planned to start during it is given up."""
+
     bot_speech_confidence: float = Field(
         ge=0.1, le=1.0, title="Speech detector confidence"
     )
