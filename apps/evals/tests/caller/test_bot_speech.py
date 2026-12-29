@@ -474,3 +474,36 @@ async def test_interruption_end_to_end() -> None:
     expected_end = target.calls[0].spoken[0].end - start
     assert speech.utterances[0].end == pytest.approx(expected_end, abs=0.15)
     assert expected_end < 2.0
+
+
+@pytest.mark.parametrize("step", [None, 0.0], ids=["realtime", "burst"])
+def test_speaking_for_counts_play_time(step: float | None) -> None:
+    rec = Recorder(rate=RATE, start=START)
+    speech = BotSpeech(rec, _settings())
+    _feed(rec, voice(3.0), at=1.0, step=step)
+    speech.update()
+    assert speech.speaking_for(0.9, since=0.0) is None
+    assert speech.speaking_for(2.0, since=0.0) == pytest.approx(1.0, abs=TOL)
+    assert speech.speaking_for(2.0, since=1.6) == pytest.approx(0.4, abs=TOL)
+    assert isinstance(speech.speaking_for(4.05, since=0.0), float)
+    assert speech.speaking_for(4.4, since=0.0) is None
+
+
+def test_speaking_for_resets_after_pause() -> None:
+    rec = Recorder(rate=RATE, start=START)
+    speech = BotSpeech(rec, _settings())
+    _feed(rec, voice(1.0), at=1.0)
+    _feed(rec, voice(2.0), at=3.5)
+    speech.update()
+    assert speech.speaking_for(2.5, since=0.0) is None
+    assert speech.speaking_for(4.0, since=0.0) == pytest.approx(0.5, abs=TOL)
+
+
+def test_speaking_for_stops_after_interruption() -> None:
+    rec = Recorder(rate=RATE, start=START)
+    speech = BotSpeech(rec, _settings())
+    _feed(rec, voice(4.0), at=0.0, step=0.0)
+    _interrupt(rec, 2.0)
+    speech.update()
+    assert speech.speaking_for(1.5, since=0.0) == pytest.approx(1.5, abs=TOL)
+    assert speech.speaking_for(2.3, since=0.0) is None
