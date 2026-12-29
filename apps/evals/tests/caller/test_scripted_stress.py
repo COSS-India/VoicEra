@@ -256,3 +256,65 @@ async def test_two_scripts_at_once_do_not_mix(tmp_path: Path) -> None:
         spans = _speech_spans(setup.store.get_file(res.files["frames.jsonl"]))
         assert len(spans) == 1
         assert spans[0][1] - spans[0][0] == pytest.approx(expected_s, abs=0.15)
+
+
+@pytest.mark.parametrize(
+    ("follow", "talked_over"),
+    [(True, False), (False, True)],
+    ids=["follow", "silence-only"],
+)
+async def test_messages_stop_us_talking_over_a_long_pause(
+    tmp_path: Path, follow: bool, talked_over: bool
+) -> None:
+    # Silence sent inside the reply clip still counts as sound while started is active.
+    scenario, caller = await _prepare_clips(
+        tmp_path,
+        {"line1.wav": voice(0.6), "line2.wav": voice(0.6)},
+        settings=_settings(gap=2.0).model_copy(update={"follow_bot_messages": follow}),
+    )
+    pause = b"\x00" * (round(2.5 * RATE) * 2)
+    behaviour = MockBehaviour(
+        greeting=voice(0.4),
+        reply=voice(0.6) + pause + voice(0.6),
+        reply_delays_s=(0.4,),
+        pace=2.0,
+        messages=("bot-started-speaking", "bot-stopped-speaking"),
+    )
+    mock = MockTarget(behaviour=behaviour)
+    result, spans = await _run_single(scenario, caller, mock)
+    assert (result.status, result.end_reason) == ("valid", "scenario_end")
+    assert len(spans) == 2
+    mock_call = mock.calls[0]
+    assert len(mock_call.spoken) >= 2
+    reply = mock_call.spoken[1]
+    second_start = _first_loud_after(mock_call, reply.start)
+    if talked_over:
+        assert second_start < reply.end
+    else:
+        assert reply.end < second_start <= reply.end + 0.6
+
+
+async def test_quick_turns_see_every_answer(tmp_path: Path) -> None:
+    # The greeting and the answer are less than the 3 s wait apart,
+    # and must not be joined.
+    scenario, caller = await _prepare_clips(
+        tmp_path,
+        {"line1.wav": voice(0.6), "line2.wav": voice(0.6)},
+        settings=_settings(gap=3.0),
+    )
+    behaviour = MockBehaviour(
+        greeting=voice(0.4),
+        reply=voice(0.6),
+        reply_delays_s=(0.4,),
+        pace=2.0,
+        messages=("bot-started-speaking", "bot-stopped-speaking"),
+    )
+    mock = MockTarget(behaviour=behaviour)
+    result, spans = await _run_single(scenario, caller, mock)
+    assert (result.status, result.end_reason) == ("valid", "scenario_end")
+    assert len(spans) == 2
+    mock_call = mock.calls[0]
+    assert len(mock_call.spoken) == 3
+    reply = mock_call.spoken[1]
+    second_start = _first_loud_after(mock_call, reply.start)
+    assert reply.end < second_start <= reply.end + 0.6

@@ -54,6 +54,7 @@ def _settings(
 ) -> CallerSettings:
     return CallerSettings(
         bot_stop_gap_s=gap,
+        follow_bot_messages=True,
         bot_speech_confidence=0.7,
         bot_min_speech_s=0.1,
         wait_for_last_answer=wait_for_last_answer,

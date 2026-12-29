@@ -78,8 +78,14 @@ def test_committed_files_load() -> None:
         ("limits.yaml", "target_api:", "target_api_x:"),
         ("limits.yaml", "  timeout_s: 10", "  timeout_s: 10\n  bogus: 1"),
         ("limits.yaml", "[0.5, 1, 2]", "[0.5, 0, 2]"),
-        ("thresholds.yaml", "  bot_stop_gap_s: 2.0", "  bot_stop_gap_s: 0.19"),
-        ("thresholds.yaml", "  bot_stop_gap_s: 2.0", "  bot_stop_gap_s: 2.1"),
+        ("thresholds.yaml", "  bot_stop_gap_s: 3.0", "  bot_stop_gap_s: 0.19"),
+        ("thresholds.yaml", "  bot_stop_gap_s: 3.0", "  bot_stop_gap_s: 5.1"),
+        (
+            "thresholds.yaml",
+            "  follow_bot_messages: true",
+            "  follow_bot_messages: maybe",
+        ),
+        ("thresholds.yaml", "  follow_bot_messages: true", ""),
         (
             "thresholds.yaml",
             "  bot_speech_confidence: 0.7",
@@ -102,10 +108,10 @@ def test_committed_files_load() -> None:
         ),
         (
             "thresholds.yaml",
-            "  bot_stop_gap_s: 2.0",
-            "  bot_stop_gap_s: 2.0\n  bogus: 1",
+            "  bot_stop_gap_s: 3.0",
+            "  bot_stop_gap_s: 3.0\n  bogus: 1",
         ),
-        ("thresholds.yaml", "  bot_stop_gap_s: 2.0", ""),
+        ("thresholds.yaml", "  bot_stop_gap_s: 3.0", ""),
         (
             "thresholds.yaml",
             "  wait_for_last_answer: true",
@@ -149,6 +155,8 @@ def test_committed_files_load() -> None:
         "zero-delay",
         "caller-gap-too-low",
         "caller-gap-too-high",
+        "caller-follow-not-bool",
+        "missing-follow",
         "caller-confidence-too-low",
         "caller-confidence-too-high",
         "caller-min-speech-too-low",
@@ -345,7 +353,8 @@ def test_run_versions_fit_in_a_run(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_committed_caller_settings() -> None:
     caller = load_config().thresholds.caller
-    assert caller.bot_stop_gap_s == 2.0
+    assert caller.bot_stop_gap_s == 3.0
+    assert caller.follow_bot_messages is True
     assert caller.bot_speech_confidence == 0.7
     assert caller.bot_min_speech_s == 0.1
     assert caller.wait_for_last_answer is True
@@ -357,7 +366,7 @@ def test_committed_caller_settings() -> None:
 
 @pytest.mark.parametrize(
     ("gap", "confidence", "min_speech", "hello_silence"),
-    [(0.2, 0.1, 0.0, 0.5), (2.0, 1.0, 1.0, 60.0)],
+    [(0.2, 0.1, 0.0, 0.5), (5.0, 1.0, 1.0, 60.0)],
     ids=["min", "max"],
 )
 def test_caller_settings_accepts_limits(
@@ -365,6 +374,7 @@ def test_caller_settings_accepts_limits(
 ) -> None:
     settings = CallerSettings(
         bot_stop_gap_s=gap,
+        follow_bot_messages=True,
         bot_speech_confidence=confidence,
         bot_min_speech_s=min_speech,
         wait_for_last_answer=True,
@@ -374,6 +384,7 @@ def test_caller_settings_accepts_limits(
         tts_voice="shubh",
     )
     assert settings.bot_stop_gap_s == gap
+    assert settings.follow_bot_messages is True
     assert settings.bot_speech_confidence == confidence
     assert settings.bot_min_speech_s == min_speech
     assert settings.wait_for_last_answer is True
@@ -386,13 +397,14 @@ def test_caller_settings_accepts_limits(
 def test_caller_settings_schema_has_form_metadata() -> None:
     props = CallerSettings.model_json_schema()["properties"]
     bounds = {
-        "bot_stop_gap_s": (0.2, 2.0),
+        "bot_stop_gap_s": (0.2, 5.0),
         "bot_speech_confidence": (0.1, 1.0),
         "bot_min_speech_s": (0.0, 1.0),
         "hello_after_silence_s": (0.5, 60.0),
     }
     for name in (
         *bounds,
+        "follow_bot_messages",
         "wait_for_last_answer",
         "hello_text",
         "tts_model",

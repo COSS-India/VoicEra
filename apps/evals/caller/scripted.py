@@ -91,6 +91,7 @@ class _Call:
             t = await self.send(pcm, speech=line.first <= idx <= line.last)
             if idx == line.first:
                 self.asked_from = t
+                self.bot.we_spoke(t)
             if idx == line.last:
                 self.asked_to = t + frame_s
 
