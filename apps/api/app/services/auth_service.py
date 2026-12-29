@@ -6,6 +6,7 @@ import logging
 from datetime import datetime, timezone
 from typing import Any
 
+from app.config import settings
 from app.database import get_database
 from app.services.provider_auth_catalog import (
     provider_auth_catalog,
@@ -152,3 +153,47 @@ def delete_provider_auth(org_id: str, provider: str) -> bool:
         logger.info("Provider auth deleted org=%s provider=%s", org_id, provider)
         return True
     return False
+
+
+# --- shared provider keys ---------------------------------------------------------
+#
+# One organisation (DEFAULT_PROVIDERS_ORG_ID) stores the keys for the providers in
+# DEFAULT_PROVIDERS, and every organisation without its own key uses them. An
+# organisation's own key always wins. Shared keys are read only on the server or by
+# the voice runtime's service token: never returned to users of other organisations
+# (see routers/auth.py), and never copied into their store.
+
+
+def default_providers() -> set[str]:
+    """Providers configured to be shared; empty when sharing is off."""
+    if not settings.DEFAULT_PROVIDERS_ORG_ID.strip():
+        return set()
+    from apps.telephony.schema import list_providers as list_telephony_providers
+
+    # Carrier accounts and numbers belong to one organisation.
+    wanted = {p.strip().lower() for p in settings.DEFAULT_PROVIDERS.split(",") if p.strip()}
+    return wanted - set(list_telephony_providers())
+
+
+def shared_providers() -> set[str]:
+    """Shared providers the source organisation actually has keys for."""
+    wanted = default_providers()
+    if not wanted:
+        return set()
+    return wanted & set(list_configured_providers(settings.DEFAULT_PROVIDERS_ORG_ID.strip()))
+
+
+def available_providers(org_id: str) -> list[str]:
+    """Providers ``org_id`` can use: its own plus the shared ones."""
+    return sorted(set(list_configured_providers(org_id)) | shared_providers())
+
+
+def resolve_provider_auth(org_id: str, provider: str) -> dict[str, Any] | None:
+    """Key to use for ``org_id``: its own, else the shared one. Server-side use only."""
+    own = get_provider_auth(org_id, provider, mask_secrets=False)
+    if own or provider not in default_providers():
+        return own
+    shared = get_provider_auth(
+        settings.DEFAULT_PROVIDERS_ORG_ID.strip(), provider, mask_secrets=False
+    )
+    return {**shared, "org_id": org_id} if shared else None

@@ -1,0 +1,44 @@
+# Gemma from the model gateway this server already runs.
+#
+# Usage: add it to the other Launchpad files.
+#   docker compose -f docker-compose.yaml -f deploy/launchpad/compose.public.yml \
+#     -f deploy/launchpad/compose.models.yml --profile local-minio up -d
+#
+# Only this proxy joins the shared network. Compose gives every service its
+# service name as a DNS alias on each network it joins, so attaching `api` or
+# `runtime` directly would let other stacks there resolve Launchpad's by mistake.
+
+services:
+  launchpad-models:
+    image: nginx:1.27.5-alpine
+    container_name: voicera_launchpad_models
+    restart: unless-stopped
+    volumes:
+      - ./deploy/launchpad/models.conf:/etc/nginx/conf.d/default.conf:ro
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8000/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+    networks:
+      - app-network
+      - shared-models
+
+  api:
+    environment:
+      MODEL_SERVER_URL: http://launchpad-models:8000/v1
+
+  runtime:
+    environment:
+      MODEL_SERVER_URL: http://launchpad-models:8000/v1
+
+networks:
+  shared-models:
+    external: true
+    name: ${SHARED_MODELS_NETWORK:-voicera-maya-shared}

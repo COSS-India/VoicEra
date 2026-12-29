@@ -6,7 +6,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, status
 
-from app.auth import get_current_user
+from app.auth import BOT_SERVICE_EMAIL, get_current_user
 from app.database_init import ROLE_ADMIN, ROLE_SUPER_ADMIN
 from app.models.schemas import (
     ProviderAuthResponse,
@@ -123,6 +123,9 @@ async def get_auth(
             provider,
             mask_secrets=_mask_for_user(current_user),
         )
+        # Only the voice runtime's service token falls back to the shared key.
+        if not stored and current_user.get("email") == BOT_SERVICE_EMAIL:
+            stored = auth_service.resolve_provider_auth(current_user["org_id"], provider)
     except Exception as exc:
         _catalog_http_error(exc)
         raise

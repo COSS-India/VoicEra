@@ -22,6 +22,11 @@ security = HTTPBearer()
 BOT_SERVICE_EMAIL = "bot@voicera.internal"
 
 
+def is_reserved_email(email: str) -> bool:
+    """Service identities: an account with this email could read shared provider keys."""
+    return email.strip().casefold() == BOT_SERVICE_EMAIL
+
+
 def _resolve_secret_key() -> str:
     if settings.SECRET_KEY:
         return settings.SECRET_KEY
