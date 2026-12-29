@@ -39,6 +39,7 @@ def test_one_language(code, name, script):
     assert f"Speak {name} for the whole call." in rule
     assert f"{name} in {script} script" in rule
     assert "Never write an Indian language in English (Latin) letters" in rule
+    assert "not repeat it in brackets" in rule
 
 
 def test_several_languages():

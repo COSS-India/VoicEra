@@ -49,7 +49,8 @@ _LEGACY = {"od": "or", "bh": "bhb"}
 _NO_LATIN = (
     "Write English words and names inside an Indian-language sentence in that "
     "language's script too. Never write an Indian language in English (Latin) "
-    "letters, even if these instructions or the caller do."
+    "letters, even if these instructions or the caller do. Say each word once: do "
+    "not repeat it in brackets or in another script."
 )
 
 
