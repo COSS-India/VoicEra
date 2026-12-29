@@ -145,6 +145,12 @@ class CallerSettings(ContractModel):
     hello_text: str = Field(min_length=1, pattern=r"\S", title="Default hello text")
     """Default line spoken for a hello-after-silence turn without audio or text."""
 
+    tts_model: str = Field(min_length=1, pattern=r"\S", title="TTS model")
+    """Sarvam voice model used to speak scripted text turns."""
+
+    tts_voice: str = Field(min_length=1, pattern=r"\S", title="TTS voice")
+    """Sarvam speaker voice used to speak scripted text turns."""
+
 
 class Thresholds(ContractModel):
     """Every threshold (thresholds.yaml)."""

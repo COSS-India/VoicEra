@@ -11,6 +11,8 @@ caller: # TC-4: how the scripted caller listens; starting values, check on stagi
   wait_for_last_answer: true # after the last line, hear the answer before hanging up
   hello_after_silence_s: 4.0 # how long the caller stays quiet before saying hello
   hello_text: "हॅलो?" # said when a hello turn has no clip or text of its own
+  tts_model: bulbul:v4-flash # Sarvam voice model for text lines
+  tts_voice: nilesh_mr_conversation # Sarvam Marathi speaker; v3 names such as shubh do not work with v4
 load:
   levels: [1, 5, 10, 20, 40] # S3-R1, decision 1: parallel calls at each level
   rounds_per_level: 3 # S3-R3: rounds run at each level

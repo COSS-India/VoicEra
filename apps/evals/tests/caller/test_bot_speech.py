@@ -30,6 +30,8 @@ def _settings(
         wait_for_last_answer=True,
         hello_after_silence_s=4.0,
         hello_text="हॅलो?",
+        tts_model="bulbul:v3",
+        tts_voice="shubh",
     )
 
 

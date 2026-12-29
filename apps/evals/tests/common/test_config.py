@@ -123,6 +123,14 @@ def test_committed_files_load() -> None:
         ),
         ("thresholds.yaml", '  hello_text: "हॅलो?"', '  hello_text: ""'),
         ("thresholds.yaml", '  hello_text: "हॅलो?"', '  hello_text: "  "'),
+        ("thresholds.yaml", "  tts_model: bulbul:v4-flash", '  tts_model: ""'),
+        ("thresholds.yaml", "  tts_model: bulbul:v4-flash", '  tts_model: "  "'),
+        ("thresholds.yaml", "  tts_voice: nilesh_mr_conversation", '  tts_voice: ""'),
+        (
+            "thresholds.yaml",
+            "  tts_voice: nilesh_mr_conversation",
+            '  tts_voice: "  "',
+        ),
     ],
     ids=[
         "unknown-top",
@@ -152,6 +160,10 @@ def test_committed_files_load() -> None:
         "caller-hello-silence-too-high",
         "caller-hello-text-empty",
         "caller-hello-text-blank",
+        "caller-tts-model-empty",
+        "caller-tts-model-blank",
+        "caller-tts-voice-empty",
+        "caller-tts-voice-blank",
     ],
 )
 def test_bad_file_is_rejected_with_its_name(
@@ -339,6 +351,8 @@ def test_committed_caller_settings() -> None:
     assert caller.wait_for_last_answer is True
     assert caller.hello_after_silence_s == 4.0
     assert caller.hello_text == "हॅलो?"
+    assert caller.tts_model == "bulbul:v4-flash"
+    assert caller.tts_voice == "nilesh_mr_conversation"
 
 
 @pytest.mark.parametrize(
@@ -356,6 +370,8 @@ def test_caller_settings_accepts_limits(
         wait_for_last_answer=True,
         hello_after_silence_s=hello_silence,
         hello_text="हॅलो?",
+        tts_model="bulbul:v3",
+        tts_voice="shubh",
     )
     assert settings.bot_stop_gap_s == gap
     assert settings.bot_speech_confidence == confidence
@@ -363,6 +379,8 @@ def test_caller_settings_accepts_limits(
     assert settings.wait_for_last_answer is True
     assert settings.hello_after_silence_s == hello_silence
     assert settings.hello_text == "हॅलो?"
+    assert settings.tts_model == "bulbul:v3"
+    assert settings.tts_voice == "shubh"
 
 
 def test_caller_settings_schema_has_form_metadata() -> None:
@@ -373,7 +391,13 @@ def test_caller_settings_schema_has_form_metadata() -> None:
         "bot_min_speech_s": (0.0, 1.0),
         "hello_after_silence_s": (0.5, 60.0),
     }
-    for name in (*bounds, "wait_for_last_answer", "hello_text"):
+    for name in (
+        *bounds,
+        "wait_for_last_answer",
+        "hello_text",
+        "tts_model",
+        "tts_voice",
+    ):
         field = props[name]
         assert isinstance(field.get("title"), str) and field["title"]
         assert isinstance(field.get("description"), str) and field["description"]
