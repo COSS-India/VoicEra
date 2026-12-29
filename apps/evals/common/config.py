@@ -129,6 +129,11 @@ class CallerSettings(ContractModel):
     )
     """Minimum voice-detector confidence required to count audio as agent speech."""
 
+    bot_min_speech_s: float = Field(
+        ge=0.0, le=1.0, title="Shortest sound that counts as speech (s)"
+    )
+    """Minimum consecutive speech duration required to count audio as an utterance."""
+
 
 class Thresholds(ContractModel):
     """Every threshold (thresholds.yaml)."""

@@ -7,7 +7,7 @@ import pytest
 from pipecat.frames.frames import InputAudioRawFrame
 
 from apps.evals.calibration.mock_target import tone
-from apps.evals.caller.bot_speech import BotSpeech
+from apps.evals.caller.bot_speech import BotSpeech, Utterance
 from apps.evals.caller.recorder import Recorder
 from apps.evals.common.config import CallerSettings
 from apps.evals.tests.caller.voice import voice
@@ -17,8 +17,19 @@ START = 100.0
 TOL = 0.1
 
 
-def _settings(gap: float = 0.8, confidence: float = 0.7) -> CallerSettings:
-    return CallerSettings(bot_stop_gap_s=gap, bot_speech_confidence=confidence)
+def _settings(
+    gap: float = 0.8, confidence: float = 0.7, min_speech: float = 0.1
+) -> CallerSettings:
+    return CallerSettings(
+        bot_stop_gap_s=gap,
+        bot_speech_confidence=confidence,
+        bot_min_speech_s=min_speech,
+    )
+
+
+def _latest(speech: BotSpeech) -> Utterance:
+    assert speech.utterances
+    return speech.utterances[-1]
 
 
 def _feed(
@@ -42,13 +53,17 @@ def _low_noise(seconds: float, rate: int = RATE) -> bytes:
     return rng.integers(-200, 200, size=round(seconds * rate), dtype="<i2").tobytes()
 
 
+def _blip(pad: int) -> bytes:
+    return b"\x00" * (pad * 2) + voice(0.06) + b"\x00" * (512 * 2)
+
+
 def test_no_audio_means_no_speech() -> None:
     rec = Recorder(rate=RATE, start=START)
     speech = BotSpeech(rec, _settings())
     speech.update()
-    assert speech.start is None
-    assert speech.end is None
-    assert not speech.stopped(now=5.0, since=0.0)
+    assert speech.utterances == []
+    assert speech.current(5.0) is None
+    assert not speech.stopped(now=5.0, asked_from=0.0, asked_to=0.0)
 
 
 def test_single_utterance_bounds() -> None:
@@ -56,8 +71,9 @@ def test_single_utterance_bounds() -> None:
     speech = BotSpeech(rec, _settings())
     _feed(rec, voice(1.0), at=0.5)
     speech.update()
-    assert speech.start == pytest.approx(0.5, abs=TOL)
-    assert speech.end == pytest.approx(1.5, abs=TOL)
+    utterance = _latest(speech)
+    assert utterance.start == pytest.approx(0.5, abs=TOL)
+    assert utterance.end == pytest.approx(1.5, abs=TOL)
 
 
 def test_stopped_advances_with_clock_without_more_audio() -> None:
@@ -65,9 +81,9 @@ def test_stopped_advances_with_clock_without_more_audio() -> None:
     speech = BotSpeech(rec, _settings())
     _feed(rec, voice(1.0), at=0.5)
     speech.update()
-    assert speech.end is not None
-    assert not speech.stopped(now=speech.end + 0.7, since=0.0)
-    assert speech.stopped(now=speech.end + 0.9, since=0.0)
+    end = _latest(speech).end
+    assert not speech.stopped(now=end + 0.7, asked_from=0.0, asked_to=0.0)
+    assert speech.stopped(now=end + 0.9, asked_from=0.0, asked_to=0.0)
 
 
 def test_stop_gap_comes_from_settings() -> None:
@@ -77,10 +93,9 @@ def test_stop_gap_comes_from_settings() -> None:
     _feed(rec, voice(1.0), at=0.5)
     short.update()
     long.update()
-    assert short.end is not None
-    now = short.end + 0.4
-    assert short.stopped(now=now, since=0.0)
-    assert not long.stopped(now=now, since=0.0)
+    now = _latest(short).end + 0.4
+    assert short.stopped(now=now, asked_from=0.0, asked_to=0.0)
+    assert not long.stopped(now=now, asked_from=0.0, asked_to=0.0)
 
 
 def test_since_ignores_earlier_speech_until_new_speech_arrives() -> None:
@@ -88,14 +103,14 @@ def test_since_ignores_earlier_speech_until_new_speech_arrives() -> None:
     speech = BotSpeech(rec, _settings())
     _feed(rec, voice(1.0), at=0.5)
     speech.update()
-    assert speech.end is not None
-    since = speech.end + 0.1
-    assert not speech.stopped(now=speech.end + 1.0, since=since)
+    end = _latest(speech).end
+    since = end + 0.1
+    assert not speech.stopped(now=end + 1.0, asked_from=since, asked_to=since)
 
     _feed(rec, voice(1.0), at=3.0)
     speech.update()
-    assert speech.end is not None
-    assert speech.stopped(now=speech.end + 0.9, since=since)
+    end = _latest(speech).end
+    assert speech.stopped(now=end + 0.9, asked_from=since, asked_to=since)
 
 
 def test_short_pause_stays_one_utterance() -> None:
@@ -103,15 +118,15 @@ def test_short_pause_stays_one_utterance() -> None:
     speech = BotSpeech(rec, _settings())
     _feed(rec, voice(1.0), at=0.5)
     speech.update()
-    first_start = speech.start
-    assert first_start is not None
-    assert speech.end is not None
-    assert not speech.stopped(now=1.8, since=0.0)
+    first_start = _latest(speech).start
+    assert not speech.stopped(now=1.8, asked_from=0.0, asked_to=0.0)
 
     _feed(rec, voice(1.0), at=1.9)
     speech.update()
-    assert speech.start == first_start
-    assert speech.end == pytest.approx(2.9, abs=TOL)
+    assert len(speech.utterances) == 1
+    utterance = _latest(speech)
+    assert utterance.start == first_start
+    assert utterance.end == pytest.approx(2.9, abs=TOL)
 
 
 def test_long_pause_starts_new_utterance() -> None:
@@ -119,14 +134,14 @@ def test_long_pause_starts_new_utterance() -> None:
     speech = BotSpeech(rec, _settings())
     _feed(rec, voice(1.0), at=0.5)
     speech.update()
-    first_start = speech.start
-    assert first_start is not None
+    first_start = _latest(speech).start
 
     _feed(rec, voice(1.0), at=3.0)
     speech.update()
-    assert speech.start != first_start
-    assert speech.start == pytest.approx(3.0, abs=TOL)
-    assert speech.end == pytest.approx(4.0, abs=TOL)
+    utterance = _latest(speech)
+    assert utterance.start != first_start
+    assert utterance.start == pytest.approx(3.0, abs=TOL)
+    assert utterance.end == pytest.approx(4.0, abs=TOL)
 
 
 def test_trailing_silence_does_not_move_end() -> None:
@@ -134,11 +149,11 @@ def test_trailing_silence_does_not_move_end() -> None:
     speech = BotSpeech(rec, _settings())
     _feed(rec, voice(1.0), at=0.5)
     speech.update()
-    assert speech.end == pytest.approx(1.5, abs=TOL)
+    assert _latest(speech).end == pytest.approx(1.5, abs=TOL)
 
     _feed(rec, b"\x00" * (RATE * 2), at=1.5)
     speech.update()
-    assert speech.end == pytest.approx(1.5, abs=TOL)
+    assert _latest(speech).end == pytest.approx(1.5, abs=TOL)
 
 
 def test_burst_uses_play_time() -> None:
@@ -146,10 +161,11 @@ def test_burst_uses_play_time() -> None:
     speech = BotSpeech(rec, _settings())
     _feed(rec, voice(2.0), at=0.5, step=0.0)
     speech.update()
-    assert speech.start == pytest.approx(0.5, abs=TOL)
-    assert speech.end == pytest.approx(2.5, abs=TOL)
-    assert not speech.stopped(now=2.6, since=0.0)
-    assert speech.stopped(now=3.4, since=0.0)
+    utterance = _latest(speech)
+    assert utterance.start == pytest.approx(0.5, abs=TOL)
+    assert utterance.end == pytest.approx(2.5, abs=TOL)
+    assert not speech.stopped(now=2.6, asked_from=0.0, asked_to=0.0)
+    assert speech.stopped(now=3.4, asked_from=0.0, asked_to=0.0)
 
 
 @pytest.mark.parametrize(
@@ -162,13 +178,13 @@ def test_non_speech_is_ignored_while_voice_is_heard(non_speech: bytes) -> None:
     quiet_speech = BotSpeech(quiet_rec, _settings())
     _feed(quiet_rec, non_speech, at=0.5)
     quiet_speech.update()
-    assert quiet_speech.start is None
+    assert quiet_speech.utterances == []
 
     voice_rec = Recorder(rate=RATE, start=START)
     voice_speech = BotSpeech(voice_rec, _settings())
     _feed(voice_rec, voice(1.0), at=0.5)
     voice_speech.update()
-    assert voice_speech.start is not None
+    assert voice_speech.utterances
 
 
 def test_quiet_voice_is_heard() -> None:
@@ -177,8 +193,9 @@ def test_quiet_voice_is_heard() -> None:
     speech = BotSpeech(rec, _settings())
     _feed(rec, quiet, at=0.5)
     speech.update()
-    assert speech.start == pytest.approx(0.5, abs=TOL)
-    assert speech.end == pytest.approx(1.5, abs=TOL)
+    utterance = _latest(speech)
+    assert utterance.start == pytest.approx(0.5, abs=TOL)
+    assert utterance.end == pytest.approx(1.5, abs=TOL)
 
 
 def test_confidence_threshold_is_applied() -> None:
@@ -188,8 +205,8 @@ def test_confidence_threshold_is_applied() -> None:
     _feed(rec, voice(1.0), at=0.5)
     strict.update()
     normal.update()
-    assert strict.start is None
-    assert normal.start is not None
+    assert strict.utterances == []
+    assert normal.utterances
 
 
 def test_odd_chunk_sizes_and_incremental_updates() -> None:
@@ -210,12 +227,12 @@ def test_odd_chunk_sizes_and_incremental_updates() -> None:
         speech_each.update()
     speech_once.update()
 
-    assert speech_40ms.start is not None
-    assert speech_40ms.end is not None
-    assert speech_once.start == pytest.approx(speech_40ms.start, abs=0.05)
-    assert speech_once.end == pytest.approx(speech_40ms.end, abs=0.05)
-    assert speech_each.start == speech_once.start
-    assert speech_each.end == speech_once.end
+    ref = _latest(speech_40ms)
+    once = _latest(speech_once)
+    each = _latest(speech_each)
+    assert once.start == pytest.approx(ref.start, abs=0.05)
+    assert once.end == pytest.approx(ref.end, abs=0.05)
+    assert each == once
 
 
 def test_8khz_works() -> None:
@@ -223,11 +240,140 @@ def test_8khz_works() -> None:
     speech = BotSpeech(rec, _settings())
     _feed(rec, voice(1.0, 8000), at=0.5)
     speech.update()
-    assert speech.start == pytest.approx(0.5, abs=TOL)
-    assert speech.end == pytest.approx(1.5, abs=TOL)
+    utterance = _latest(speech)
+    assert utterance.start == pytest.approx(0.5, abs=TOL)
+    assert utterance.end == pytest.approx(1.5, abs=TOL)
 
 
 def test_unsupported_rate_raises() -> None:
     rec = Recorder(rate=24000, start=START)
     with pytest.raises(ValueError, match="24000"):
         BotSpeech(rec, _settings())
+
+
+def test_old_tail_is_not_an_answer() -> None:
+    rec = Recorder(rate=RATE, start=START)
+    speech = BotSpeech(rec, _settings())
+    _feed(rec, voice(3.2), at=2.0)
+    speech.update()
+    assert not speech.stopped(now=6.1, asked_from=3.0, asked_to=5.0)
+    assert not speech.stopped(now=9.0, asked_from=3.0, asked_to=5.0)
+
+    _feed(rec, voice(1.0), at=9.5)
+    speech.update()
+    assert not speech.stopped(now=10.0, asked_from=3.0, asked_to=5.0)
+    assert speech.stopped(now=11.5, asked_from=3.0, asked_to=5.0)
+
+
+def test_answer_begun_before_our_line_ends_counts() -> None:
+    rec = Recorder(rate=RATE, start=START)
+    speech = BotSpeech(rec, _settings())
+    _feed(rec, voice(2.0), at=2.7)
+    speech.update()
+    assert speech.stopped(now=5.6, asked_from=1.0, asked_to=3.0)
+
+
+def test_reply_cut_short_inside_our_line_is_not_an_answer() -> None:
+    rec = Recorder(rate=RATE, start=START)
+    speech = BotSpeech(rec, _settings())
+    _feed(rec, voice(1.0), at=2.0)
+    speech.update()
+    assert not speech.stopped(now=4.1, asked_from=1.0, asked_to=4.0)
+
+
+def test_greeting_stops_after_gap() -> None:
+    rec = Recorder(rate=RATE, start=START)
+    speech = BotSpeech(rec, _settings())
+    _feed(rec, voice(1.0), at=0.0)
+    speech.update()
+    assert speech.stopped(now=_latest(speech).end + 0.9, asked_from=0.0, asked_to=0.0)
+
+
+def test_burst_holding_two_utterances() -> None:
+    rec = Recorder(rate=RATE, start=START)
+    speech = BotSpeech(rec, _settings())
+    pcm = voice(4.0) + b"\x00" * (RATE * 2) + voice(3.0)
+    _feed(rec, pcm, at=0.0, step=0.02)
+    speech.update()
+
+    assert len(speech.utterances) == 2
+    first = speech.current(2.0)
+    second = speech.current(6.0)
+    assert first is not None
+    assert first.start == pytest.approx(0.0, abs=TOL)
+    assert first.end == pytest.approx(4.0, abs=TOL)
+    assert second is not None
+    assert second.start == pytest.approx(5.0, abs=TOL)
+    assert second.end == pytest.approx(8.0, abs=TOL)
+    assert speech.stopped(now=4.9, asked_from=0.0, asked_to=0.0)
+    assert not speech.stopped(now=6.0, asked_from=0.0, asked_to=0.0)
+
+
+def test_blip_is_ignored_when_min_speech_is_set() -> None:
+    heard_unfiltered = False
+    for pad in (0, 128, 256, 384):
+        rec = Recorder(rate=RATE, start=START)
+        filtered = BotSpeech(rec, _settings())
+        unfiltered = BotSpeech(rec, _settings(min_speech=0.0))
+        _feed(rec, _blip(pad), at=0.5)
+        filtered.update()
+        unfiltered.update()
+        assert filtered.utterances == []
+        heard_unfiltered = heard_unfiltered or bool(unfiltered.utterances)
+    assert heard_unfiltered
+
+
+def test_short_word_is_heard() -> None:
+    rec = Recorder(rate=RATE, start=START)
+    speech = BotSpeech(rec, _settings())
+    _feed(rec, voice(0.3), at=0.5)
+    speech.update()
+    assert len(speech.utterances) == 1
+    utterance = speech.utterances[0]
+    assert utterance.start == pytest.approx(0.5, abs=TOL)
+    assert utterance.end == pytest.approx(0.8, abs=TOL)
+
+
+def test_blip_after_finished_answer_does_not_create_utterance() -> None:
+    heard_unfiltered = False
+    for pad in (0, 128, 256, 384):
+        rec = Recorder(rate=RATE, start=START)
+        filtered = BotSpeech(rec, _settings())
+        unfiltered = BotSpeech(rec, _settings(min_speech=0.0))
+        _feed(rec, voice(1.0), at=0.5)
+        filtered.update()
+        unfiltered.update()
+        _feed(rec, _blip(pad), at=3.0)
+        filtered.update()
+        unfiltered.update()
+        assert len(filtered.utterances) == 1
+        assert filtered.utterances[0].start == pytest.approx(0.5, abs=TOL)
+        assert filtered.utterances[0].end == pytest.approx(1.5, abs=TOL)
+        heard_unfiltered = heard_unfiltered or _latest(unfiltered).start > 2.9
+    assert heard_unfiltered
+
+
+def test_separate_blips_do_not_add_up_to_speech() -> None:
+    for pad in (0, 128, 256, 384):
+        rec = Recorder(rate=RATE, start=START)
+        speech = BotSpeech(rec, _settings())
+        blip = _blip(pad)
+        for i in range(4):
+            _feed(rec, blip, at=0.5 + i * 0.3)
+        speech.update()
+        assert speech.utterances == []
+
+
+def test_broken_detector_raises_runtime_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rec = Recorder(rate=RATE, start=START)
+    speech = BotSpeech(rec, _settings())
+
+    def boom(*args: object, **kwargs: object) -> object:
+        raise OSError("model broken")
+
+    monkeypatch.setattr(speech._vad, "_model", boom)
+    _feed(rec, voice(0.2), at=0.5)
+    with pytest.raises(RuntimeError, match="speech detector"):
+        speech.update()

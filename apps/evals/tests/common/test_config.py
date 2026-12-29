@@ -92,6 +92,16 @@ def test_committed_files_load() -> None:
         ),
         (
             "thresholds.yaml",
+            "  bot_min_speech_s: 0.1",
+            "  bot_min_speech_s: -0.1",
+        ),
+        (
+            "thresholds.yaml",
+            "  bot_min_speech_s: 0.1",
+            "  bot_min_speech_s: 1.1",
+        ),
+        (
+            "thresholds.yaml",
             "  bot_stop_gap_s: 0.8",
             "  bot_stop_gap_s: 0.8\n  bogus: 1",
         ),
@@ -116,6 +126,8 @@ def test_committed_files_load() -> None:
         "caller-gap-too-high",
         "caller-confidence-too-low",
         "caller-confidence-too-high",
+        "caller-min-speech-too-low",
+        "caller-min-speech-too-high",
         "unknown-caller-key",
         "missing-caller-key",
     ],
@@ -301,17 +313,25 @@ def test_committed_caller_settings() -> None:
     caller = load_config().thresholds.caller
     assert caller.bot_stop_gap_s == 0.8
     assert caller.bot_speech_confidence == 0.7
+    assert caller.bot_min_speech_s == 0.1
 
 
 @pytest.mark.parametrize(
-    ("gap", "confidence"),
-    [(0.2, 0.1), (2.0, 1.0)],
+    ("gap", "confidence", "min_speech"),
+    [(0.2, 0.1, 0.0), (2.0, 1.0, 1.0)],
     ids=["min", "max"],
 )
-def test_caller_settings_accepts_limits(gap: float, confidence: float) -> None:
-    settings = CallerSettings(bot_stop_gap_s=gap, bot_speech_confidence=confidence)
+def test_caller_settings_accepts_limits(
+    gap: float, confidence: float, min_speech: float
+) -> None:
+    settings = CallerSettings(
+        bot_stop_gap_s=gap,
+        bot_speech_confidence=confidence,
+        bot_min_speech_s=min_speech,
+    )
     assert settings.bot_stop_gap_s == gap
     assert settings.bot_speech_confidence == confidence
+    assert settings.bot_min_speech_s == min_speech
 
 
 def test_caller_settings_schema_has_form_metadata() -> None:
@@ -319,6 +339,7 @@ def test_caller_settings_schema_has_form_metadata() -> None:
     bounds = {
         "bot_stop_gap_s": (0.2, 2.0),
         "bot_speech_confidence": (0.1, 1.0),
+        "bot_min_speech_s": (0.0, 1.0),
     }
     for name, (low, high) in bounds.items():
         field = props[name]
