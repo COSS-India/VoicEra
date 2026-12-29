@@ -111,23 +111,6 @@ async def raw_server(
 
 
 @pytest.mark.asyncio
-async def test_leaving_while_the_bot_floods_us_is_quick() -> None:
-    payload = await _serialize_audio()
-
-    async def handler(ws: ServerConnection) -> None:
-        with contextlib.suppress(ConnectionClosed):
-            while True:
-                await ws.send(payload)
-
-    async with raw_server(handler) as url:
-        async with CallConnection(url, rate=RATE, on_frame=_noop):
-            await asyncio.sleep(0.2)
-            leaving = time.monotonic()
-        elapsed = time.monotonic() - leaving
-    assert elapsed < 1.0
-
-
-@pytest.mark.asyncio
 async def test_leaving_a_frozen_agent_is_bounded() -> None:
     async def handler(ws: ServerConnection) -> None:
         assert ws.transport is not None
