@@ -10,6 +10,8 @@ from __future__ import annotations
 from collections.abc import AsyncGenerator
 from typing import Any
 
+import numpy as np
+import soxr
 from loguru import logger
 from openai import AsyncOpenAI, BadRequestError
 from pipecat.frames.frames import ErrorFrame, Frame, TTSAudioRawFrame
@@ -127,6 +129,34 @@ class StreamingWavDecoder:
             offset = payload_start + padded
 
 
+class SentenceResampler:
+    """Resample one sentence to the call's rate, however slowly its audio arrives.
+
+    Pipecat's transport resampler resets itself when pieces are more than 0.2 s
+    apart. Bodhan delivers half a second of audio about every 0.37 s, so it reset
+    on each piece, dropping ~19 ms of speech (~87 ms on 8 kHz phone calls) with a
+    click. One of these per sentence keeps its state until ``finish()``.
+    """
+
+    def __init__(self, in_rate: int, out_rate: int) -> None:
+        self._stream = (
+            None
+            if in_rate == out_rate
+            else soxr.ResampleStream(in_rate, out_rate, 1, dtype="int16", quality="HQ")
+        )
+
+    def feed(self, pcm: bytes) -> bytes:
+        if self._stream is None or not pcm:
+            return pcm
+        return self._stream.resample_chunk(np.frombuffer(pcm, dtype=np.int16)).tobytes()
+
+    def finish(self) -> bytes:
+        """The end of the sentence, which the filter is still holding."""
+        if self._stream is None:
+            return b""
+        return self._stream.resample_chunk(np.empty(0, dtype=np.int16), last=True).tobytes()
+
+
 class BodhanTTSService(TTSService):
     """Stream PCM from Bodhan IndicSpeak-v2 ``POST /v1/audio/speech``."""
 
@@ -161,6 +191,8 @@ class BodhanTTSService(TTSService):
             **kwargs,
         )
 
+        # The call's rate (16 kHz browser, 8 kHz phone); known at setup.
+        self._output_rate = rate
         self._client = AsyncOpenAI(api_key=key, base_url=API_BASE_URL)
         self._model = model
         self._voice = voice.strip()
@@ -181,6 +213,10 @@ class BodhanTTSService(TTSService):
             self._style,
             self._pace,
         )
+
+    async def setup(self, setup) -> None:
+        await super().setup(setup)
+        self._output_rate = setup.audio_out_sample_rate or self.sample_rate
 
     def can_generate_metrics(self) -> bool:
         return True
@@ -251,6 +287,7 @@ class BodhanTTSService(TTSService):
                     return
 
                 decoder = StreamingWavDecoder()
+                resampler = SentenceResampler(self.sample_rate, self._output_rate)
                 await self.start_tts_usage_metrics(text)
 
                 async for chunk in response.iter_bytes(self.chunk_size):
@@ -272,16 +309,18 @@ class BodhanTTSService(TTSService):
                             decoder.sample_rate,
                             self.sample_rate,
                         )
+                    pcm = resampler.feed(pcm)
                     if pcm:
                         await self.stop_ttfb_metrics()
                         yield TTSAudioRawFrame(
                             pcm,
-                            self.sample_rate,
+                            self._output_rate,
                             1,
                             context_id=context_id,
                         )
 
-                tail = decoder.flush()
+                # A leftover single byte is half a sample: nothing to play.
+                tail = resampler.finish()
                 if not decoder.header_complete:
                     yield ErrorFrame(error="Bodhan TTS WAV stream ended before the header")
                     return
@@ -289,7 +328,7 @@ class BodhanTTSService(TTSService):
                     await self.stop_ttfb_metrics()
                     yield TTSAudioRawFrame(
                         tail,
-                        self.sample_rate,
+                        self._output_rate,
                         1,
                         context_id=context_id,
                     )
