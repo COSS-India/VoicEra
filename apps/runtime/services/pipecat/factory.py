@@ -42,6 +42,7 @@ from apps.runtime.services.pipecat.call_ending import configure_call_ending
 from apps.runtime.services.pipecat.config import PipelineConfig
 from apps.runtime.services.pipecat.metrics.writer import CallMetricsWriter
 from apps.runtime.services.pipecat.observer_filter import install as install_observer_filter
+from apps.runtime.services.pipecat.reply_language import with_reply_language
 from apps.runtime.services.pipecat.smart_turn import default_stop_strategies
 from apps.runtime.services.pipecat.vad import (
     VadProfileSwitcher,
@@ -121,6 +122,7 @@ def build_pipeline_components(
     )
 
     messages: list[dict[str, str]] = []
+    system_prompt = with_reply_language(system_prompt, agent)
     if system_prompt:
         messages.append({"role": "system", "content": system_prompt})
     context = LLMContext(messages)
