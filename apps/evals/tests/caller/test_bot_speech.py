@@ -28,6 +28,8 @@ def _settings(
         bot_speech_confidence=confidence,
         bot_min_speech_s=min_speech,
         wait_for_last_answer=True,
+        hello_after_silence_s=4.0,
+        hello_text="हॅलो?",
     )
 
 
@@ -507,3 +509,22 @@ def test_speaking_for_stops_after_interruption() -> None:
     speech.update()
     assert speech.speaking_for(1.5, since=0.0) == pytest.approx(1.5, abs=TOL)
     assert speech.speaking_for(2.3, since=0.0) is None
+
+
+def test_quiet_for_tracks_silence_since_speech_or_since() -> None:
+    rec = Recorder(rate=RATE, start=START)
+    speech = BotSpeech(rec, _settings())
+    assert speech.quiet_for(2.0, since=0.0) == 2.0
+
+    _feed(rec, voice(1.0), at=1.0)
+    speech.update()
+    assert speech.quiet_for(4.0, since=0.0) == pytest.approx(2.0, abs=TOL)
+    assert speech.quiet_for(4.0, since=3.0) == pytest.approx(1.0, abs=TOL)
+
+
+def test_quiet_for_non_positive_while_burst_still_playing() -> None:
+    rec = Recorder(rate=RATE, start=START)
+    speech = BotSpeech(rec, _settings())
+    _feed(rec, voice(4.0), at=0.0, step=0.0)
+    speech.update()
+    assert speech.quiet_for(1.0, since=0.0) <= 0.0

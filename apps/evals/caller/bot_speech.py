@@ -158,3 +158,8 @@ class BotSpeech:
             return None
         elapsed = now - max(u.start, since)
         return elapsed if elapsed >= 0 else None
+
+    def quiet_for(self, now: float, *, since: float) -> float:
+        """Return seconds quiet since ``since`` and the last agent utterance."""
+        end = self.utterances[-1].end if self.utterances else since
+        return now - max(end, since)
