@@ -41,7 +41,7 @@ def test_stt_unknown_provider_settings_is_404():
 
 def test_stt_list_and_setting_ok():
     with patch(
-        "app.routers.configuration.auth_service.list_configured_providers",
+        "app.routers.configuration.auth_service.available_providers",
         return_value=["deepgram", "sarvam"],
     ):
         listed = client.get("/api/v1/configuration/stt", params={"languages": "hi"})
@@ -81,7 +81,7 @@ def test_stt_list_and_setting_ok():
 
 def test_tts_setting_includes_scoped_tree():
     with patch(
-        "app.routers.configuration.auth_service.list_configured_providers",
+        "app.routers.configuration.auth_service.available_providers",
         return_value=[],
     ):
         response = client.get("/api/v1/configuration/tts/setting/sarvam")
@@ -100,7 +100,7 @@ def test_tts_setting_includes_scoped_tree():
 
 def test_llm_and_telephony_authenticated_flag():
     with patch(
-        "app.routers.configuration.auth_service.list_configured_providers",
+        "app.routers.configuration.auth_service.available_providers",
         return_value=["openai", "plivo"],
     ):
         llm = client.get("/api/v1/configuration/llm")
@@ -127,7 +127,7 @@ def test_local_authenticated_from_model_server_probe():
     register_local("indic_orpheus", ORPHEUS_ID)
     with (
         patch(
-            "app.routers.configuration.auth_service.list_configured_providers",
+            "app.routers.configuration.auth_service.available_providers",
             return_value=[],
         ),
         patch(
@@ -140,38 +140,36 @@ def test_local_authenticated_from_model_server_probe():
         nemotron = client.get("/api/v1/configuration/stt/setting/indic_nemotron")
         orpheus = client.get("/api/v1/configuration/tts/setting/indic_orpheus")
     assert stt.status_code == 200
-    assert stt.json()["indic_nemotron"]["authenticated"] is True
-    assert tts.json()["indic_orpheus"]["authenticated"] is True
+    # Self-hosted speech is not offered on Launchpad, even while it is deployed.
+    assert "indic_nemotron" not in stt.json()
+    assert "indic_orpheus" not in tts.json()
     assert nemotron.json()["authenticated"] is True
     assert orpheus.json()["authenticated"] is True
     assert stt.json()["sarvam"]["authenticated"] is False
 
 
-def test_local_authenticated_false_when_model_missing():
+def test_bodhan_and_gemma_are_offered():
+    from apps.providers.local.gemma4.catalog import GATEWAY_MODEL_ID as GEMMA_ID
     from apps.providers.availability import register_local
-    from apps.providers.local.indic_nemotron.catalog import (
-        GATEWAY_MODEL_ID as NEMO_ID,
-    )
-    from apps.providers.local.indic_orpheus.catalog import (
-        GATEWAY_MODEL_ID as ORPHEUS_ID,
-    )
 
-    register_local("indic_nemotron", NEMO_ID)
-    register_local("indic_orpheus", ORPHEUS_ID)
-    with (
-        patch(
-            "app.routers.configuration.auth_service.list_configured_providers",
-            return_value=[],
-        ),
-        patch(
-            "apps.providers.availability._deployed_ids",
-            return_value=frozenset({"indic-conformer"}),
-        ),
-    ):
-        stt = client.get("/api/v1/configuration/stt")
-        tts = client.get("/api/v1/configuration/tts")
-    assert stt.json()["indic_nemotron"]["authenticated"] is False
-    assert tts.json()["indic_orpheus"]["authenticated"] is False
+    register_local("gemma4", GEMMA_ID)
+    for deployed in (True, False):
+        with (
+            patch(
+                "app.routers.configuration.auth_service.available_providers",
+                return_value=["bodhan"],
+            ),
+            patch(
+                "apps.providers.availability._deployed_ids",
+                return_value=frozenset({GEMMA_ID} if deployed else ()),
+            ),
+        ):
+            stt = client.get("/api/v1/configuration/stt").json()
+            tts = client.get("/api/v1/configuration/tts").json()
+            llm = client.get("/api/v1/configuration/llm").json()
+        assert stt["bodhan"]["authenticated"] is True
+        assert tts["bodhan"]["authenticated"] is True
+        assert llm["gemma4"]["authenticated"] is deployed
 
 
 def test_lid_availability_reports_slot():

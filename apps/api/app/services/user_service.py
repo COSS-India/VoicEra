@@ -7,7 +7,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from app.auth import create_access_token, get_password_hash, verify_password
+from app.auth import create_access_token, get_password_hash, is_reserved_email, verify_password
 from app.config import settings
 from app.database import get_database
 from app.database_init import ROLE_MEMBER, ROLE_SUPER_ADMIN
@@ -156,6 +156,8 @@ def sign_up_user(user_data: UserCreate) -> dict[str, Any]:
     account can belong to many organisations.
     """
     try:
+        if is_reserved_email(user_data.email):
+            return {"status": "fail", "message": "This email address can't be used"}
         db = get_database()
         users = db["Users"]
         memberships = db["Memberships"]

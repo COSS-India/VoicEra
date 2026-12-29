@@ -6,7 +6,7 @@ import logging
 from datetime import datetime, timezone
 from typing import Any
 
-from app.auth import get_password_hash, verify_password
+from app.auth import get_password_hash, is_reserved_email, verify_password
 from app.database import get_database
 from app.database_init import ROLE_ADMIN, ROLE_MEMBER, ROLE_SUPER_ADMIN
 from app.models.schemas import AssignAdminRequest, MemberInvite, RemoveMemberRequest
@@ -68,6 +68,8 @@ def invite_member(
                 "status": "fail",
                 "message": "Only admins and super admins can invite members",
             }
+        if is_reserved_email(invite.email):
+            return {"status": "fail", "message": "This email address can't be used"}
 
         if not org_service.get_organisation(org_id):
             return {"status": "fail", "message": "Organization not found"}
@@ -138,6 +140,8 @@ def join_organisation(
 ) -> dict[str, Any]:
     """Public self-serve join: create account or verify existing password, add member role."""
     try:
+        if is_reserved_email(email):
+            return {"status": "fail", "message": "This email address can't be used"}
         if not org_service.get_organisation(org_id):
             return {"status": "fail", "message": "Organization not found"}
 

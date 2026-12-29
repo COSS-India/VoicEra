@@ -50,9 +50,9 @@ def _no_such_key() -> ClientError:
 
 def _patch_configured_sarvam() -> tuple:
     return (
-        patch(f"{_SVC}.auth_service.list_configured_providers", return_value=["sarvam"]),
+        patch(f"{_SVC}.auth_service.available_providers", return_value=["sarvam"]),
         patch(
-            f"{_SVC}.auth_service.get_provider_auth",
+            f"{_SVC}.auth_service.resolve_provider_auth",
             return_value={"auth": {"api_key": "secret-key"}},
         ),
     )
@@ -189,7 +189,7 @@ def test_voice_is_supported_false_for_unrecognized_language_code():
 
 def test_resolve_config_raises_not_configured_when_provider_missing():
     # Arrange
-    with patch(f"{_SVC}.auth_service.list_configured_providers", return_value=[]):
+    with patch(f"{_SVC}.auth_service.available_providers", return_value=[]):
         # Act
         with pytest.raises(TtsPreviewError) as exc_info:
             _run(resolve_config("org-1", _SARVAM))
@@ -219,8 +219,8 @@ def test_resolve_config_accepts_bhashini_parler_only_credentials():
     )
     auth = {"api_key": "k", "auth_token": "parler-token", "function_id": "parler-fn"}
     with (
-        patch(f"{_SVC}.auth_service.list_configured_providers", return_value=["bhashini"]),
-        patch(f"{_SVC}.auth_service.get_provider_auth", return_value={"auth": auth}),
+        patch(f"{_SVC}.auth_service.available_providers", return_value=["bhashini"]),
+        patch(f"{_SVC}.auth_service.resolve_provider_auth", return_value={"auth": auth}),
     ):
         cfg = _run(resolve_config("org-1", blob))
 
@@ -236,8 +236,8 @@ def test_resolve_config_accepts_local_provider_served_by_model_server():
     register_local("indic_orpheus", GATEWAY_MODEL_ID)
     blob = validate_request({"provider": "indic_orpheus"}, "hi", "hello")
     with (
-        patch(f"{_SVC}.auth_service.list_configured_providers", return_value=[]),
-        patch(f"{_SVC}.auth_service.get_provider_auth", return_value=None),
+        patch(f"{_SVC}.auth_service.available_providers", return_value=[]),
+        patch(f"{_SVC}.auth_service.resolve_provider_auth", return_value=None),
         patch("apps.providers.availability._deployed_ids", return_value=frozenset({GATEWAY_MODEL_ID})),
     ):
         cfg = _run(resolve_config("org-1", blob))
@@ -248,8 +248,8 @@ def test_resolve_config_accepts_local_provider_served_by_model_server():
 def test_resolve_config_incomplete_stored_credentials_is_not_configured():
     # Missing api_key in storage is a credentials problem, not the voice settings.
     with (
-        patch(f"{_SVC}.auth_service.list_configured_providers", return_value=["sarvam"]),
-        patch(f"{_SVC}.auth_service.get_provider_auth", return_value={"auth": {}}),
+        patch(f"{_SVC}.auth_service.available_providers", return_value=["sarvam"]),
+        patch(f"{_SVC}.auth_service.resolve_provider_auth", return_value={"auth": {}}),
     ):
         with pytest.raises(TtsPreviewError) as exc_info:
             _run(resolve_config("org-1", _SARVAM))

@@ -99,6 +99,18 @@ class Settings(BaseSettings):
         default=10,
         description="Default max concurrent calls per organisation",
     )
+    # Shared provider keys (see auth_service, "shared provider keys").
+    DEFAULT_PROVIDERS_ORG_ID: str = Field(
+        default="",
+        description=(
+            "Organisation whose Integrations keys are shared with every organisation "
+            "that has none of its own. Blank = off."
+        ),
+    )
+    DEFAULT_PROVIDERS: str = Field(
+        default="",
+        description="Comma-separated speech/LLM providers to share, e.g. bodhan (never telephony).",
+    )
     TRANSLATE_RATE_LIMIT_PER_MIN: int = Field(
         default=20,
         description="Max uncached transcript translations per organisation per minute",
