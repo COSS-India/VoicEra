@@ -27,6 +27,7 @@ def _settings(
         bot_stop_gap_s=gap,
         bot_speech_confidence=confidence,
         bot_min_speech_s=min_speech,
+        wait_for_last_answer=True,
     )
 
 

@@ -134,6 +134,9 @@ class CallerSettings(ContractModel):
     )
     """Minimum consecutive speech duration required to count audio as an utterance."""
 
+    wait_for_last_answer: bool = Field(title="Wait for the answer to the last line")
+    """Whether to wait for the agent to finish answering the final scripted line."""
+
 
 class Thresholds(ContractModel):
     """Every threshold (thresholds.yaml)."""

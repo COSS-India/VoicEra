@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
+import io
+import itertools
+import json
 import threading
 import wave
 from collections.abc import Callable
@@ -10,20 +14,34 @@ from typing import Any
 
 import numpy as np
 import pytest
+from pipecat.frames.frames import InputAudioRawFrame
 
+from apps.evals.calibration.mock_target import MockBehaviour, MockTarget
 from apps.evals.caller import bot_speech, scripted
 from apps.evals.caller.bot_speech import BotSpeech, load_vad
+from apps.evals.caller.client import FRAME_SAMPLES, CallClosed
+from apps.evals.caller.place_call import place_call
 from apps.evals.caller.recorder import Recorder
 from apps.evals.caller.scripted import ScriptedCaller
 from apps.evals.common.config import CallerSettings
 from apps.evals.contracts import Scenario
-from apps.evals.tests.caller.place_call_helpers import load_scenario
+from apps.evals.tests.caller.place_call_helpers import (
+    RUN_ID,
+    SetupOpts,
+    assert_three_files,
+    load_scenario,
+    make_setup,
+    ws_base,
+)
 from apps.evals.tests.caller.voice import voice
 
 pytestmark = pytest.mark.asyncio
 
 RATE = 16000
 START = 100.0
+TOL = 0.15
+_FRAME_BYTES = FRAME_SAMPLES * 2
+_CHUNK_S = 0.04
 
 
 def _settings(
@@ -31,11 +49,13 @@ def _settings(
     gap: float = 0.8,
     confidence: float = 0.7,
     min_speech: float = 0.1,
+    wait_for_last_answer: bool = True,
 ) -> CallerSettings:
     return CallerSettings(
         bot_stop_gap_s=gap,
         bot_speech_confidence=confidence,
         bot_min_speech_s=min_speech,
+        wait_for_last_answer=wait_for_last_answer,
     )
 
 
@@ -65,6 +85,77 @@ def _scenario(turns: list[dict[str, Any]], **updates: Any) -> Scenario:
     return Scenario.model_validate(data)
 
 
+def _speech_spans(frames_jsonl: bytes) -> list[tuple[float, float]]:
+    sent = [
+        ln
+        for raw in frames_jsonl.decode("utf-8").splitlines()
+        if (ln := json.loads(raw)).get("dir") == "sent"
+    ]
+    return [
+        (
+            float(g[0]["t"]),
+            float(g[-1]["t"]) + int(g[-1]["samples"]) / int(g[-1]["rate"]),
+        )
+        for ok, grp in itertools.groupby(sent, key=lambda ln: ln.get("speech") is True)
+        if ok and (g := list(grp))
+    ]
+
+
+def _read_wav_pcm(wav_bytes: bytes) -> bytes:
+    with wave.open(io.BytesIO(wav_bytes), "rb") as wav:
+        return wav.readframes(wav.getnframes())
+
+
+def _is_loud(pcm: bytes) -> bool:
+    if len(pcm) < 2:
+        return False
+    samples = np.frombuffer(pcm[: len(pcm) & ~1], dtype="<i2")
+    return bool(samples.size and int(np.max(np.abs(samples))) > 327)
+
+
+class FakeCall:
+    """Fake CallConnection with a deterministic frame clock and scheduled bot audio."""
+
+    _start = START
+
+    def __init__(
+        self,
+        recorder: Recorder,
+        schedule: list[tuple[float, bytes]],
+        *,
+        ends_at: float = 30.0,
+    ) -> None:
+        self._recorder, self._rate, self._ends_at = recorder, recorder.rate, ends_at
+        self.t, self.frames_sent, self._cursor = 0.0, 0, 0
+        step = round(self._rate * _CHUNK_S) * 2
+        dt = step / (2 * self._rate)
+        self._chunks = sorted(
+            (
+                (start_s + idx * dt, pcm[off : off + step])
+                for start_s, pcm in schedule
+                for idx, off in enumerate(range(0, len(pcm), step))
+            ),
+            key=lambda item: item[0],
+        )
+
+    async def send_frame(self, pcm: bytes) -> float:
+        assert len(pcm) == _FRAME_BYTES
+        await asyncio.sleep(0)
+        self.t += FRAME_SAMPLES / self._rate
+        while (
+            self._cursor < len(self._chunks) and self._chunks[self._cursor][0] <= self.t
+        ):
+            chunk_t, chunk = self._chunks[self._cursor]
+            self._recorder.received(
+                InputAudioRawFrame(chunk, self._rate, 1), self._start + chunk_t
+            )
+            self._cursor += 1
+        if self.t > self._ends_at:
+            raise CallClosed("call closed")
+        self.frames_sent += 1
+        return self._start + self.t
+
+
 async def _prepare(
     tmp_path: Path,
     clips: dict[str, bytes],
@@ -79,8 +170,19 @@ async def _prepare(
         scenario,
         audio_root=tmp_path,
         rate=RATE,
-        settings=settings or _settings(),
+        settings=settings or _settings(wait_for_last_answer=False),
     )
+
+
+async def _run_call(
+    caller: ScriptedCaller,
+    schedule: list[tuple[float, bytes]] | None = None,
+) -> tuple[FakeCall, dict[str, bytes], list[tuple[float, float]]]:
+    rec = Recorder(rate=RATE, start=START)
+    call = FakeCall(rec, schedule or [])
+    assert await caller.talk(call, rec) == "scenario_end"  # type: ignore[arg-type]
+    blobs = rec.close()
+    return call, blobs, _speech_spans(blobs["frames.jsonl"])
 
 
 def _bad_symlink(root: Path, outside: Path) -> str:
@@ -192,13 +294,133 @@ async def test_prepare_loads_silero_off_loop_and_talk_does_not_load(
         return real_load(rate)
 
     monkeypatch.setattr(scripted, "load_vad", spy_load)
-    await _prepare(
+    caller = await _prepare(
         tmp_path,
         {"line.wav": voice(0.5)},
-        settings=_settings(),
+        settings=_settings(wait_for_last_answer=False),
     )
     assert load_tids
     assert all(tid != loop_tid for tid in load_tids)
+
+    def boom(rate: int) -> Any:
+        raise AssertionError(f"talk must not call load_vad({rate})")
+
+    monkeypatch.setattr(scripted, "load_vad", boom)
+    monkeypatch.setattr(bot_speech, "load_vad", boom)
+
+    rec = Recorder(rate=RATE, start=START)
+    call = FakeCall(rec, [(0.0, voice(0.5))])
+    assert await caller.talk(call, rec) == "scenario_end"  # type: ignore[arg-type]
+    assert len(_speech_spans(rec.close()["frames.jsonl"])) == 1
+
+
+async def test_first_line_waits_for_greeting_stop(tmp_path: Path) -> None:
+    caller = await _prepare(tmp_path, {"line1.wav": voice(0.5)})
+    _, _, spans = await _run_call(caller, [(0.0, voice(1.0))])
+    assert len(spans) == 1
+    assert spans[0][0] == pytest.approx(1.8, abs=TOL)
+
+
+async def test_two_lines_wait_for_answer(tmp_path: Path) -> None:
+    # Greeting 0.0..1.0 -> line1 ~1.8..2.3 -> answer 3.3..4.3 -> line2 ~5.1.
+    caller = await _prepare(
+        tmp_path, {"line1.wav": voice(0.5), "line2.wav": voice(0.5)}
+    )
+    _, _, spans = await _run_call(caller, [(0.0, voice(1.0)), (3.3, voice(1.0))])
+    assert len(spans) == 2
+    assert spans[0][0] == pytest.approx(1.8, abs=TOL)
+    assert spans[1][0] == pytest.approx(5.1, abs=TOL)
+
+
+async def test_old_speech_is_not_treated_as_answer(tmp_path: Path) -> None:
+    # Old speech 0.5..3.5 overlaps line1 (2.2..3.2) and ends 0.3 s after it.
+    # Real answer 6.0..7.0 -> line2 starts at ~7.8.
+    caller = await _prepare(
+        tmp_path,
+        {"line1.wav": voice(1.0), "line2.wav": voice(0.5)},
+        turns=[_turn("line1.wav", start={"at_s": 2.2}), _turn("line2.wav")],
+    )
+    _, _, spans = await _run_call(caller, [(0.5, voice(3.0)), (6.0, voice(1.0))])
+    assert len(spans) == 2
+    assert spans[0][0] == pytest.approx(2.2, abs=TOL)
+    assert spans[1][0] == pytest.approx(7.8, abs=TOL)
+
+
+async def test_reply_inside_our_line_is_not_an_answer(tmp_path: Path) -> None:
+    # Agent reply 1.5..2.0 starts and ends inside line1 (1.0..3.0).
+    # Real answer 5.0..6.0 -> line2 starts at ~6.8, not ~3.0.
+    caller = await _prepare(
+        tmp_path,
+        {"line1.wav": voice(2.0), "line2.wav": voice(0.5)},
+        turns=[_turn("line1.wav", start={"at_s": 1.0}), _turn("line2.wav")],
+    )
+    _, _, spans = await _run_call(caller, [(1.5, voice(0.5)), (5.0, voice(1.0))])
+    assert len(spans) == 2
+    assert spans[0][0] == pytest.approx(1.0, abs=TOL)
+    assert spans[1][0] == pytest.approx(6.8, abs=TOL)
+
+
+async def test_at_s_future_and_already_past(tmp_path: Path) -> None:
+    clip1 = voice(0.6)
+    clip2 = voice(1.2)[round(0.6 * RATE) * 2 :]
+    caller = await _prepare(
+        tmp_path,
+        {"line1.wav": clip1, "line2.wav": clip2},
+        turns=[
+            _turn("line1.wav", start={"at_s": 3.0}),
+            _turn("line2.wav", start={"at_s": 1.0}),
+        ],
+    )
+    _, blobs, spans = await _run_call(caller)
+    assert spans
+    assert spans[0][0] == pytest.approx(3.0, abs=TOL)
+    assert spans[-1][1] == pytest.approx(4.2, abs=TOL)
+    caller_pcm = _read_wav_pcm(blobs["caller_track.wav"])
+    assert clip2 in caller_pcm
+    clip2_start_s = caller_pcm.index(clip2) / (2 * RATE)
+    assert clip2_start_s == pytest.approx(3.6, abs=TOL)
+
+
+@pytest.mark.parametrize("wait", [True, False], ids=["wait", "no_wait"])
+async def test_wait_for_last_answer(tmp_path: Path, wait: bool) -> None:
+    # Greeting 0.0..0.5 -> line1 ~1.3..1.8 -> answer 3.0..3.8 -> stop ~4.6.
+    caller = await _prepare(
+        tmp_path,
+        {"line1.wav": voice(0.5)},
+        settings=_settings(wait_for_last_answer=wait),
+    )
+    call, _, _ = await _run_call(caller, [(0.0, voice(0.5)), (3.0, voice(0.8))])
+    expected_end = 4.6 if wait else 1.8
+    assert call.t == pytest.approx(expected_end, abs=TOL)
+
+
+async def test_silent_agent_keeps_sending_until_closed(tmp_path: Path) -> None:
+    caller = await _prepare(tmp_path, {"line1.wav": voice(0.5)})
+    rec = Recorder(rate=RATE, start=START)
+    call = FakeCall(rec, [], ends_at=2.0)
+    with pytest.raises(CallClosed):
+        await caller.talk(call, rec)  # type: ignore[arg-type]
+    assert call.frames_sent > 0
+    assert _speech_spans(rec.close()["frames.jsonl"]) == []
+
+
+async def test_padded_clip_marks_inner_speech_and_preserves_bytes(
+    tmp_path: Path,
+) -> None:
+    pad = b"\x00" * (round(0.5 * RATE) * 2)
+    clip_pcm = pad + voice(0.8) + pad
+    caller = await _prepare(
+        tmp_path,
+        {"padded.wav": clip_pcm},
+        turns=[_turn("padded.wav", start={"at_s": 1.0})],
+    )
+    _, blobs, spans = await _run_call(caller)
+    assert len(spans) == 1
+    assert spans[0][0] == pytest.approx(1.5, abs=TOL)
+    assert spans[0][1] == pytest.approx(2.3, abs=TOL)
+    caller_pcm = _read_wav_pcm(blobs["caller_track.wav"])
+    assert clip_pcm in caller_pcm
+    assert caller_pcm.index(clip_pcm) / (2 * RATE) == pytest.approx(1.0, abs=TOL)
 
 
 async def test_clip_edges_do_not_depend_on_the_clip_before(tmp_path: Path) -> None:
@@ -224,3 +446,63 @@ async def test_clip_edges_do_not_depend_on_the_clip_before(tmp_path: Path) -> No
     caller = await _prepare(tmp_path / "all", clips)
     together = [(ln.first, ln.last) for ln in caller._lines]
     assert together == alone
+
+
+async def test_parallel_callers_follow_own_stop_gap(tmp_path: Path) -> None:
+    clip, sched = {"line1.wav": voice(0.5)}, [(0.0, voice(0.8))]
+    fast_s = _settings(gap=0.4, wait_for_last_answer=False)
+    slow_s = _settings(gap=1.5, wait_for_last_answer=False)
+    fast_c, slow_c = await asyncio.gather(
+        _prepare(tmp_path / "fast", clip, settings=fast_s),
+        _prepare(tmp_path / "slow", clip, settings=slow_s),
+    )
+    (_, _, fast), (_, _, slow) = await asyncio.gather(
+        _run_call(fast_c, sched),
+        _run_call(slow_c, sched),
+    )
+    assert fast[0][0] == pytest.approx(1.2, abs=TOL)
+    assert slow[0][0] == pytest.approx(2.3, abs=TOL)
+
+
+async def test_recorder_rate_mismatch_raises(tmp_path: Path) -> None:
+    caller = await _prepare(tmp_path, {"line1.wav": voice(0.5)})
+    rec = Recorder(rate=8000, start=START)
+    with pytest.raises(ValueError):
+        await caller.talk(FakeCall(rec, []), rec)  # type: ignore[arg-type]
+
+
+async def test_place_call_realtime(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("EVAL_ORG_ID", "eval_org")
+    _write_wav(tmp_path / "line1.wav", voice(0.6))
+    _write_wav(tmp_path / "line2.wav", voice(0.6))
+    scenario = _scenario([_turn("line1.wav"), _turn("line2.wav")], max_duration_s=15.0)
+    caller = await ScriptedCaller.prepare(
+        scenario, audio_root=tmp_path, rate=RATE, settings=_settings()
+    )
+    behaviour = MockBehaviour(
+        greeting=voice(0.6),
+        reply=voice(0.8),
+        reply_delays_s=(0.5,),
+        pace=2.0,
+    )
+    async with MockTarget(behaviour=behaviour) as mock:
+        target, setup, _ = make_setup(ws_base(mock), SetupOpts(greeting_timeout_s=3))
+        result = await place_call(
+            scenario, target, RUN_ID, "clean", None, caller=caller, setup=setup
+        )
+
+    assert (result.status, result.end_reason) == ("valid", "scenario_end")
+    assert_three_files(setup.store, result)
+    spans = _speech_spans(setup.store.get_file(result.files["frames.jsonl"]))
+    assert len(spans) == 2
+
+    assert len(mock.calls) == 1
+    mock_call = mock.calls[0]
+    assert len(mock_call.spoken) >= 2
+    reply = mock_call.spoken[1]
+    second_loud = next(
+        a for a in mock_call.audio if a.t >= reply.start and _is_loud(a.pcm)
+    )
+    assert second_loud.t - reply.end == pytest.approx(0.8, abs=0.2)

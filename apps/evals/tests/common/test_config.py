@@ -106,6 +106,11 @@ def test_committed_files_load() -> None:
             "  bot_stop_gap_s: 0.8\n  bogus: 1",
         ),
         ("thresholds.yaml", "  bot_stop_gap_s: 0.8", ""),
+        (
+            "thresholds.yaml",
+            "  wait_for_last_answer: true",
+            "  wait_for_last_answer: maybe",
+        ),
     ],
     ids=[
         "unknown-top",
@@ -130,6 +135,7 @@ def test_committed_files_load() -> None:
         "caller-min-speech-too-high",
         "unknown-caller-key",
         "missing-caller-key",
+        "caller-wait-not-bool",
     ],
 )
 def test_bad_file_is_rejected_with_its_name(
@@ -314,6 +320,7 @@ def test_committed_caller_settings() -> None:
     assert caller.bot_stop_gap_s == 0.8
     assert caller.bot_speech_confidence == 0.7
     assert caller.bot_min_speech_s == 0.1
+    assert caller.wait_for_last_answer is True
 
 
 @pytest.mark.parametrize(
@@ -328,10 +335,12 @@ def test_caller_settings_accepts_limits(
         bot_stop_gap_s=gap,
         bot_speech_confidence=confidence,
         bot_min_speech_s=min_speech,
+        wait_for_last_answer=True,
     )
     assert settings.bot_stop_gap_s == gap
     assert settings.bot_speech_confidence == confidence
     assert settings.bot_min_speech_s == min_speech
+    assert settings.wait_for_last_answer is True
 
 
 def test_caller_settings_schema_has_form_metadata() -> None:
@@ -341,7 +350,7 @@ def test_caller_settings_schema_has_form_metadata() -> None:
         "bot_speech_confidence": (0.1, 1.0),
         "bot_min_speech_s": (0.0, 1.0),
     }
-    for name in bounds:
+    for name in (*bounds, "wait_for_last_answer"):
         field = props[name]
         assert isinstance(field.get("title"), str) and field["title"]
         assert isinstance(field.get("description"), str) and field["description"]
