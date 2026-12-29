@@ -90,12 +90,12 @@ def test_tts_setting_includes_scoped_tree():
     assert payload["authenticated"] is False
     assert "capabilities" in payload
     caps = payload["capabilities"]
-    assert "bulbul:v2" in caps
-    assert "languages" in caps["bulbul:v2"]
-    assert "settings" in caps["bulbul:v2"]
-    assert "hi" in caps["bulbul:v2"]["languages"]
-    assert "hi" in caps["bulbul:v2"]["settings"]
-    assert "voice" in caps["bulbul:v2"]["settings"]["hi"]
+    assert "bulbul:v3" in caps
+    assert "languages" in caps["bulbul:v3"]
+    assert "settings" in caps["bulbul:v3"]
+    assert "hi" in caps["bulbul:v3"]["languages"]
+    assert "hi" in caps["bulbul:v3"]["settings"]
+    assert "voice" in caps["bulbul:v3"]["settings"]["hi"]
 
 
 def test_llm_and_telephony_authenticated_flag():
@@ -172,6 +172,18 @@ def test_local_authenticated_false_when_model_missing():
         tts = client.get("/api/v1/configuration/tts")
     assert stt.json()["indic_nemotron"]["authenticated"] is False
     assert tts.json()["indic_orpheus"]["authenticated"] is False
+
+
+def test_lid_availability_reports_slot():
+    with patch("app.routers.configuration.lid_slot_deployed", return_value=True):
+        response = client.get("/api/v1/configuration/lid")
+    assert response.status_code == 200
+    assert response.json() == {"deployed": True}
+
+    with patch("app.routers.configuration.lid_slot_deployed", return_value=False):
+        response = client.get("/api/v1/configuration/lid")
+    assert response.status_code == 200
+    assert response.json() == {"deployed": False}
 
 
 def test_configuration_auth_routes_removed():

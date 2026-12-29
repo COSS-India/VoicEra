@@ -48,9 +48,15 @@ docker compose -f docker-compose.yaml up postgres ferretdb
 ```bash
 python -m venv .venv
 source .venv/bin/activate
-pip install -r requirements.txt
+pip install -r requirements.lock
 # from repo root: cp .env.example .env  (MONGODB_HOST=localhost, MONGODB_PORT=27018)
 uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+```
+
+`requirements.txt` lists the direct dependencies at exact versions. `requirements.lock` is the full resolved set (including transitive dependencies) and is what the Docker image installs. After editing `requirements.txt`, regenerate the lock from `apps/api`:
+
+```bash
+uv pip compile requirements.txt --python-version 3.11 --universal -o requirements.lock
 ```
 
 ## Auth endpoints (`/api/v1`)
@@ -197,8 +203,8 @@ Call logs for inbound, outbound, and web calls, plus artifact proxying from MinI
 | GET | `/calls/{call_id}/recording` | Bearer — proxied from MinIO |
 | GET | `/calls/{call_id}/transcript` | Bearer — proxied from MinIO |
 
-Artifacts live at `voicera-calls/{org_id}/{call_id}/{recording.wav,transcript.txt}`.
-The CallLog stores `minio://` URIs; clients always fetch through these routes.
+Artifacts live at `$S3_BUCKET/{org_id}/{call_id}/{recording.wav,transcript.txt}` (`voicera-local-dev` in dev).
+The CallLog stores `s3://` URIs (older rows keep `minio://`, which still resolve; see `S3_LEGACY_KEY_PREFIX`); clients always fetch through these routes.
 
 ## Campaigns (`/api/v1`)
 

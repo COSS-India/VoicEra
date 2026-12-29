@@ -15,7 +15,7 @@ Browser websocket sessions create a `call_type: web` CallLog, so they produce tr
 
 | Value | Created by | When |
 | --- | --- | --- |
-| `outbound` | `initiate_outbound_call()` | You call `POST /api/v1/calls/outbound`, or a [campaign](campaigns) dispatches a row. |
+| `outbound` | `initiate_outbound_call()` | You call `POST /api/v1/calls/outbound`, or a [campaign](./campaigns.md) dispatches a row. |
 | `inbound` | `register_inbound_call()` | The runtime's `/answer` webhook fires for a call it has no `call_id` for. |
 | `web` | Browser websocket session | Registered on connect via `POST /api/v1/calls/web`, or reused from a `call_id` query parameter. |
 
@@ -77,7 +77,7 @@ If `call_status` says nothing useful, `hangup_cause` is tried: `USER_BUSY` or `B
 | `from_number`, `to_number` | `str` | Normalised to E.164-style on outbound; `"unknown"` is possible on inbound. |
 | `telephony_provider` | `str \| null` | Copied from the agent's telephony attachment. |
 | `provider_call_sid` | `str \| null` | `null` until the provider accepts an outbound dial. |
-| `custom_variables` | `dict` | Per-call overrides; `{}` for inbound. See [Voice pipeline](voice-pipeline). |
+| `custom_variables` | `dict` | Per-call overrides; `{}` for inbound. See [Voice pipeline](./voice-pipeline.md). |
 | `created_at`, `updated_at` | `str \| null` | ISO 8601 UTC. |
 | `start_time_utc`, `end_time_utc` | `str \| null` | `end_time_utc` is set once and never overwritten. |
 | `duration` | `float \| null` | Seconds, computed on the first `end_time_utc` patch. |
@@ -102,27 +102,27 @@ The SID route resolves the log, then delegates to the same `patch_call_log()`, s
 
 ## Artifacts in MinIO
 
-The runtime writes both artifacts under the `call_id`, in the bucket named by `MINIO_BUCKET` (default `voicera-calls`):
+The runtime writes both artifacts under the `call_id`, in the bucket named by `S3_BUCKET` (`voicera-local-dev` in dev, your production bucket in prod):
 
 ```text
-voicera-calls/{org_id}/{call_id}/transcript.txt
-voicera-calls/{org_id}/{call_id}/recording.wav
+$S3_BUCKET/{org_id}/{call_id}/transcript.txt
+$S3_BUCKET/{org_id}/{call_id}/recording.wav
 ```
 
 Path segments are sanitised — any character that is not alphanumeric, `-`, or `_` becomes `_`, and an empty segment becomes `unknown`.
 
 Both are uploaded **at call end**, not streamed. The transcript is buffered in memory by `TranscriptWriter` as one line per completed turn and flushed once in the pipeline's `finally` block. The recording is a single WAV assembled from the pipeline's `AudioBufferProcessor` when it emits `on_audio_data`, mono, 16-bit, at the call's sample rate.
 
-After each upload the runtime PATCHes the CallLog with a `minio://bucket/key` URI via `PATCH /api/v1/calls/{call_id}`. Upload failures are logged as warnings and leave the URL field `null` — a failed artifact never fails the call.
+After each upload the runtime PATCHes the CallLog with an `s3://bucket/key` URI via `PATCH /api/v1/calls/{call_id}`. Upload failures are logged with the storage error (code, message and HTTP status) and leave the URL field `null` — a failed artifact never fails the call.
 
 ## Fetching artifacts through the API
 
-You never read `minio://` URIs directly. `transform_call_log_urls()` rewrites them on every read route, so what you see in a call log response is already an authenticated API path:
+You never read `s3://` URIs directly. Call logs written before the switch keep `minio://` URIs; they still resolve, and `S3_LEGACY_KEY_PREFIX` maps them into `S3_BUCKET` if the old objects were copied there under a prefix. `transform_call_log_urls()` rewrites them on every read route, so what you see in a call log response is already an authenticated API path:
 
 | Stored on the document | Returned by the API |
 | --- | --- |
-| `minio://voicera-calls/{org_id}/{call_id}/recording.wav` | `/api/v1/calls/{call_id}/recording` |
-| `minio://voicera-calls/{org_id}/{call_id}/transcript.txt` | `/api/v1/calls/{call_id}/transcript` |
+| `s3://voicera-local-dev/{org_id}/{call_id}/recording.wav` | `/api/v1/calls/{call_id}/recording` |
+| `s3://voicera-local-dev/{org_id}/{call_id}/transcript.txt` | `/api/v1/calls/{call_id}/transcript` |
 
 Both proxy routes require the same Bearer auth as the rest of the API, check that the call belongs to your organisation, verify the object still exists in MinIO, and then stream it in 32 KB chunks. A missing URL field or a missing object is a `404`; an unparseable URI is a `400`. Content type is inferred from the extension — `.wav` to `audio/wav`, `.mp3` to `audio/mpeg`, `.txt` to `text/plain; charset=utf-8`.
 
@@ -139,7 +139,7 @@ The eight call routes are:
 | `GET` | `/api/v1/calls/org/{org_id}` | List call logs, newest first. `limit` 1–500 (default 50), `offset` from 0. |
 | `GET` | `/api/v1/calls/{call_id}` | Fetch one call log. Bot JWT supported. |
 
-`GET /calls/org/{org_id}` accepts an organisation other than your active one, but only if you hold a membership in it. The full route reference is in [REST API](../../api-reference/overview).
+`GET /calls/org/{org_id}` accepts an organisation other than your active one, but only if you hold a membership in it. The full route reference is in [REST API](../../api-reference/overview.md).
 
 Raw objects are browsable in the MinIO console at `http://localhost:9001` when you need to check what was written.
 
@@ -162,12 +162,12 @@ The practical consequence is that web calls are ordinary call logs: they appear 
 A session that fails to register a `call_id` still runs; it just produces nothing durable, since every artifact handler is gated on a truthy `call_id`.
 </Note>
 
-See [Browser WebSocket agents](../../developer/clients/browser-websocket).
+See [Browser WebSocket agents](../../developer/clients/browser-websocket.md).
 
 ## Related
 
-* [Agents and agent categories](agents) — what a call runs on
-* [Voice pipeline](voice-pipeline) — where the transcript and recording come from
-* [Telephony model](telephony-model) — inbound webhooks and outbound dispatch
-* [Campaigns](campaigns) — bulk outbound calls and their logs
-* [Data model](../../developer/reference/data-model) — every collection
+* [Agents and agent categories](./agents.md) — what a call runs on
+* [Voice pipeline](./voice-pipeline.md) — where the transcript and recording come from
+* [Telephony model](./telephony-model.md) — inbound webhooks and outbound dispatch
+* [Campaigns](./campaigns.md) — bulk outbound calls and their logs
+* [Data model](../../developer/reference/data-model.md) — every collection

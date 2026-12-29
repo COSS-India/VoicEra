@@ -1,7 +1,10 @@
 "use client";
 
 import { useMemo, type ReactNode } from "react";
-import { LanguageConfigList } from "@/components/wizard/LanguageConfigList";
+import {
+  LanguageConfigList,
+  type LanguageSwitchMode,
+} from "@/components/wizard/LanguageConfigList";
 import type { StackEditorSection } from "@/components/wizard/LanguageStackEditor";
 import type { LanguageStack } from "@/lib/language-stacks";
 import type { WizardCatalogs } from "@/lib/use-wizard-catalogs";
@@ -19,10 +22,16 @@ interface AgentStackFieldsProps {
   onPrimaryLangChange: (lang: string) => void;
   onActiveLangChange: (lang: string) => void;
   onStackChange: (lang: string, patch: Partial<LanguageStack>) => void;
+  switchMode?: LanguageSwitchMode;
+  onSwitchModeChange?: (mode: LanguageSwitchMode) => void;
+  lidMinSeconds?: number;
+  onLidMinSecondsChange?: (seconds: number) => void;
   catalogs: WizardCatalogs;
   sections?: StackFieldsSection[];
   allowMultipleExpanded?: boolean;
   trailing?: ReactNode;
+  /** The agent's greeting. When passed, each voice gets a play button that speaks it. */
+  welcome?: string;
 }
 
 function stackSectionsFromProps(sections: StackFieldsSection[]): StackEditorSection[] {
@@ -45,10 +54,15 @@ export function AgentStackFields({
   onPrimaryLangChange,
   onActiveLangChange,
   onStackChange,
+  switchMode,
+  onSwitchModeChange,
+  lidMinSeconds,
+  onLidMinSecondsChange,
   catalogs,
   sections = ALL_SECTIONS,
   allowMultipleExpanded,
   trailing,
+  welcome,
 }: AgentStackFieldsProps) {
   const selectableLanguages = useMemo(() => {
     const merged = { ...catalogs.availableLanguages };
@@ -78,11 +92,17 @@ export function AgentStackFields({
             onPrimaryLangChange={onPrimaryLangChange}
             onActiveLangChange={onActiveLangChange}
             onStackChange={onStackChange}
+            switchMode={switchMode}
+            onSwitchModeChange={onSwitchModeChange}
+            lidMinSeconds={lidMinSeconds}
+            onLidMinSecondsChange={onLidMinSecondsChange}
+            lidDeployed={catalogs.lidDeployed}
             catalogs={catalogs}
             selectableLanguages={selectableLanguages}
             stackSections={stackSections}
             allowMultipleExpanded={allowMultipleExpanded}
             disabled={catalogs.loading || catalogs.languagesLoading}
+            welcome={welcome}
           />
       ) : null}
 

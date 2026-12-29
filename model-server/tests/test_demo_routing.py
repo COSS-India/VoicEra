@@ -31,7 +31,7 @@ from app.config import Settings, Upstream  # noqa: E402
 from app.main import create_app  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
-DEFAULT_URL = {"stt": "http://stt:8001", "tts": "http://tts:8002", "llm": "http://llm:8003"}
+DEFAULT_URL = {"stt": "http://stt:8001", "tts": "http://tts:8002", "llm": "http://llm:8003", "lid": "http://lid:8004"}
 
 
 def settings(**models) -> Settings:
@@ -39,7 +39,7 @@ def settings(**models) -> Settings:
     def slot(kind):
         model = models.get(kind + "_model", "")
         return Upstream(kind, DEFAULT_URL[kind] if model else "", model)
-    return Settings(slot("stt"), slot("tts"), slot("llm"))
+    return Settings(slot("stt"), slot("tts"), slot("llm"), slot("lid"))
 
 
 def client(**models):

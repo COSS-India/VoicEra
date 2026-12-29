@@ -6,7 +6,7 @@ description: Why VoicEra speaks the MongoDB wire protocol to a PostgreSQL databa
 VoicEra stores its documents in **FerretDB**, which speaks the MongoDB wire protocol on top of PostgreSQL. Application code uses `pymongo` and never knows the difference; operationally, your data lives in Postgres.
 
 <Note>
-This page explains the arrangement and the two things that surprise people: the port numbers and the empty `MONGODB_AUTH_SOURCE`. For field-level detail see [Data model](data-model).
+This page explains the arrangement and the two things that surprise people: the port numbers and the empty `MONGODB_AUTH_SOURCE`. For field-level detail see [Data model](./data-model.md).
 </Note>
 
 ## FerretDB in one paragraph
@@ -81,7 +81,7 @@ Credentials are PostgreSQL users. FerretDB negotiates SCRAM against them, which 
 
 ```bash
 MONGODB_USER=admin
-MONGODB_PASSWORD=admin123
+MONGODB_PASSWORD=<generated on first run>
 MONGODB_AUTH_SOURCE=          # empty for FerretDB
 # MONGODB_AUTH_MECHANISM=SCRAM-SHA-256   # usually omit; let the driver negotiate
 ```
@@ -89,21 +89,21 @@ MONGODB_AUTH_SOURCE=          # empty for FerretDB
 `apps/api/app/config.py` builds the URI and appends `authSource` or `authMechanism` **only when they are non-empty**:
 
 ```text
-mongodb://admin:admin123@mongodb:27017/voicera
+mongodb://admin:<MONGODB_PASSWORD>@mongodb:27017/voicera
 ```
 
 <Note>
 Setting `MONGODB_AUTH_SOURCE=admin` — correct for real MongoDB, and what the old mono repo used — appends `?authSource=admin` and authentication fails. Leave it empty unless you have pointed VoicEra at an actual MongoDB server.
 </Note>
 
-The same values become `POSTGRES_USER` and `POSTGRES_PASSWORD`, so one credential pair covers both layers. Change them in [Security hardening](../../guides/deployment/security-hardening).
+The same values become `POSTGRES_USER` and `POSTGRES_PASSWORD`, so one credential pair covers both layers. Change them in [Security hardening](../../guides/deployment/security-hardening.md).
 
 ## Connecting by hand
 
 <Tabs>
 <Tab title="mongosh">
 ```bash
-mongosh "mongodb://admin:admin123@localhost:27018/voicera"
+mongosh "mongodb://admin:<MONGODB_PASSWORD>@localhost:27018/voicera"
 ```
 
 ```javascript
@@ -125,7 +125,7 @@ Documents are stored in DocumentDB's internal schema — readable, but not a sub
 Connection string:
 
 ```text
-mongodb://admin:admin123@localhost:27018/voicera
+mongodb://admin:<MONGODB_PASSWORD>@localhost:27018/voicera
 ```
 
 Leave the authentication database blank.
@@ -136,9 +136,11 @@ Leave the authentication database blank.
 
 `apps/api/app/database_init.py` runs on every API start. It is idempotent: it creates any missing collection and ensures every index, so a fresh volume becomes a working database with no migration step.
 
-Collections: `Organizations`, `Users`, `Memberships`, `ProviderAuth`, `Agents`, `PhoneNumbers`, `PhoneNumberEvents`, `KnowledgeDocuments`, `CallLogs`, `CallMetrics`, `Campaigns`, `QueuedRuns`.
+Collections: `Organizations`, `Users`, `Memberships`, `ProviderAuth`, `Agents`, `PhoneNumbers`, `PhoneNumberEvents`, `KnowledgeDocuments`, `CallLogs`, `CallMetrics`, `Campaigns`, `QueuedRuns`, `Events`.
 
-Fields and indexes are documented in [Data model](data-model).
+`Events` is the org-scoped, append-only audit log. Its four indexes are created with the DocumentDB option `enableOrderedIndex: true` and end in `_id`. Without that option, DocumentDB uses a compound index only for equality on `org_id`, and each audit log page would sort the organisation's full history. Omit the option when running plain MongoDB. The arq worker deletes events older than `EVENTLOG_RETENTION_DAYS` daily.
+
+Fields and indexes are documented in [Data model](./data-model.md).
 
 <Note>
 There is no Alembic or migration tool. Schema is enforced by Pydantic models at the edge, and indexes are reconciled at startup.
@@ -156,7 +158,7 @@ docker exec voicera_oss_postgres pg_dump -U admin postgres | gzip > voicera-$(da
 gunzip -c voicera-2026-09-01.sql.gz | docker exec -i voicera_oss_postgres psql -U admin -d postgres
 ```
 
-The volume `voicera_oss_ferretdb_postgres_data` is the other thing to snapshot. A full backup also needs MinIO (recordings and transcripts) and the Chroma volume (RAG vectors) — see [Daily operations](../../guides/operator/operations).
+The volume `voicera_oss_ferretdb_postgres_data` is the other thing to snapshot. A full backup also needs MinIO (recordings and transcripts) and the Chroma volume (RAG vectors) — see [Daily operations](../../guides/operator/operations.md).
 
 ## Differences from MongoDB you may hit
 
@@ -166,7 +168,7 @@ FerretDB implements most of the wire protocol, not all of it. Known limits relev
 | --- | --- |
 | Transactions | Multi-document ACID transactions are not fully supported. VoicEra does not rely on them. |
 | Aggregation | Common stages work; exotic operators may not. Campaign reporting stays within basic stages for this reason. |
-| Change streams | Not available. VoicEra uses Redis pub/sub for eventing instead — see [Campaigns](../../guides/concepts/campaigns). |
+| Change streams | Not available. VoicEra uses Redis pub/sub for eventing instead — see [Campaigns](../../guides/concepts/campaigns.md). |
 | `$where`, server-side JS | Not supported. |
 | Index types | Standard and compound indexes work; specialised types may differ. |
 
@@ -174,7 +176,7 @@ If you swap in real MongoDB, set `MONGODB_AUTH_SOURCE=admin` and point `MONGODB_
 
 ## Related
 
-* [Data model](data-model) — collections, fields, enumerations
-* [Environment variables](environment-variables) — every `MONGODB_*` setting
-* [Ports and defaults](ports-and-defaults)
-* [Architecture](../../guides/concepts/architecture)
+* [Data model](./data-model.md) — collections, fields, enumerations
+* [Environment variables](./environment-variables.md) — every `MONGODB_*` setting
+* [Ports and defaults](./ports-and-defaults.md)
+* [Architecture](../../guides/concepts/architecture.md)

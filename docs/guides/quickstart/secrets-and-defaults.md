@@ -11,7 +11,7 @@ No seeded account, no default login. The first `POST /users/signup` creates the 
 
 ## Generated secrets
 
-`make application-up` (which wraps `./scripts/start-application-services.sh`) generates these into `.env` when blank, and never overwrites an existing value.
+`make application-up` (which wraps `./scripts/start-application-services.sh`) generates these into `.env` when blank, and never overwrites an existing value. `.env.example` ships them blank, so every install gets its own.
 
 | Variable | Protects | If it changes |
 | --- | --- | --- |
@@ -22,7 +22,7 @@ No seeded account, no default login. The first `POST /users/signup` creates the 
 Generate by hand:
 
 ```bash
-# SECRET_KEY, INTERNAL_API_KEY
+# SECRET_KEY, INTERNAL_API_KEY — run once per variable; never reuse a value
 python3 -c "import secrets; print(secrets.token_urlsafe(32))"
 
 # PROVIDER_AUTH_ENCRYPTION_KEY
@@ -39,15 +39,15 @@ If `SECRET_KEY` is blank, the API does **not** fail — `apps/api/app/auth.py` l
 
 ## Shipped defaults
 
-These are in `.env.example` and `docker-compose.yaml`. Change every one before exposing anything.
+The passwords ship blank in `.env.example`, and the start script generates a random value for each on first run (including `S3_SECRET_KEY` for bundled storage, and `REDIS_URL` to match). Compose refuses to start while any of them is blank. The values below are the old defaults that installs created before this change still use — the start script warns if it finds them; replace them before exposing anything.
 
 | Service | Variable | Default |
 | --- | --- | --- |
 | FerretDB / PostgreSQL | `MONGODB_USER` | `admin` |
-| | `MONGODB_PASSWORD` | `admin123` |
-| MinIO | `MINIO_ROOT_USER` / `MINIO_ACCESS_KEY` | `minioadmin` |
-| | `MINIO_ROOT_PASSWORD` / `MINIO_SECRET_KEY` | `minioadmin123` |
-| Redis | `REDIS_PASSWORD` | `redissecret` |
+| | `MONGODB_PASSWORD` | generated; formerly `admin123` |
+| Object storage | `S3_ACCESS_KEY` | `minioadmin` |
+| | `S3_SECRET_KEY` | generated; formerly `minioadmin123` |
+| Redis | `REDIS_PASSWORD` | generated; formerly `redissecret` |
 
 `MONGODB_USER` and `MONGODB_PASSWORD` are used **twice** — as the PostgreSQL superuser and as the FerretDB credentials. Changing them changes both.
 
@@ -59,31 +59,29 @@ Changing database credentials after the volume exists does not update the Postgr
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| `ACCESS_TOKEN_EXPIRE_MINUTES` | `30` | Token lifetime |
+| `ACCESS_TOKEN_EXPIRE_MINUTES` | `120` | Token lifetime |
 | `SAMPLE_RATE` | `8000` | Telephony audio |
 | `WEBSOCKET_SAMPLE_RATE` | `16000` | Browser audio |
 | `CAMPAIGN_BATCH_SIZE` | `10` | Calls per campaign batch |
 | `DEFAULT_ORG_CONCURRENCY_LIMIT` | `10` | Simultaneous calls per organisation |
-| `MINIO_BUCKET` | `voicera-calls` | Recordings and transcripts |
+| `S3_BUCKET` | `voicera-local-dev` | Recordings, transcripts, campaign CSVs, KB PDFs |
 | `DEBUG` | `False` | Verbose logging |
 
-Full list in [Environment variables](../../developer/reference/environment-variables).
+Full list in [Environment variables](../../developer/reference/environment-variables.md).
 
 ## Before you expose this
 
 - [ ] Signed up the first user
-- [ ] Changed `MONGODB_PASSWORD`
-- [ ] Changed `MINIO_ROOT_PASSWORD` and the matching access keys
-- [ ] Changed `REDIS_PASSWORD`
-- [ ] Confirmed all three generated secrets are non-empty
+- [ ] Confirmed `MONGODB_PASSWORD`, `S3_SECRET_KEY`, and `REDIS_PASSWORD` are not the former defaults
+- [ ] Confirmed all three generated secrets are non-empty and are not the values older `.env.example` files shipped (see [Environment variables](../../developer/reference/environment-variables.md))
 - [ ] Backed up `PROVIDER_AUTH_ENCRYPTION_KEY` somewhere safe
 - [ ] Stopped publishing the MinIO console publicly
 - [ ] Put TLS in front of the API and runtime
 
-Full guidance: [Security hardening](../deployment/security-hardening).
+Full guidance: [Security hardening](../deployment/security-hardening.md).
 
 ## Related
 
-* [Environment variables](../../developer/reference/environment-variables)
-* [Multi-tenancy and roles](../../developer/reference/multi-tenancy)
-* [Provider credentials](../../developer/reference/provider-auth)
+* [Environment variables](../../developer/reference/environment-variables.md)
+* [Multi-tenancy and roles](../../developer/reference/multi-tenancy.md)
+* [Provider credentials](../../developer/reference/provider-auth.md)

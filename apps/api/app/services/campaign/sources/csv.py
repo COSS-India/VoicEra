@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import csv
 import hashlib
 import logging
@@ -13,14 +14,14 @@ from app.services.campaign.source_sync import (
     ValidationError,
     ValidationResult,
 )
-from app.storage.minio_client import MinIOStorage
+from app.storage.object_storage import ObjectStorage, describe_storage_error
 
 logger = logging.getLogger(__name__)
 
 
 class CSVSyncService(CampaignSourceSyncService):
     async def _fetch_csv_data(self, file_key: str) -> list[list[str]]:
-        storage = MinIOStorage()
+        storage = ObjectStorage()
         content = await storage.get_object_bytes(file_key)
         text = content.decode("utf-8-sig")
         reader = csv.reader(StringIO(text))
@@ -32,9 +33,11 @@ class CSVSyncService(CampaignSourceSyncService):
         try:
             csv_data = await self._fetch_csv_data(source_id)
         except Exception as exc:
+            reason = describe_storage_error(exc)
+            logger.warning("Campaign CSV read failed key=%s: %s", source_id, reason)
             return ValidationResult(
                 is_valid=False,
-                error=ValidationError(message=str(exc)),
+                error=ValidationError(message=reason),
             )
         if not csv_data or len(csv_data) < 2:
             return ValidationResult(
@@ -70,9 +73,14 @@ class CSVSyncService(CampaignSourceSyncService):
                     "state": "queued",
                 }
             )
+        # A previous sync may have inserted some rows and then died. The unique
+        # (campaign, source_uuid, retry) index would reject a blind retry.
+        if str(campaign.get("source_sync_status") or "") != "completed":
+            await asyncio.to_thread(repo.delete_queued_runs_for_campaign, campaign_id)
         if queued_runs:
-            repo.bulk_create_queued_runs(queued_runs)
-        repo.update_campaign(
+            await asyncio.to_thread(repo.bulk_create_queued_runs, queued_runs)
+        await asyncio.to_thread(
+            repo.update_campaign,
             campaign_id,
             total_rows=len(queued_runs),
             source_sync_status="completed",

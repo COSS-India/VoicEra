@@ -4,7 +4,16 @@ from __future__ import annotations
 
 from typing import Any, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    EmailStr,
+    Field,
+    SerializerFunctionWrapHandler,
+    field_validator,
+    model_serializer,
+    model_validator,
+)
 
 Role = Literal["super_admin", "admin", "member"]
 
@@ -212,7 +221,7 @@ class AgentBehaviour(BaseModel):
                     "user_silence_hangup_seconds": 30,
                     "call_timeout_seconds": 600,
                     "ignore_user_speech_before_greeting": True,
-                    "hold_messages": ["One moment please."],
+                    "hold_messages": {"en": ["One moment please."]},
                     "hold_message_timeout_seconds": 0.6,
                     "user_online_detection_enabled": False,
                     "user_online_detection_message": "",
@@ -262,15 +271,34 @@ class AgentBehaviour(BaseModel):
         default=False,
         description="Ignore caller speech until the greeting has finished playing.",
     )
-    hold_messages: list[str] = Field(
-        default_factory=list,
-        description="Messages played while the agent is on hold / thinking.",
+    hold_messages: dict[str, list[str]] = Field(
+        default_factory=dict,
+        description=(
+            "Hold/thinking phrases keyed by language id. "
+            "A bare list is still accepted and treated as the default for every language."
+        ),
     )
     hold_message_timeout_seconds: float | None = Field(
         default=None,
         ge=0,
         description="Seconds to wait after LLM inference starts before playing a single hold message (null = disabled).",
     )
+
+    @field_validator("hold_messages", mode="before")
+    @classmethod
+    def _coerce_hold_messages(cls, value: object) -> object:
+        if value is None:
+            return {}
+        if isinstance(value, list):
+            # Legacy flat list → shared default bucket.
+            return {"": [str(m) for m in value]}
+        if isinstance(value, dict):
+            return {
+                str(lang): [str(m) for m in (msgs or [])]
+                for lang, msgs in value.items()
+                if isinstance(msgs, list)
+            }
+        return {}
     user_online_detection_enabled: bool = Field(
         default=False,
         description="Prompt the caller after silence following bot speech.",
@@ -298,11 +326,37 @@ class AgentBehaviour(BaseModel):
     vad_idle: VadSettings = VadSettings()
 
 
+LanguageSwitchMode = Literal["lid", "dls", "hybrid"]
+
+
 class AgentLanguage(BaseModel):
     """Primary and secondary languages for the agent."""
 
     primary: str
     secondary: list[str] = []
+    switch_mode: LanguageSwitchMode = Field(
+        default="dls",
+        description=(
+            "How mid-call language switches happen when secondary languages "
+            "are configured: audio LID, DLS, or both (hybrid)."
+        ),
+    )
+    lid_min_seconds: float = Field(
+        default=1.0,
+        ge=0.5,
+        le=10.0,
+        description=(
+            "Minimum speech seconds before audio LID runs. "
+            "Used when switch_mode is lid or hybrid."
+        ),
+    )
+
+    @field_validator("switch_mode", mode="before")
+    @classmethod
+    def _legacy_llm_tool(cls, value: object) -> object:
+        if str(value or "").strip().lower() == "llm_tool":
+            return "dls"
+        return value
 
 
 KnowledgeBaseMode = Literal["tool", "context"]
@@ -339,6 +393,14 @@ def _is_language_keyed_models(models: Any) -> bool:
     if not isinstance(models, dict) or not models or _looks_like_model_stack(models):
         return False
     return any(_looks_like_model_stack(value) for value in models.values())
+
+
+class TtsPreviewRequest(BaseModel):
+    """Preview request: the unsaved TTS config plus text to speak."""
+
+    tts_config: dict[str, Any]
+    language: str
+    text: str
 
 
 class AgentConfigPayload(BaseModel):
@@ -475,7 +537,7 @@ class AgentCreateRequest(BaseModel):
                             "user_silence_hangup_seconds": 30,
                             "call_timeout_seconds": 600,
                             "ignore_user_speech_before_greeting": True,
-                            "hold_messages": ["One moment please."],
+                            "hold_messages": {"en": ["One moment please."]},
                             "hold_message_timeout_seconds": 0.6,
                             "user_online_detection_enabled": False,
                             "user_online_detection_message": "",
@@ -1007,7 +1069,7 @@ class CampaignResponse(BaseModel):
 class CampaignCsvUploadResponse(BaseModel):
     """Response after uploading a campaign CSV via multipart form."""
 
-    source_id: str = Field(description="MinIO object key; pass as source_id on create")
+    source_id: str = Field(description="Object storage key; pass as source_id on create")
     filename: str
     contact_rows: int = Field(description="Number of data rows with a phone_number")
 
@@ -1166,3 +1228,66 @@ class KnowledgeRetrieveResponse(BaseModel):
     """RAG retrieval response."""
 
     chunks: list[KnowledgeChunkResponse] = Field(default_factory=list)
+
+
+# ---------------------------------------------------------------------------
+# Event log (audit)
+# ---------------------------------------------------------------------------
+
+
+class EventActor(BaseModel):
+    type: str
+    id: str
+    role: Optional[str] = None
+
+
+class EventResource(BaseModel):
+    type: str
+    id: str
+    name: Optional[str] = Field(
+        None, description="Name when the event was recorded; omitted when the resource has none"
+    )
+
+    @model_serializer(mode="wrap")
+    def _omit_missing_name(self, handler: SerializerFunctionWrapHandler):
+        # Calls have no name; omit the key rather than return ``"name": null``.
+        data = handler(self)
+        if data.get("name") is None:
+            data.pop("name", None)
+        return data
+
+
+class EventResponse(BaseModel):
+    id: str
+    v: int
+    org_id: str
+    type: str
+    ts: str = Field(..., description="ISO 8601 UTC timestamp")
+    source: str
+    actor: EventActor
+    target: Optional[EventResource] = None
+    related: list[EventResource] = Field(
+        default_factory=list,
+        description="Other resources the event concerns, e.g. the call's agent and campaign",
+    )
+    outcome: Literal["success", "failure"]
+    data: dict[str, Any] = Field(default_factory=dict)
+
+
+class EventListResponse(BaseModel):
+    events: list[EventResponse]
+    next_cursor: Optional[str] = Field(
+        None, description="Pass as `cursor` to fetch the next page; null on the last page"
+    )
+
+
+class EventTypeResponse(BaseModel):
+    name: str
+    description: str
+
+
+class CallTranslateResponse(BaseModel):
+    """Translated transcript text for one call. Computed on demand, not persisted."""
+
+    translated_text: str
+    target_lang: str

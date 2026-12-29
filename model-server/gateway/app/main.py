@@ -191,8 +191,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             return RedirectResponse(f"/demo/{live[0].kind}", status_code=307)
         if not live:
             return HTMLResponse(
-                "<h1>No model is deployed</h1><p>Set STT_MODEL, TTS_MODEL or "
-                "LLM_MODEL in .env and include the slot in COMPOSE_PROFILES.</p>",
+                "<h1>No model is deployed</h1><p>Set STT_MODEL, TTS_MODEL, "
+                "LLM_MODEL or LID_MODEL in .env and include the slot in "
+                "COMPOSE_PROFILES.</p>",
                 status_code=503)
         items = "".join(
             f'<li><a href="/demo/{up.kind}">{up.kind.upper()} &mdash; {up.model}</a></li>'
@@ -264,6 +265,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.post("/v1/audio/speech")
     async def speech(request: Request):
         return await _rest(request, conf(request).tts, "/v1/audio/speech")
+
+    @app.post("/v1/audio/lid")
+    async def language_id(request: Request):
+        """Utterance language identification (LID slot)."""
+        return await _rest(request, conf(request).lid, "/v1/audio/lid")
 
     @app.post("/v1/chat/completions")
     async def chat_completions(request: Request):

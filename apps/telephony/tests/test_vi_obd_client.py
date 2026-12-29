@@ -123,7 +123,7 @@ def test_place_single_uses_live_dni(monkeypatch: pytest.MonkeyPatch) -> None:
     )
     ingested: dict = {}
 
-    def fake_request(path: str, *, token=None, json_body=None):
+    def fake_request(path: str, *, token=None, json_body=None, timeout=None):
         if path == "AuthToken":
             return {"idToken": "tok"}, 200
         if path == "getActiveDNIList":
@@ -160,7 +160,7 @@ def test_place_single_fallback_when_live_dni_empty(
         dni_flows=[{"dni": "+919876543210", "flow_id": "flow-a"}],
     )
 
-    def fake_request(path: str, *, token=None, json_body=None):
+    def fake_request(path: str, *, token=None, json_body=None, timeout=None):
         if path == "AuthToken":
             return {"idToken": "tok"}, 200
         if path == "getActiveDNIList":
@@ -185,7 +185,7 @@ def test_place_bulk_outbound_calls_mocked(monkeypatch: pytest.MonkeyPatch) -> No
         dni_flows='[{"dni":"+919876543210","flow_id":"flow-a"}]',
     )
 
-    def fake_request(path: str, *, token=None, json_body=None):
+    def fake_request(path: str, *, token=None, json_body=None, timeout=None):
         if path == "AuthToken":
             return {"idToken": "tok"}, 200
         if path == "getActiveDNIList":
@@ -216,7 +216,7 @@ def test_place_bulk_uses_explicit_obd_window(monkeypatch: pytest.MonkeyPatch) ->
     )
     create_payload: dict = {}
 
-    def fake_request(path: str, *, token=None, json_body=None):
+    def fake_request(path: str, *, token=None, json_body=None, timeout=None):
         if path == "AuthToken":
             return {"idToken": "tok"}, 200
         if path == "getActiveDNIList":
@@ -259,7 +259,7 @@ def test_auth_token_failure() -> None:
         dni_flows=[{"dni": "+919876543210", "flow_id": "f"}],
     )
 
-    def fake_request(path: str, *, token=None, json_body=None):
+    def fake_request(path: str, *, token=None, json_body=None, timeout=None):
         return {"error": "nope"}, 401
 
     client._request = fake_request  # type: ignore[method-assign]

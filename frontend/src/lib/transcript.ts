@@ -43,7 +43,7 @@ export function formatClockLabel(ts: string): string {
 export function parseTranscript(raw: string): TranscriptLine[] {
   const rows: { role: string; timestamp: string; content: string; ms: number | null }[] = [];
   for (const line of raw.split("\n")) {
-    const m = /^\[([^\]]+)]\s*(\w+):\s*(.*)$/.exec(line);
+    const m = /^\[([^\]]+)]\s*([^:\]]+):\s*(.*)$/.exec(line);
     if (!m) continue;
     const timestamp = m[1]!;
     rows.push({ role: m[2]!, timestamp, content: m[3]!, ms: parseTimestampMs(timestamp) });
@@ -55,4 +55,22 @@ export function parseTranscript(raw: string): TranscriptLine[] {
     content: r.content,
     offsetSeconds: r.ms === null ? 0 : Math.max(0, (r.ms - base) / 1000),
   }));
+}
+
+/** Base codes the backend translates into — mirrors SUPPORTED_TARGET_LANGS in
+ * apps/api/app/services/translation_service.py (built from
+ * apps/providers/languages.py; 'or' is the ISO code for Odia). The backend
+ * rejects anything else with 422, so an unsupported browser language falls
+ * back to English rather than making the Translate button fail. */
+export const SUPPORTED_TRANSLATION_LANGS: ReadonlySet<string> = new Set([
+  "hi", "bn", "ta", "te", "gu", "kn", "ml", "mr", "pa", "or", "as", "ur", "ne", "sa",
+  "brx", "doi", "kok", "ks", "mai", "mni", "sat", "sd", "bhb", "bho", "bgc", "hne", "en",
+]);
+
+/** The viewer's browser language as a translation target, or "en" if the
+ * backend doesn't serve it. */
+export function translationTargetLang(browserLang?: string): string {
+  const raw = browserLang ?? (typeof navigator !== "undefined" ? navigator.language : "") ?? "";
+  const base = (raw || "en").split("-")[0]!.toLowerCase();
+  return SUPPORTED_TRANSLATION_LANGS.has(base) ? base : "en";
 }

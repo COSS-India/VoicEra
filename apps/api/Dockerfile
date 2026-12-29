@@ -8,13 +8,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libgomp1 \
     && rm -rf /var/lib/apt/lists/*
 
-COPY apps/api/requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+COPY apps/api/requirements.lock .
+RUN pip install --no-cache-dir -r requirements.lock
 
 COPY apps/api/ .
 COPY apps/__init__.py apps/__init__.py
 COPY apps/providers apps/providers
 COPY apps/telephony apps/telephony
+COPY apps/storage apps/storage
 
 EXPOSE 8000
 

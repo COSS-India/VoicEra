@@ -1,8 +1,9 @@
 "use client";
 
 import { Fragment, useEffect, useMemo, useState } from "react";
-import { Check, Copy, HelpCircle, History, Link2, Phone, RefreshCw, Search, Trash2, Unlink } from "lucide-react";
+import { Check, HelpCircle, History, Link2, Phone, RefreshCw, Search, Trash2, Unlink } from "lucide-react";
 import { Button } from "@/components/ui/Button";
+import { CopyButton } from "@/components/ui/CopyButton";
 import { Badge } from "@/components/ui/Badge";
 import { Spinner } from "@/components/ui/Spinner";
 import { Dialog, DialogHeader } from "@/components/ui/Dialog";
@@ -32,31 +33,6 @@ function activityLine(number: PhoneNumberItem, agentsById: Map<string, AgentApiR
     return `Added by ${number.last_link_by_email} · ${when}`;
   }
   return `${number.last_link_action} by ${number.last_link_by_email} · ${when}`;
-}
-
-function CopyButton({ value }: { value: string }) {
-  const [copied, setCopied] = useState(false);
-
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1600);
-    } catch {
-      /* clipboard unavailable */
-    }
-  }
-
-  return (
-    <button
-      type="button"
-      aria-label="Copy number"
-      onClick={copy}
-      className="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-v-sm border border-v-line text-v-muted transition-colors hover:border-v-accent hover:text-v-accent"
-    >
-      {copied ? <Check className="size-3.5" strokeWidth={1.75} /> : <Copy className="size-3.5" strokeWidth={1.75} />}
-    </button>
-  );
 }
 
 /** Docs for adding/porting a number on each provider's own console — linked
@@ -574,7 +550,7 @@ export function PhoneNumbers({ onNotify }: { onNotify: (title: string, note: str
                     <tr className="border-b border-v-line last:border-b-0">
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-2">
-                          <CopyButton value={n.phone_number} />
+                          <CopyButton value={n.phone_number} label="Copy number" />
                           <span className="font-medium">{n.phone_number}</span>
                         </div>
                       </td>

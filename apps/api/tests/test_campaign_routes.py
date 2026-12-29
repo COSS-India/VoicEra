@@ -29,7 +29,7 @@ def client() -> TestClient:
 def test_upload_campaign_csv(client: TestClient) -> None:
     csv_body = b"phone_number,customer_name\n+14155551234,Jane\n"
     with (
-        patch("app.routers.campaign.MinIOStorage") as storage_cls,
+        patch("app.routers.campaign.ObjectStorage") as storage_cls,
         patch("app.routers.campaign.get_sync_service") as sync_factory,
     ):
         storage_cls.return_value.put_object_bytes = AsyncMock()
@@ -61,6 +61,16 @@ def test_upload_campaign_csv_rejects_non_csv(client: TestClient) -> None:
         files={"file": ("contacts.txt", b"hello", "text/plain")},
     )
     assert response.status_code == 400
+
+
+def test_upload_campaign_csv_rejects_oversize(client: TestClient) -> None:
+    with patch("app.routers.campaign.settings.CAMPAIGN_MAX_CSV_BYTES", 16):
+        response = client.post(
+            "/api/v1/campaign/upload",
+            files={"file": ("contacts.csv", b"phone_number\n+14155551234\n", "text/csv")},
+        )
+    assert response.status_code == 413
+    assert "max" in response.json()["detail"].lower()
 
 
 def test_create_campaign_validates_agent(client: TestClient) -> None:

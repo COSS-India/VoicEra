@@ -33,9 +33,9 @@ def _expected_provider_ids(annotated_union) -> set[str]:
 
 
 def test_union_variant_counts_match_registry():
-    assert len(_union_variants(STTConfig)) == 16
-    assert len(_union_variants(TTSConfig)) == 22
-    assert len(_union_variants(LLMConfig)) == 11
+    assert len(_union_variants(STTConfig)) == 17
+    assert len(_union_variants(TTSConfig)) == 23
+    assert len(_union_variants(LLMConfig)) == 12
     assert set(STT_CREATORS) == set(_expected_provider_ids(STTConfig))
     assert set(TTS_CREATORS) == set(_expected_provider_ids(TTSConfig))
     assert set(LLM_CREATORS) == set(_expected_provider_ids(LLMConfig))
@@ -107,6 +107,8 @@ def test_provider_type_from_package_path():
     assert provider_schemas(Kind.TTS)["bhashini"]["provider_type"] == ProviderType.ADAPTER
     assert provider_schemas(Kind.STT)["raya"]["provider_type"] == ProviderType.ADAPTER
     assert provider_schemas(Kind.TTS)["raya"]["provider_type"] == ProviderType.ADAPTER
+    assert provider_schemas(Kind.STT)["bodhan"]["provider_type"] == ProviderType.ADAPTER
+    assert provider_schemas(Kind.TTS)["bodhan"]["provider_type"] == ProviderType.ADAPTER
     assert provider_schemas(Kind.TTS)["indic_orpheus"]["provider_type"] == ProviderType.LOCAL
     assert provider_schemas(Kind.STT)["indic_nemotron"]["provider_type"] == ProviderType.LOCAL
 
@@ -119,8 +121,112 @@ def test_catalog_provider_and_display_name():
     assert provider_schemas(Kind.TTS)["bhashini"]["name"] == "Bhashini"
     assert provider_schemas(Kind.STT)["raya"]["name"] == "Raya"
     assert provider_schemas(Kind.TTS)["raya"]["name"] == "Raya"
+    assert provider_schemas(Kind.STT)["bodhan"]["name"] == "Bodhan"
+    assert provider_schemas(Kind.TTS)["bodhan"]["name"] == "Bodhan"
     assert provider_schemas(Kind.STT)["indic_nemotron"]["name"] == "Indic Nemotron"
     assert provider_schemas(Kind.LLM)["aws_bedrock"]["name"] == "AWS Bedrock"
+
+
+def test_bodhan_stt_registered():
+    from apps.providers.adapters.bodhan.catalog import (
+        LOOKAHEAD_MS_OPTIONS,
+        STT_CAPABILITIES,
+        STT_MODEL,
+        realtime_connect_url,
+        resolve_wire_language,
+    )
+    from apps.providers.adapters.bodhan.config import BodhanSTTConfig
+    from apps.providers.adapters.bodhan.stt import BodhanSTTService
+    from apps.providers.capabilities import model_ids
+    from apps.providers.schema import provider_level_auth
+
+    schema = provider_schemas(Kind.STT)["bodhan"]
+    assert schema["provider_type"] == ProviderType.ADAPTER
+    assert schema["name"] == "Bodhan"
+    assert set(schema["secrets"]) == {"stt_api_key", "tts_api_key"}
+    models = model_ids(STT_CAPABILITIES)
+    assert models[0] == STT_MODEL
+    assert STT_MODEL in schema["fields"]["model"]["examples"]
+    assert resolve_wire_language(STT_MODEL, "or") == "or"
+    assert resolve_wire_language(STT_MODEL, "bhb") == "bhb"
+    assert resolve_wire_language(STT_MODEL, "bgc") == "bgc"
+    for lang in ("hi", "or", "bhb", "bgc", "hne"):
+        assert lang in schema["fields"]["language"]["examples"]
+    assert "multi" not in schema["fields"]["language"]["examples"]
+    assert schema["fields"]["lookahead_ms"]["examples"] == list(LOOKAHEAD_MS_OPTIONS)
+    assert realtime_connect_url() == (
+        "wss://api.bodhan.ai/v1/realtime"
+        "?model=indic-transcribe-realtime&intent=transcription"
+    )
+
+    auth = provider_level_auth("bodhan")
+    assert auth is not None
+    assert set(auth["secrets"]) == {"stt_api_key", "tts_api_key"}
+    assert set(auth["kinds"]) == {"stt", "tts"}
+
+    svc = STT_CREATORS["bodhan"](BodhanSTTConfig(stt_api_key="stt-key", language="hi"))
+    assert isinstance(svc, BodhanSTTService)
+    assert svc._wire_language == "hi"
+    assert svc._lookahead_ms == 320
+
+    with pytest.raises(ValueError, match="stt_api_key"):
+        STT_CREATORS["bodhan"](BodhanSTTConfig(language="hi"))
+
+
+def test_bodhan_tts_registered():
+    from apps.providers.adapters.bodhan.catalog import (
+        TTS_CAPABILITIES,
+        TTS_MODEL,
+        TTS_SPEAKERS,
+        resolve_wire_language,
+        speech_payload,
+    )
+    from apps.providers.adapters.bodhan.config import BodhanTTSConfig
+    from apps.providers.adapters.bodhan.tts import BodhanTTSService
+    from apps.providers.capabilities import model_ids
+    from apps.providers.scoped_settings import CAPABILITIES_KEY
+
+    schema = provider_schemas(Kind.TTS)["bodhan"]
+    assert schema["provider_type"] == ProviderType.ADAPTER
+    assert schema["name"] == "Bodhan"
+    assert set(schema["secrets"]) == {"stt_api_key", "tts_api_key"}
+    models = model_ids(TTS_CAPABILITIES)
+    assert models[0] == TTS_MODEL
+    assert TTS_MODEL in schema["fields"]["model"]["examples"]
+    assert resolve_wire_language(TTS_MODEL, "hi", kind="tts") == "hi"
+    assert "hi" in schema["fields"]["language"]["examples"]
+    assert "ta" in schema["fields"]["language"]["examples"]
+    assert "bhb" not in schema["fields"]["language"]["examples"]
+    assert "multi" not in schema["fields"]["language"]["examples"]
+
+    settings = schema[CAPABILITIES_KEY][TTS_MODEL]["settings"]
+    assert settings["hi"]["voice"]["options"] == list(TTS_SPEAKERS["hi"])
+    assert "amit" in settings["hi"]["voice"]["options"]
+    assert "kavya" in settings["hi"]["voice"]["options"]
+    assert "amit" not in settings["ta"]["voice"]["options"]
+    assert settings["ta"]["voice"]["options"] == list(TTS_SPEAKERS["ta"])
+    assert settings["en"]["voice"]["options"] == list(TTS_SPEAKERS["en"])
+
+    payload = speech_payload(
+        text="Namaste",
+        model=TTS_MODEL,
+        voice="amit",
+        language="hi",
+        style="default",
+        pace="moderate",
+    )
+    assert payload["instructions"] == '{"language":"hi","style":"default","pace":"moderate"}'
+
+    svc = TTS_CREATORS["bodhan"](
+        BodhanTTSConfig(tts_api_key="tts-key", language="hi", voice="amit")
+    )
+    assert isinstance(svc, BodhanTTSService)
+    assert svc._voice == "amit"
+    assert svc._language == "hi"
+    assert svc._request_params("Namaste")["model"] == TTS_MODEL
+
+    with pytest.raises(ValueError, match="tts_api_key"):
+        TTS_CREATORS["bodhan"](BodhanTTSConfig(language="hi"))
 
 
 def test_raya_stt_registered():
@@ -142,7 +248,7 @@ def test_raya_stt_registered():
     models = model_ids(STT_CAPABILITIES)
     assert models[0] == STT_MODEL
     assert STT_MODEL in schema["fields"]["model"]["examples"]
-    assert resolve_wire_language(STT_MODEL, "od", kind="stt") == "or"
+    assert resolve_wire_language(STT_MODEL, "or", kind="stt") == "or"
     assert resolve_wire_language(STT_MODEL, "hi", kind="stt") == "hi"
     assert "hi" in schema["fields"]["language"]["examples"]
 
@@ -240,10 +346,10 @@ def test_bhashini_stt_registered():
     assert DEFAULT_BHILI_MODEL in schema["fields"]["model"]["examples"]
     assert DEFAULT_NEMOTRON_MODEL in schema["fields"]["model"]["examples"]
 
-    assert STT_CAPABILITIES[DEFAULT_BHILI_MODEL]["languages"] == {"bhb": "bh"}
-    assert resolve_wire_language(DEFAULT_BHILI_MODEL, "bh") == "bhb"
-    assert resolve_wire_language(DEFAULT_NEMOTRON_MODEL, "od") == "or"
-    assert "bh" in schema["fields"]["language"]["examples"]
+    assert STT_CAPABILITIES[DEFAULT_BHILI_MODEL]["languages"] == {"bhb": "bhb"}
+    assert resolve_wire_language(DEFAULT_BHILI_MODEL, "bhb") == "bhb"
+    assert resolve_wire_language(DEFAULT_NEMOTRON_MODEL, "or") == "or"
+    assert "bhb" in schema["fields"]["language"]["examples"]
 
     svc = STT_CREATORS["bhashini"](BhashiniSTTConfig(api_key="test", language="hi"))
     assert isinstance(svc, BhashiniSTTService)
@@ -275,7 +381,7 @@ def test_bhashini_stt_dispatches_socketio_and_bhili():
             BhashiniSTTConfig(
                 api_key="test",
                 model=DEFAULT_BHILI_MODEL,
-                language="bh",
+                language="bhb",
             )
         )
 
@@ -285,7 +391,7 @@ def test_bhashini_stt_dispatches_socketio_and_bhili():
             bhili_auth_token="bhili-tok",
             bhili_function_id="bhili-fn",
             model=DEFAULT_BHILI_MODEL,
-            language="bh",
+            language="bhb",
         )
     )
     assert isinstance(bhili, BhashiniBhiliSTTService)
@@ -303,7 +409,7 @@ def test_bhashini_stt_dispatches_nemotron():
             BhashiniSTTConfig(
                 api_key="test",
                 model=DEFAULT_NEMOTRON_MODEL,
-                language="od",
+                language="or",
             )
         )
 
@@ -313,7 +419,7 @@ def test_bhashini_stt_dispatches_nemotron():
                 api_key="test",
                 nemotron_auth_token="nvcf-tok",
                 model=DEFAULT_NEMOTRON_MODEL,
-                language="od",
+                language="or",
             )
         )
 
@@ -323,7 +429,7 @@ def test_bhashini_stt_dispatches_nemotron():
             nemotron_auth_token="nvcf-tok",
             nemotron_function_id="nvcf-fn",
             model=DEFAULT_NEMOTRON_MODEL,
-            language="od",
+            language="or",
         )
     )
     assert isinstance(nemotron, BhashiniNemotronSTTService)
@@ -386,12 +492,14 @@ def test_bhashini_orpheus_tts_dispatches():
     assert svc._style == DEFAULT_ORPHEUS_STYLE
 
 
-def test_bhashini_orpheus_tts_requires_auth():
+def test_bhashini_tts_auth_defaults_empty_like_parler():
+    # Provider-level save only requires the STT/TTS auth intersection (none for
+    # bhashini), so Parler-only orgs must still build a config; a missing
+    # backend credential surfaces as a vendor error at call time instead.
     from apps.providers.adapters.bhashini.config import BhashiniTTSConfig
-    import pydantic
 
-    with pytest.raises(pydantic.ValidationError):
-        BhashiniTTSConfig(model="orpheus", language="hi")
+    cfg = BhashiniTTSConfig(model="orpheus", language="hi")
+    assert (cfg.orpheus_auth_token, cfg.orpheus_function_id) == ("", "")
 
 
 def test_bhashini_tts_speakers_are_per_language():
@@ -411,10 +519,10 @@ def test_bhashini_tts_speakers_are_per_language():
     assert by_lang["hi"]["voice"]["options"] == list(TTS_SPEAKERS["hi"])
     assert by_lang["hi"]["voice"]["input_type"] == "dropdown"
     assert by_lang["ta"]["voice"]["options"] == list(TTS_SPEAKERS["ta"])
-    assert by_lang["od"]["voice"]["options"] == list(TTS_SPEAKERS["or"])
+    assert by_lang["or"]["voice"]["options"] == list(TTS_SPEAKERS["or"])
     assert by_lang["hne"]["voice"]["options"] == list(TTS_SPEAKERS["hne"])
-    assert by_lang["bh"]["voice"]["options"] == list(TTS_SPEAKERS["bhli"])
-    assert by_lang["bh"]["voice"]["options"] == list(TTS_SPEAKERS["mr"])
+    assert by_lang["bhb"]["voice"]["options"] == list(TTS_SPEAKERS["bhli"])
+    assert by_lang["bhb"]["voice"]["options"] == list(TTS_SPEAKERS["mr"])
     assert "ur" not in by_lang
 
     description = by_lang["hi"]["description"]
@@ -439,17 +547,17 @@ def test_bhashini_orpheus_tts_speakers_and_styles():
 
     assert by_lang["hi"]["voice"]["default"] == DEFAULT_ORPHEUS_VOICE
     assert by_lang["hi"]["voice"]["options"] == list(ORPHEUS_SPEAKERS["hi"])
-    assert by_lang["od"]["voice"]["options"] == list(ORPHEUS_SPEAKERS["or"])
+    assert by_lang["or"]["voice"]["options"] == list(ORPHEUS_SPEAKERS["or"])
     assert by_lang["ur"]["voice"]["options"] == list(ORPHEUS_SPEAKERS["ur"])
-    assert by_lang["bh"]["voice"]["options"] == list(ORPHEUS_SPEAKERS["bhb"])
+    assert by_lang["bhb"]["voice"]["options"] == list(ORPHEUS_SPEAKERS["bhb"])
     assert "description" not in by_lang["hi"]
 
     style = by_lang["hi"]["style"]
     assert style["default"] == DEFAULT_ORPHEUS_STYLE
     assert style["options"] == list(ORPHEUS_STYLES)
-    assert resolve_wire_language("orpheus", "od") == "or"
+    assert resolve_wire_language("orpheus", "or") == "or"
     assert resolve_wire_language("orpheus", "hi") == "hi"
-    assert resolve_wire_language("orpheus", "bh") == "bhb"
+    assert resolve_wire_language("orpheus", "bhb") == "bhb"
 
 
 def test_bhashini_tts_bhili_vendor_code():
@@ -458,8 +566,8 @@ def test_bhashini_tts_bhili_vendor_code():
         resolve_wire_language,
     )
 
-    assert TTS_CAPABILITIES["bhashini-indic-parler"]["languages"]["bhli"] == "bh"
-    assert resolve_wire_language("bhashini-indic-parler", "bh") == "bhli"
+    assert TTS_CAPABILITIES["bhashini-indic-parler"]["languages"]["bhli"] == "bhb"
+    assert resolve_wire_language("bhashini-indic-parler", "bhb") == "bhli"
 
 
 def test_bhashini_provider_level_auth_merges_stt_and_tts():
@@ -482,14 +590,14 @@ def test_bhashini_provider_level_auth_merges_stt_and_tts():
     assert "tts" in auth["kinds"]
 
 
-def test_kenpath_llm_catalog_language_fields():
-    from apps.providers.adapters.kenpath.catalog import ALL_KENPATH_LANGUAGES, LLM_MODELS
+def test_mahavistaar_llm_catalog_language_fields():
+    from apps.providers.adapters.mahavistaar.catalog import ALL_MAHAVISTAAR_LANGUAGES, LLM_MODELS
 
-    schema = provider_schemas(Kind.LLM)["kenpath"]
+    schema = provider_schemas(Kind.LLM)["mahavistaar"]
     fields = schema["fields"]
 
     assert schema["provider_type"] == ProviderType.ADAPTER
-    assert schema["name"] == "Kenpath"
+    assert schema["name"] == "MahaVISTAAR"
     assert "private_key" in schema["secrets"]
     assert "bharat_prod_private_key" in schema["secrets"]
     assert "bharat_dev_private_key" in schema["secrets"]
@@ -498,8 +606,15 @@ def test_kenpath_llm_catalog_language_fields():
     for name in ("source_lang", "target_lang"):
         field = fields[name]
         assert field["input_mode"] == "options"
-        assert field["examples"] == list(ALL_KENPATH_LANGUAGES)
+        assert field["examples"] == list(ALL_MAHAVISTAAR_LANGUAGES)
         assert field["default"] == "mr"
+
+    send_phone = fields["send_phone_number_to_llm"]
+    assert send_phone["default"] is False
+    assert send_phone["type"] == "boolean"
+    assert send_phone["label"] == "Send phone number to LLM"
+    assert send_phone["input_type"] == "switch"
+    assert send_phone["examples"] == [False, True]
 
     send_greeting = fields["send_greeting_to_llm"]
     assert send_greeting["default"] is False
@@ -540,11 +655,11 @@ def test_unsupported_kind_raises():
 
 def test_language_schema_extra_inverts_vendor_codes():
     extra = language_schema_extra(
-        {"scribe_v2_realtime": {"or": "od", "en": "en"}},
+        {"scribe_v2_realtime": {"or": "or", "en": "en"}},
     )
-    assert extra["examples"] == ["en", "od"]
-    assert extra["model_options"]["scribe_v2_realtime"] == ["en", "od"]
-    assert extra["language_codes"]["scribe_v2_realtime"] == {"en": "en", "od": "or"}
+    assert extra["examples"] == ["en", "or"]
+    assert extra["model_options"]["scribe_v2_realtime"] == ["en", "or"]
+    assert extra["language_codes"]["scribe_v2_realtime"] == {"en": "en", "or": "or"}
     assert extra["allow_custom_input"] is True
 
 
@@ -568,7 +683,7 @@ def test_deepgram_stt_language_extras_from_supported_languages():
 
 def test_elevenlabs_stt_odia_vendor_code_in_schema():
     lang = provider_schemas(Kind.STT)["elevenlabs"]["fields"]["language"]
-    assert lang["language_codes"]["scribe_v2_realtime"]["od"] == "or"
+    assert lang["language_codes"]["scribe_v2_realtime"]["or"] == "or"
     assert lang["language_codes"]["scribe_v2_realtime"]["multi"] == "auto"
     assert set(lang["model_options"]) == set(languages_map(ELEVENLABS_STT))
 
@@ -596,11 +711,11 @@ def test_indic_orpheus_tts_registered(monkeypatch):
     assert model_ids(TTS_CAPABILITIES)[0] in schema["fields"]["model"]["examples"]
 
     lang = schema["fields"]["language"]
-    assert lang["language_codes"]["orpheus-indic"]["od"] == "or"
-    assert lang["language_codes"]["orpheus-indic"]["bh"] == "bhb"
+    assert lang["language_codes"]["orpheus-indic"]["or"] == "or"
+    assert lang["language_codes"]["orpheus-indic"]["bhb"] == "bhb"
     assert "hi" in lang["examples"]
-    assert "od" in lang["examples"]
-    assert "bh" in lang["examples"]
+    assert "or" in lang["examples"]
+    assert "bhb" in lang["examples"]
 
     hi_settings = schema[CAPABILITIES_KEY]["orpheus-indic"]["settings"]["hi"]
     assert hi_settings["voice"]["default"] == "Amit"
@@ -611,7 +726,7 @@ def test_indic_orpheus_tts_registered(monkeypatch):
     assert "CONV" not in hi_settings["style"]["options"]
     assert "news" in hi_settings["style"]["options"]
 
-    bh_settings = schema[CAPABILITIES_KEY]["orpheus-indic"]["settings"]["bh"]
+    bh_settings = schema[CAPABILITIES_KEY]["orpheus-indic"]["settings"]["bhb"]
     assert "Bhima" in bh_settings["voice"]["options"]
 
     svc = TTS_CREATORS["indic_orpheus"](
@@ -647,8 +762,8 @@ def test_indic_parler_tts_registered(monkeypatch):
     lang = schema["fields"]["language"]
     codes = lang["language_codes"]["indic-parler"]
     assert len(codes) == 25
-    assert codes["od"] == "or"
-    assert codes["bh"] == "bhb"
+    assert codes["or"] == "or"
+    assert codes["bhb"] == "bhb"
     for canonical in ("hi", "en", "hne", "sd", "ur"):
         assert canonical in lang["examples"]
 
@@ -657,7 +772,7 @@ def test_indic_parler_tts_registered(monkeypatch):
     assert settings["hi"]["voice"]["options"] == ["Rohit", "Divya", "Aman", "Rani"]
     assert settings["hi"]["voice"]["input_type"] == "dropdown"
     # Bhili borrows the Marathi roster, as the Bhashini adapter does.
-    assert settings["bh"]["voice"]["options"] == settings["mr"]["voice"]["options"]
+    assert settings["bhb"]["voice"]["options"] == settings["mr"]["voice"]["options"]
     # No named speaker on the model card: free text, empty by default.
     assert settings["ur"]["voice"]["default"] == ""
     assert settings["ur"]["voice"]["options"] == []
@@ -706,7 +821,7 @@ def test_indic_mio_tts_registered(monkeypatch):
     lang = schema["fields"]["language"]
     codes = lang["language_codes"]["indic-mio"]
     assert len(codes) == 23
-    assert codes["od"] == "or"
+    assert codes["or"] == "or"
     assert "en" in lang["examples"]
 
     settings = schema[CAPABILITIES_KEY]["indic-mio"]["settings"]
@@ -757,7 +872,7 @@ def test_maya2_native_tts_registered(monkeypatch):
     lang = schema["fields"]["language"]
     codes = lang["language_codes"]["maya2-native"]
     assert len(codes) == 12
-    assert codes["od"] == "or"
+    assert codes["or"] == "or"
     assert "en" in lang["examples"]
 
     settings = schema[CAPABILITIES_KEY]["maya2-native"]["settings"]
@@ -776,7 +891,7 @@ def test_maya2_native_tts_registered(monkeypatch):
         assert settings[canonical]["voice"]["default"] == "Ahana"
         assert set(settings[canonical]) == {"voice"}
 
-    svc = TTS_CREATORS["maya2_native"](Maya2NativeTTSConfig(language="od", voice="Ahana"))
+    svc = TTS_CREATORS["maya2_native"](Maya2NativeTTSConfig(language="or", voice="Ahana"))
     assert isinstance(svc, Maya2NativeTTSService)
     assert svc._voice == "Ahana"
     assert svc._style is None
@@ -811,16 +926,16 @@ def test_indic_nemotron_stt_registered(monkeypatch):
     assert model_ids(STT_CAPABILITIES)[0] in schema["fields"]["model"]["examples"]
 
     lang = schema["fields"]["language"]
-    assert lang["language_codes"]["indic-nemotron-600m"]["od"] == "or"
-    assert lang["language_codes"]["indic-nemotron-600m"]["bh"] == "bhb"
+    assert lang["language_codes"]["indic-nemotron-600m"]["or"] == "or"
+    assert lang["language_codes"]["indic-nemotron-600m"]["bhb"] == "bhb"
     assert "hi" in lang["examples"]
-    assert "od" in lang["examples"]
-    assert "bh" in lang["examples"]
+    assert "or" in lang["examples"]
+    assert "bhb" in lang["examples"]
     assert "bho" in lang["examples"]
     assert "bgc" in lang["examples"]
 
-    assert resolve_wire_language("indic-nemotron-600m", "od") == "or"
-    assert resolve_wire_language("indic-nemotron-600m", "bh") == "bhb"
+    assert resolve_wire_language("indic-nemotron-600m", "or") == "or"
+    assert resolve_wire_language("indic-nemotron-600m", "bhb") == "bhb"
     assert resolve_ws_url() == "ws://host.docker.internal:8100/v1/asr/ws"
 
 
@@ -833,7 +948,7 @@ def test_indic_nemotron_stt_creator(monkeypatch):
         "MODEL_SERVER_WS_URL", "ws://host.docker.internal:8100/v1/asr/ws"
     )
 
-    svc = STT_CREATORS["indic_nemotron"](IndicNemotronSTTConfig(language="od"))
+    svc = STT_CREATORS["indic_nemotron"](IndicNemotronSTTConfig(language="or"))
     assert isinstance(svc, IndicNemotronSTTService)
     assert svc._language == "or"
 
@@ -859,16 +974,16 @@ def test_indic_conformer_stt_registered(monkeypatch):
     assert model_ids(STT_CAPABILITIES)[0] in schema["fields"]["model"]["examples"]
 
     lang = schema["fields"]["language"]
-    assert lang["language_codes"]["indic-conformer"]["od"] == "or"
-    assert lang["language_codes"]["indic-conformer"]["bh"] == "bhb"
+    assert lang["language_codes"]["indic-conformer"]["or"] == "or"
+    assert lang["language_codes"]["indic-conformer"]["bhb"] == "bhb"
     assert "hi" in lang["examples"]
     assert "sd" in lang["examples"]
     # Indic-only checkpoint: no English, and no auto-detect.
     assert "en" not in lang["examples"]
     assert "multi" not in lang["examples"]
 
-    assert resolve_wire_language("indic-conformer", "od") == "or"
-    assert resolve_wire_language("indic-conformer", "bh") == "bhb"
+    assert resolve_wire_language("indic-conformer", "or") == "or"
+    assert resolve_wire_language("indic-conformer", "bhb") == "bhb"
     # Trailing slash stripped: Pipecat appends ?intent=transcription itself.
     assert resolve_realtime_url() == "ws://host.docker.internal:8100/v1/realtime"
 
@@ -882,11 +997,13 @@ def test_indic_conformer_stt_creator(monkeypatch):
         "MODEL_SERVER_REALTIME_URL", "ws://host.docker.internal:8100/v1/realtime"
     )
 
-    svc = STT_CREATORS["indic_conformer"](IndicConformerSTTConfig(language="od"))
+    from apps.providers.runtime_language import language_code
+
+    svc = STT_CREATORS["indic_conformer"](IndicConformerSTTConfig(language="or"))
     assert isinstance(svc, IndicConformerSTTService)
     assert svc._base_url == "ws://host.docker.internal:8100/v1/realtime"
     assert svc._wire_language == "or"
-    assert str(svc._settings.language) == "or"
+    assert language_code(svc._settings.language) == "or"
     assert svc._settings.model == "indic-conformer"
     assert svc._server_vad_enabled is False
 
@@ -914,8 +1031,8 @@ def test_indic_transcribe_stt_registered(monkeypatch):
     lang = schema["fields"]["language"]
     codes = lang["language_codes"]["indic-transcribe"]
     assert len(codes) == 25
-    assert codes["od"] == "or"
-    assert codes["bh"] == "bhb"
+    assert codes["or"] == "or"
+    assert codes["bhb"] == "bhb"
     for canonical in ("hi", "bho", "en", "sd"):
         assert canonical in lang["examples"]
     # Advertised upstream but absent from the checkpoint's vocabulary.
@@ -923,7 +1040,7 @@ def test_indic_transcribe_stt_registered(monkeypatch):
     assert "bgc" not in lang["examples"]
     assert "multi" not in lang["examples"]
 
-    assert resolve_wire_language("indic-transcribe", "od") == "or"
+    assert resolve_wire_language("indic-transcribe", "or") == "or"
     assert resolve_realtime_url() == "ws://host.docker.internal:8100/v1/realtime"
 
 
@@ -936,7 +1053,7 @@ def test_indic_transcribe_stt_creator(monkeypatch):
         "MODEL_SERVER_REALTIME_URL", "ws://host.docker.internal:8100/v1/realtime"
     )
 
-    svc = STT_CREATORS["indic_transcribe"](IndicTranscribeSTTConfig(language="bh"))
+    svc = STT_CREATORS["indic_transcribe"](IndicTranscribeSTTConfig(language="bhb"))
     assert isinstance(svc, IndicTranscribeSTTService)
     assert svc._base_url == "ws://host.docker.internal:8100/v1/realtime"
     assert svc._wire_language == "bhb"

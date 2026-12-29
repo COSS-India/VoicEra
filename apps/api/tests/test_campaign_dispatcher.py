@@ -207,6 +207,14 @@ async def test_bulk_batch_forwards_obd_config() -> None:
         ),
         patch("app.services.campaign.campaign_call_dispatcher.repo.update_queued_run"),
         patch("app.services.campaign.campaign_call_dispatcher.repo.update_campaign"),
+        patch(
+            "app.services.campaign.campaign_call_dispatcher.repo.get_campaign_by_id",
+            return_value=campaign,
+        ),
+        patch(
+            "app.services.campaign.campaign_call_dispatcher.repo.mark_queued_runs_processed",
+            return_value=1,
+        ),
     ):
         await dispatcher._process_bulk_batch(campaign, queued_runs, client)
 
@@ -272,6 +280,14 @@ async def test_bulk_batch_vi_skips_call_log_creation() -> None:
             "app.services.campaign.campaign_call_dispatcher.repo.update_campaign"
         ),
         patch(
+            "app.services.campaign.campaign_call_dispatcher.repo.get_campaign_by_id",
+            return_value=campaign,
+        ),
+        patch(
+            "app.services.campaign.campaign_call_dispatcher.repo.mark_queued_runs_processed",
+            return_value=2,
+        ) as mark_processed,
+        patch(
             "app.services.campaign.campaign_call_dispatcher.agent_service.get_agent",
             side_effect=Exception("should not load agent for deferred logs"),
         ),
@@ -280,10 +296,9 @@ async def test_bulk_batch_vi_skips_call_log_creation() -> None:
 
     assert count == 2
     create_log.assert_not_called()
-    assert update_run.call_count == 2
-    for call in update_run.call_args_list:
-        assert call.kwargs.get("call_id") is None
-        assert call.kwargs["state"] == "processed"
+    update_run.assert_not_called()
+    mark_processed.assert_called_once()
+    assert mark_processed.call_args.args[0] == ["q1", "q2"]
 
 
 @pytest.mark.asyncio

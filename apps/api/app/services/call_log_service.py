@@ -155,23 +155,28 @@ def patch_call_log_by_provider_sid(
     return patch_call_log(org_id, call_id, patch)
 
 
+def _is_object_storage_url(url: object) -> bool:
+    value = str(url or "")
+    return value.startswith("minio://") or value.startswith("s3://")
+
+
 def transform_call_log_urls(
     doc: dict[str, Any],
     *,
     api_prefix: str = "/api/v1",
 ) -> dict[str, Any]:
-    """Rewrite ``minio://`` artifact URLs to authenticated API proxy paths."""
+    """Rewrite object-storage artifact URLs to authenticated API proxy paths."""
     result = dict(doc)
     call_id = str(result.get("call_id") or "")
     if not call_id:
         return result
-    if str(result.get("recording_url") or "").startswith("minio://"):
+    if _is_object_storage_url(result.get("recording_url")):
         result["recording_url"] = f"{api_prefix}/calls/{call_id}/recording"
-    if str(result.get("provider_recording_url") or "").startswith("minio://"):
+    if _is_object_storage_url(result.get("provider_recording_url")):
         result["provider_recording_url"] = (
             f"{api_prefix}/calls/{call_id}/provider-recording"
         )
-    if str(result.get("transcript_url") or "").startswith("minio://"):
+    if _is_object_storage_url(result.get("transcript_url")):
         result["transcript_url"] = f"{api_prefix}/calls/{call_id}/transcript"
     return result
 

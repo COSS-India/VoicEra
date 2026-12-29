@@ -103,8 +103,11 @@
   --color-v-warn-ink: var(--v-warn-ink);
   --color-v-warn-tint: var(--v-warn-tint);
 
-  --font-sans: var(--font-jakarta);
-  --font-mono: var(--font-ibm-plex-mono);
+  --font-sans: "Plus Jakarta Sans", sans-serif;
+  --font-mono: "IBM Plex Mono", monospace;
+  --font-kannada: "Noto Sans Kannada", sans-serif;
+  --font-devanagari: "Noto Sans Devanagari", sans-serif;
+  --font-tamil: "Noto Sans Tamil", sans-serif;
 
   --radius-v-sm: 6px;
   --radius-v-md: 9px;
