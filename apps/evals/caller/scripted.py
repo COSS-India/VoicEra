@@ -14,6 +14,7 @@ from pipecat.audio.vad.silero import SileroVADAnalyzer
 from apps.evals.caller.bot_speech import BotSpeech, is_speech, load_vad
 from apps.evals.caller.client import FRAME_SAMPLES, CallConnection, split_frames
 from apps.evals.caller.recorder import Recorder
+from apps.evals.caller.turn_model import TurnModel
 from apps.evals.common.config import CallerSettings
 from apps.evals.contracts import Scenario
 from apps.evals.contracts.scenario import AtTime, DuringBotSpeech, ScenarioTurn
@@ -94,6 +95,15 @@ class _Call:
                 self.bot.we_spoke(t)
             if idx == line.last:
                 self.asked_to = t + frame_s
+
+    async def run(self, lines: list[_Line], *, wait_for_last: bool) -> None:
+        for line in lines:
+            await self.wait(line.start)
+            if line.hang_up:
+                return
+            await self.play(line)
+        if wait_for_last:
+            await self.wait("after_bot_stops")
 
 
 def _read_wav(path: Path, rate: int) -> bytes:
@@ -236,14 +246,15 @@ def _prepare_line(turn: ScenarioTurn, prev: _Line | None, prep: _Prep) -> _Line:
 
 def _prepare_sync(
     scenario: Scenario, prep: _Prep
-) -> tuple[list[_Line], SileroVADAnalyzer]:
+) -> tuple[list[_Line], SileroVADAnalyzer, TurnModel | None]:
     lines: list[_Line] = []
     for n, turn in enumerate(scenario.turns, 1):
         try:
             lines.append(_prepare_line(turn, lines[-1] if lines else None, prep))
         except ValueError as exc:
             raise ValueError(f"turn {n}: {exc}") from exc
-    return lines, load_vad(prep.rate)
+    turn_model = TurnModel(prep.rate) if prep.settings.use_turn_model else None
+    return lines, load_vad(prep.rate), turn_model
 
 
 @dataclass
@@ -258,6 +269,7 @@ class ScriptedCaller:
     _rate: int
     _settings: CallerSettings
     _vad: SileroVADAnalyzer
+    _turn_model: TurnModel | None
 
     @classmethod
     async def prepare(
@@ -278,20 +290,19 @@ class ScriptedCaller:
         texts = _check_script(scenario, settings, has_tts=tts is not None)
         spoken = await _synthesize(texts, tts)
         prep = _Prep(audio_root, rate, settings, spoken)
-        lines, vad = await asyncio.to_thread(_prepare_sync, scenario, prep)
-        return cls(lines, rate, settings, vad)
+        lines, vad, turn_model = await asyncio.to_thread(_prepare_sync, scenario, prep)
+        return cls(lines, rate, settings, vad, turn_model)
 
     async def talk(self, connection: CallConnection, recorder: Recorder) -> str:
         """Play scenario turns over ``connection`` and record them on ``recorder``."""
         if recorder.rate != self._rate:
             raise ValueError(f"recorder rate {recorder.rate} != {self._rate}")
-        bot = BotSpeech(recorder, self._settings, self._vad)
+        bot = BotSpeech(recorder, self._settings, self._vad, self._turn_model)
         call = _Call(connection, recorder, bot)
-        for line in self._lines:
-            await call.wait(line.start)
-            if line.hang_up:
-                return "scenario_end"
-            await call.play(line)
-        if self._settings.wait_for_last_answer:
-            await call.wait("after_bot_stops")
+        try:
+            await call.run(
+                self._lines, wait_for_last=self._settings.wait_for_last_answer
+            )
+        finally:
+            await bot.close()
         return "scenario_end"

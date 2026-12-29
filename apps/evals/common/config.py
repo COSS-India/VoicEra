@@ -127,6 +127,14 @@ class CallerSettings(ContractModel):
     follow_bot_messages: bool = Field(title="Follow the agent's speaking messages")
     """Whether to use the agent's started/stopped speaking messages to take turns."""
 
+    use_turn_model: bool = Field(title="Ask the turn model when there are no messages")
+    """Whether to ask the turn model when the agent sends no speaking messages."""
+
+    turn_check_after_s: float = Field(
+        ge=0.2, le=2.0, title="Silence before asking the turn model (s)"
+    )
+    """Quiet time after agent speech before asking the turn model."""
+
     bot_speech_confidence: float = Field(
         ge=0.1, le=1.0, title="Speech detector confidence"
     )
