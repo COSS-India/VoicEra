@@ -1,4 +1,4 @@
-import { apiFetch, langQuery } from "@/lib/api/http";
+import { apiFetch, apiFetchBlob, langQuery } from "@/lib/api/http";
 import type {
   AgentApiResponse,
   AgentCreatePayload,
@@ -100,6 +100,10 @@ export async function listLlmProviders(): Promise<ProviderList> {
   return apiFetch<ProviderList>("/configuration/llm");
 }
 
+export async function getLidAvailability(): Promise<{ deployed: boolean }> {
+  return apiFetch<{ deployed: boolean }>("/configuration/lid");
+}
+
 export async function listTelephonyProviders(): Promise<ProviderList> {
   return apiFetch<ProviderList>("/configuration/telephony");
 }
@@ -126,4 +130,29 @@ export async function getLlmSettings(provider: string): Promise<ProviderSettings
   return apiFetch<ProviderSettingsCatalog>(
     `/configuration/llm/setting/${encodeURIComponent(provider)}`,
   );
+}
+
+// --- Voice preview ---
+
+/** Same shape as the API's `TtsPreviewRequest`. */
+export interface TtsPreviewBody {
+  tts_config: Record<string, unknown>;
+  language: string;
+  text: string;
+}
+
+/** Server-owned preview limits (the single source of truth for them). */
+export async function getPreviewLimits(): Promise<{ max_chars: number }> {
+  return apiFetch<{ max_chars: number }>("/tts/preview/limits");
+}
+
+/** Returns a WAV clip of the unsaved TTS config speaking `text`. */
+export async function previewTts(body: TtsPreviewBody, signal?: AbortSignal): Promise<Blob> {
+  // apiFetchBlob doesn't default Content-Type like apiFetch does.
+  return apiFetchBlob("/tts/preview", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+    signal,
+  });
 }

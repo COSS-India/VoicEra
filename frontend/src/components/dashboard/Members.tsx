@@ -238,7 +238,7 @@ export function Members({ onNotify }: { onNotify: (title: string, note: string) 
   const [inviteOpen, setInviteOpen] = useState(false);
 
   // Launchpad: self-signup disabled, so invite links (/signup?org=…) are dead.
-  // const canInvite = session?.role === "admin" || session?.role === "super_admin";
+  // Upstream: const canInvite = isOrgAdmin(session);
   const canInvite = false;
   const canManage = session?.role === "super_admin";
 

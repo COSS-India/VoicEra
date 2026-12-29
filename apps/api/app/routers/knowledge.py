@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any, Iterator
 
 from fastapi import (
@@ -23,22 +24,22 @@ from app.models.schemas import (
     KnowledgeUploadResponse,
 )
 from app.services import knowledge_service
-from app.storage.minio_client import MinIOStorage
+from app.storage.object_storage import ObjectStorage, describe_storage_error
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/knowledge", tags=["knowledge"])
 
 
-def _stream_minio_object(bucket_name: str, object_name: str, content_type: str) -> StreamingResponse:
-    storage = MinIOStorage()
+def _stream_object(bucket_name: str, object_name: str, content_type: str) -> StreamingResponse:
+    storage = ObjectStorage()
 
     def iterator() -> Iterator[bytes]:
-        response = storage.client.get_object(bucket_name, object_name)
+        obj = storage.open_object(bucket_name, object_name)
         try:
-            for chunk in response.stream(32 * 1024):
-                yield chunk
+            yield from obj.iter_chunks(32 * 1024)
         finally:
-            response.close()
-            response.release_conn()
+            obj.close()
 
     return StreamingResponse(iterator(), media_type=content_type)
 
@@ -62,7 +63,7 @@ async def preview_knowledge_document(
     document_id: str,
     current_user: dict[str, Any] = Depends(get_current_user),
 ) -> StreamingResponse:
-    """Stream the original PDF from MinIO so the frontend can render it inline."""
+    """Stream the original PDF from object storage so the frontend can render it inline."""
     org_id = current_user.get("org_id")
     if not org_id:
         raise HTTPException(
@@ -78,11 +79,12 @@ async def preview_knowledge_document(
     if not storage_key:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Preview not available for this document")
 
-    storage = MinIOStorage()
-    if not storage.object_exists(settings.MINIO_BUCKET, storage_key):
+    storage = ObjectStorage()
+    bucket = settings.storage_bucket
+    if not storage.object_exists(bucket, storage_key):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="File not found")
 
-    return _stream_minio_object(settings.MINIO_BUCKET, storage_key, "application/pdf")
+    return _stream_object(bucket, storage_key, "application/pdf")
 
 
 @router.post(
@@ -125,7 +127,7 @@ async def upload_knowledge_pdf(
 
     document_id = knowledge_service.create_document_pending(org_id, file.filename)
     try:
-        storage_key = knowledge_service.upload_pdf_to_minio(
+        storage_key = knowledge_service.upload_pdf(
             org_id,
             document_id,
             file.filename,
@@ -138,11 +140,19 @@ async def upload_knowledge_pdf(
             storage_key=storage_key,
         )
     except Exception as exc:
+        reason = describe_storage_error(exc)
+        logger.error(
+            "KB upload failed org_id=%s document_id=%s bucket=%s: %s",
+            org_id,
+            document_id,
+            settings.storage_bucket,
+            reason,
+        )
         knowledge_service.update_document(
             document_id,
             org_id,
             status="failed",
-            error_message=f"Failed to store upload: {exc}",
+            error_message=f"Failed to store upload: {reason}",
         )
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,

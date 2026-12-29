@@ -1,4 +1,4 @@
-"""Call artifact PATCH and MinIO proxy route tests."""
+"""Call artifact PATCH and object-storage proxy route tests."""
 
 from __future__ import annotations
 
@@ -6,12 +6,14 @@ from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
+from botocore.exceptions import ClientError, EndpointConnectionError
+from pymongo.errors import PyMongoError
+from app.auth import BOT_SERVICE_EMAIL, get_current_user, verify_api_key
+from app.services.eventlog import store
+from app.routers import calls
+from app.storage.object_storage import ObjectStorage
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-
-from app.auth import get_current_user, verify_api_key
-from app.routers import calls
-from app.storage.minio_client import MinIOStorage
 
 _CALL_STORE: dict[str, dict[str, Any]] = {}
 
@@ -89,6 +91,25 @@ def _sample_call_doc(**overrides: Any) -> dict[str, Any]:
 @pytest.fixture(autouse=True)
 def clear_store() -> None:
     _CALL_STORE.clear()
+
+
+@pytest.fixture(autouse=True)
+def agent_names() -> dict[str, str]:
+    """Current agent names by id; a missing id is a deleted agent."""
+    names = {"agent-1": "Support Bot"}
+    with patch(
+        "app.routers.calls.agent_service.get_agent_name",
+        side_effect=lambda org_id, agent_id: names.get(agent_id),
+    ):
+        yield names
+
+
+@pytest.fixture(autouse=True)
+def events() -> list[dict[str, Any]]:
+    """Events emitted during the test, captured instead of written."""
+    captured: list[dict[str, Any]] = []
+    with patch.object(store, "insert", side_effect=captured.append):
+        yield captured
 
 
 @_patch_db("app.services.call_log_service.get_database")
@@ -238,7 +259,7 @@ def test_patch_call_org_isolation(_calls_db: MagicMock) -> None:
 
 
 @_patch_db("app.services.call_log_service.get_database")
-@patch("app.routers.calls.MinIOStorage")
+@patch("app.routers.calls.ObjectStorage")
 def test_get_call_recording_proxies_minio(
     storage_cls: MagicMock,
     _calls_db: MagicMock,
@@ -248,11 +269,11 @@ def test_get_call_recording_proxies_minio(
     )
     storage = storage_cls.return_value
     storage.object_exists.return_value = True
-    storage_cls.parse_minio_url = MinIOStorage.parse_minio_url
+    storage_cls.parse_object_url = ObjectStorage.parse_object_url
 
     response_obj = MagicMock()
-    response_obj.stream.return_value = [b"RIFF", b"WAVE"]
-    storage.client.get_object.return_value = response_obj
+    response_obj.iter_chunks.return_value = [b"RIFF", b"WAVE"]
+    storage.open_object.return_value = response_obj
 
     client = _make_client()
     response = client.get("/api/v1/calls/call-abc-123/recording")
@@ -266,7 +287,27 @@ def test_get_call_recording_proxies_minio(
 
 
 @_patch_db("app.services.call_log_service.get_database")
-@patch("app.routers.calls.MinIOStorage")
+@patch("app.routers.calls.ObjectStorage")
+def test_get_call_recording_serves_s3_url(
+    storage_cls: MagicMock,
+    _calls_db: MagicMock,
+) -> None:
+    _CALL_STORE["call-abc-123"] = _sample_call_doc(
+        recording_url="s3://voicera-local-dev/org-1/call-abc-123/recording.wav",
+    )
+    storage = _serve(storage_cls, body=b"RIFFWAVE")
+
+    response = _make_client().get("/api/v1/calls/call-abc-123/recording")
+
+    assert response.status_code == 200
+    assert response.content == b"RIFFWAVE"
+    storage.open_object.assert_called_once_with(
+        "voicera-local-dev", "org-1/call-abc-123/recording.wav"
+    )
+
+
+@_patch_db("app.services.call_log_service.get_database")
+@patch("app.routers.calls.ObjectStorage")
 def test_get_call_recording_missing_object(
     storage_cls: MagicMock,
     _calls_db: MagicMock,
@@ -275,14 +316,14 @@ def test_get_call_recording_missing_object(
         recording_url="minio://voicera-calls/org-1/call-abc-123/recording.wav",
     )
     storage_cls.return_value.object_exists.return_value = False
-    storage_cls.parse_minio_url = MinIOStorage.parse_minio_url
+    storage_cls.parse_object_url = ObjectStorage.parse_object_url
     client = _make_client()
     response = client.get("/api/v1/calls/call-abc-123/recording")
     assert response.status_code == 404
 
 
 @_patch_db("app.services.call_log_service.get_database")
-@patch("app.routers.calls.MinIOStorage")
+@patch("app.routers.calls.ObjectStorage")
 def test_get_call_provider_recording_proxies_minio(
     storage_cls: MagicMock,
     _calls_db: MagicMock,
@@ -294,11 +335,11 @@ def test_get_call_provider_recording_proxies_minio(
     )
     storage = storage_cls.return_value
     storage.object_exists.return_value = True
-    storage_cls.parse_minio_url = MinIOStorage.parse_minio_url
+    storage_cls.parse_object_url = ObjectStorage.parse_object_url
 
     response_obj = MagicMock()
-    response_obj.stream.return_value = [b"PROV", b"REC"]
-    storage.client.get_object.return_value = response_obj
+    response_obj.iter_chunks.return_value = [b"PROV", b"REC"]
+    storage.open_object.return_value = response_obj
 
     client = _make_client()
     response = client.get("/api/v1/calls/call-abc-123/provider-recording")
@@ -336,3 +377,330 @@ def test_get_call_by_provider_sid_not_found(_calls_db: MagicMock) -> None:
     client = _make_client()
     response = client.get("/api/v1/calls/by-provider-sid/missing-sid")
     assert response.status_code == 404
+
+
+# ---------------------------------------------------------------------------
+# Access audit events
+# ---------------------------------------------------------------------------
+
+_ARTIFACT_URLS = {
+    "recording": ("recording_url", "recording.wav"),
+    "provider-recording": ("provider_recording_url", "provider_recording.wav"),
+    "transcript": ("transcript_url", "transcript.txt"),
+}
+
+
+def _serve(storage_cls: MagicMock, body: bytes = b"DATA") -> MagicMock:
+    storage = storage_cls.return_value
+    storage.object_exists.return_value = True
+    storage_cls.parse_object_url = ObjectStorage.parse_object_url
+    response_obj = MagicMock()
+    response_obj.iter_chunks.return_value = [body]
+    storage.open_object.return_value = response_obj
+    return storage
+
+
+def _store_call_with_all_artifacts(call_id: str = "call-abc-123") -> None:
+    _CALL_STORE[call_id] = _sample_call_doc(
+        call_id=call_id,
+        **{
+            field: f"minio://voicera-calls/org-1/{call_id}/{name}"
+            for field, name in _ARTIFACT_URLS.values()
+        },
+    )
+
+
+@pytest.mark.parametrize(
+    ("path", "mode", "event_type"),
+    [
+        ("recording", None, "call.recording.viewed"),
+        ("recording", "view", "call.recording.viewed"),
+        ("recording", "download", "call.recording.downloaded"),
+        ("provider-recording", "view", "call.provider_recording.viewed"),
+        ("provider-recording", "download", "call.provider_recording.downloaded"),
+        ("transcript", "view", "call.transcript.viewed"),
+        ("transcript", "download", "call.transcript.downloaded"),
+    ],
+)
+@_patch_db("app.services.call_log_service.get_database")
+@patch("app.routers.calls.ObjectStorage")
+def test_artifact_access_is_recorded(
+    storage_cls: MagicMock,
+    _calls_db: MagicMock,
+    path: str,
+    mode: str | None,
+    event_type: str,
+    events: list[dict[str, Any]],
+) -> None:
+    _store_call_with_all_artifacts()
+    _serve(storage_cls)
+    query = f"?mode={mode}" if mode else ""
+
+    response = _make_client().get(
+        f"/api/v1/calls/call-abc-123/{path}{query}", headers={"User-Agent": "pytest"}
+    )
+
+    assert response.status_code == 200
+    [event] = events
+    assert event["type"] == event_type
+    assert event["org_id"] == "org-1"
+    assert event["outcome"] == "success"
+    assert event["actor"] == {"type": "user", "id": "admin@example.com", "role": "admin"}
+    assert event["target"] == {"type": "call", "id": "call-abc-123"}
+    assert event["related"] == [{"type": "agent", "id": "agent-1", "name": "Support Bot"}]
+    assert event["resource_keys"] == ["call:call-abc-123", "agent:agent-1"]
+    assert event["data"] == {"object_key": f"org-1/call-abc-123/{_ARTIFACT_URLS[path][1]}"}
+
+
+@_patch_db("app.services.call_log_service.get_database")
+@patch("app.routers.calls.ObjectStorage")
+def test_bot_access_is_recorded_as_service(
+    storage_cls: MagicMock, _calls_db: MagicMock, events: list[dict[str, Any]]
+) -> None:
+    _store_call_with_all_artifacts()
+    _serve(storage_cls)
+    bot = {"email": BOT_SERVICE_EMAIL, "org_id": "org-1", "role": "admin"}
+
+    _make_client(lambda: bot).get("/api/v1/calls/call-abc-123/transcript")
+
+    assert events[0]["actor"]["type"] == "service"
+
+
+def test_invalid_mode_is_rejected(events: list[dict[str, Any]]) -> None:
+    response = _make_client().get("/api/v1/calls/call-abc-123/recording?mode=stream")
+    assert response.status_code == 422
+    assert events == []
+
+
+@pytest.mark.parametrize(
+    ("doc", "exists", "status", "detail", "reason"),
+    [
+        (None, True, 404, None, "call_not_found"),
+        ({}, True, 404, "Recording not found for this call", "artifact_missing"),
+        (
+            {"recording_url": "https://bucket/key.wav"},
+            True,
+            400,
+            "Invalid recording URL on call log",
+            "invalid_artifact_url",
+        ),
+        (
+            {"recording_url": "minio://voicera-calls/org-1/call-abc-123/recording.wav"},
+            False,
+            404,
+            "Recording file not found: org-1/call-abc-123/recording.wav",
+            "artifact_missing",
+        ),
+    ],
+)
+@_patch_db("app.services.call_log_service.get_database")
+@patch("app.routers.calls.ObjectStorage")
+def test_artifact_failures_are_recorded(
+    storage_cls: MagicMock,
+    _calls_db: MagicMock,
+    doc: dict[str, Any] | None,
+    exists: bool,
+    status: int,
+    detail: str | None,
+    reason: str,
+    events: list[dict[str, Any]],
+) -> None:
+    if doc is not None:
+        _CALL_STORE["call-abc-123"] = _sample_call_doc(**doc)
+    storage_cls.return_value.object_exists.return_value = exists
+    storage_cls.parse_object_url = ObjectStorage.parse_object_url
+
+    response = _make_client().get("/api/v1/calls/call-abc-123/recording?mode=download")
+
+    assert response.status_code == status
+    if detail:
+        assert response.json()["detail"] == detail
+    [event] = events
+    assert event["type"] == "call.recording.downloaded"
+    assert event["outcome"] == "failure"
+    assert event["data"] == {"reason": reason}
+    # The agent is known only once the call itself is found.
+    assert event.get("related") == (None if doc is None else [{"type": "agent", "id": "agent-1", "name": "Support Bot"}])
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        ClientError({"Error": {"Code": "AccessDenied", "Message": "denied"}}, "HeadObject"),
+        EndpointConnectionError(endpoint_url="http://object-storage:9000"),
+    ],
+)
+@_patch_db("app.services.call_log_service.get_database")
+@patch("app.routers.calls.ObjectStorage")
+def test_storage_failure_is_recorded_and_returns_503(
+    storage_cls: MagicMock,
+    _calls_db: MagicMock,
+    error: Exception,
+    events: list[dict[str, Any]],
+) -> None:
+    _store_call_with_all_artifacts()
+    storage_cls.return_value.object_exists.side_effect = error
+    storage_cls.parse_object_url = ObjectStorage.parse_object_url
+
+    response = _make_client().get("/api/v1/calls/call-abc-123/transcript")
+
+    assert response.status_code == 503
+    assert response.json()["detail"] == "Call artifact storage is unavailable. Try again shortly."
+    [event] = events
+    assert event["type"] == "call.transcript.viewed"
+    assert event["outcome"] == "failure"
+    assert event["data"] == {"reason": "storage_unavailable"}
+
+
+@_patch_db("app.services.call_log_service.get_database")
+@patch("app.routers.calls.ObjectStorage")
+def test_other_org_call_is_recorded_as_not_found_in_callers_org(
+    storage_cls: MagicMock, _calls_db: MagicMock, events: list[dict[str, Any]]
+) -> None:
+    _store_call_with_all_artifacts()
+
+    response = _make_client(_other_org_admin).get("/api/v1/calls/call-abc-123/transcript")
+
+    assert response.status_code == 404
+    assert events[0]["org_id"] == "org-2"
+    assert events[0]["data"] == {"reason": "call_not_found"}
+    assert "related" not in events[0]
+    storage_cls.return_value.object_exists.assert_not_called()
+
+
+def test_missing_org_is_rejected_before_any_event(events: list[dict[str, Any]]) -> None:
+    client = _make_client(lambda: {"email": "a@example.com", "org_id": None, "role": "admin"})
+    response = client.get("/api/v1/calls/call-abc-123/recording")
+    assert response.status_code == 400
+    assert events == []
+
+
+@pytest.mark.parametrize(
+    ("path", "object_name", "filename"),
+    [
+        ("recording", "recording.wav", 'call-abc-123-recording.wav"'),
+        ("provider-recording", "provider_recording.mp3", 'call-abc-123-provider-recording.mp3"'),
+        ("transcript", "transcript.txt", 'call-abc-123-transcript.txt"'),
+        ("transcript", "transcript.exe", 'call-abc-123-transcript.bin"'),
+    ],
+)
+@_patch_db("app.services.call_log_service.get_database")
+@patch("app.routers.calls.ObjectStorage")
+def test_download_sets_content_disposition(
+    storage_cls: MagicMock,
+    _calls_db: MagicMock,
+    path: str,
+    object_name: str,
+    filename: str,
+) -> None:
+    field = _ARTIFACT_URLS[path][0]
+    _CALL_STORE["call-abc-123"] = _sample_call_doc(
+        **{field: f"minio://voicera-calls/org-1/call-abc-123/{object_name}"}
+    )
+    _serve(storage_cls)
+    client = _make_client()
+
+    download = client.get(f"/api/v1/calls/call-abc-123/{path}?mode=download")
+    view = client.get(f"/api/v1/calls/call-abc-123/{path}")
+
+    assert download.headers["content-disposition"] == f'attachment; filename="{filename}'
+    assert "content-disposition" not in view.headers
+
+
+@_patch_db("app.services.call_log_service.get_database")
+@patch("app.routers.calls.ObjectStorage")
+def test_download_filename_is_sanitised_from_stored_call_id(
+    storage_cls: MagicMock, _calls_db: MagicMock
+) -> None:
+    call_id = 'ab"c;\r\nx=..y'
+    _CALL_STORE[call_id] = _sample_call_doc(
+        call_id=call_id,
+        transcript_url="minio://voicera-calls/org-1/c/transcript.txt",
+    )
+    _serve(storage_cls)
+
+    response = _make_client().get(
+        "/api/v1/calls/ab%22c%3B%0D%0Ax%3D..y/transcript?mode=download"
+    )
+
+    assert response.status_code == 200
+    assert response.headers["content-disposition"] == (
+        'attachment; filename="abcxy-transcript.txt"'
+    )
+
+
+@_patch_db("app.services.call_log_service.get_database")
+@patch("app.routers.calls.ObjectStorage")
+def test_event_log_failure_does_not_break_playback(
+    storage_cls: MagicMock, _calls_db: MagicMock
+) -> None:
+    _store_call_with_all_artifacts()
+    _serve(storage_cls, body=b"RIFFWAVE")
+
+    with patch.object(store, "insert", side_effect=RuntimeError("events down")):
+        response = _make_client().get("/api/v1/calls/call-abc-123/recording")
+
+    assert response.status_code == 200
+    assert response.content == b"RIFFWAVE"
+
+
+@_patch_db("app.services.call_log_service.get_database")
+@patch("app.routers.calls.ObjectStorage")
+def test_deleted_agent_is_named_from_the_call_log(
+    storage_cls: MagicMock,
+    _calls_db: MagicMock,
+    agent_names: dict[str, str],
+    events: list[dict[str, Any]],
+) -> None:
+    _store_call_with_all_artifacts()
+    _CALL_STORE["call-abc-123"]["agent_name"] = "Old Bot"
+    agent_names.clear()
+    _serve(storage_cls)
+
+    _make_client().get("/api/v1/calls/call-abc-123/transcript")
+
+    assert events[0]["related"] == [{"type": "agent", "id": "agent-1", "name": "Old Bot"}]
+
+
+@_patch_db("app.services.call_log_service.get_database")
+@patch("app.routers.calls.ObjectStorage")
+def test_campaign_call_relates_agent_and_campaign(
+    storage_cls: MagicMock, _calls_db: MagicMock, events: list[dict[str, Any]]
+) -> None:
+    _store_call_with_all_artifacts()
+    _CALL_STORE["call-abc-123"]["campaign_id"] = "camp-1"
+    _serve(storage_cls)
+
+    with patch(
+        "app.services.call_log_service._campaign_names_by_id",
+        return_value={"camp-1": "Diwali OBD"},
+    ):
+        _make_client().get("/api/v1/calls/call-abc-123/recording")
+
+    [event] = events
+    assert event["related"] == [
+        {"type": "agent", "id": "agent-1", "name": "Support Bot"},
+        {"type": "campaign", "id": "camp-1", "name": "Diwali OBD"},
+    ]
+    assert event["resource_keys"] == ["call:call-abc-123", "agent:agent-1", "campaign:camp-1"]
+
+
+@_patch_db("app.services.call_log_service.get_database")
+@patch("app.routers.calls.ObjectStorage")
+def test_failed_agent_name_lookup_still_serves_and_records(
+    storage_cls: MagicMock, _calls_db: MagicMock, events: list[dict[str, Any]]
+) -> None:
+    _store_call_with_all_artifacts()
+    _CALL_STORE["call-abc-123"]["agent_name"] = "Old Bot"
+    _serve(storage_cls)
+
+    with patch(
+        "app.routers.calls.agent_service.get_agent_name",
+        side_effect=PyMongoError("agents unavailable"),
+    ):
+        response = _make_client().get("/api/v1/calls/call-abc-123/recording")
+
+    assert response.status_code == 200
+    [event] = events
+    assert event["outcome"] == "success"
+    assert event["related"] == [{"type": "agent", "id": "agent-1", "name": "Old Bot"}]

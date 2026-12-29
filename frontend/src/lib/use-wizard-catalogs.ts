@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   getLanguages,
+  getLidAvailability,
   getLlmSettings,
   getSttSettings,
   getTtsSettings,
@@ -39,6 +40,12 @@ export interface WizardCatalogs {
   llmSettings: ProviderSettingsCatalog | null;
   loading: boolean;
   error: string;
+  /** True when model-server currently has a deployed LID slot. */
+  lidDeployed: boolean;
+  /** Whether the languages differ from the ones this form started with — i.e.
+   * the user changed them. Lives here (in the page) rather than in the stack
+   * fields, which unmount while catalogs reload after a language change. */
+  langsChanged: boolean;
 }
 
 /** Keep only providers the org can actually use (`authenticated: true`). */
@@ -64,8 +71,11 @@ export function useWizardCatalogs(
   const [llmSettings, setLlmSettings] = useState<ProviderSettingsCatalog | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [lidDeployed, setLidDeployed] = useState(false);
 
   const langKey = langIds.join(",");
+  const [initialLangKey] = useState(langKey);
+  const langsChanged = langKey !== initialLangKey;
 
   // Re-fetched every time the selected language(s) change — hitting the STT/TTS
   // list endpoints with the current language filter keeps the pickers scoped to
@@ -81,8 +91,9 @@ export function useWizardCatalogs(
       listTtsProviders(langIds),
       listLlmProviders(),
       listTelephonyProviders(),
+      getLidAvailability().catch(() => ({ deployed: false })),
     ])
-      .then(([langsRes, stt, tts, llm, tel]) => {
+      .then(([langsRes, stt, tts, llm, tel, lid]) => {
         if (cancelled) return;
         setLanguages(langsRes.languages);
         setSttProviders(stt);
@@ -90,6 +101,7 @@ export function useWizardCatalogs(
         setLlmProviders(llm);
         // Delivery only offers providers that can actually place a call.
         setTelephonyProviders(filterToAuthenticated(tel));
+        setLidDeployed(lid.deployed === true);
       })
       .catch((err) => {
         if (!cancelled) setError(err instanceof Error ? err.message : "Failed to load catalogs.");
@@ -178,6 +190,7 @@ export function useWizardCatalogs(
       return;
     }
     let cancelled = false;
+    setTtsSettings(null); // old provider's models/voices must not linger while the new ones load
     getTtsSettings(ttsProvider, langIds)
       .then((s) => {
         if (!cancelled) setTtsSettings(s);
@@ -223,6 +236,8 @@ export function useWizardCatalogs(
       llmSettings,
       loading,
       error,
+      lidDeployed,
+      langsChanged,
     }),
     [
       languages,
@@ -237,6 +252,8 @@ export function useWizardCatalogs(
       llmSettings,
       loading,
       error,
+      lidDeployed,
+      langsChanged,
     ],
   );
 }

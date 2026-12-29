@@ -120,7 +120,7 @@ def test_list_knowledge_documents(_mock_list, knowledge_client: TestClient):
     assert response.json() == []
 
 
-@patch("app.services.knowledge_service.upload_pdf_to_minio", return_value="k/key.pdf")
+@patch("app.services.knowledge_service.upload_pdf", return_value="k/key.pdf")
 @patch("app.services.knowledge_service.create_document_pending", return_value="doc-1")
 @patch("app.services.knowledge_service.update_document")
 @patch("app.services.knowledge_service.run_ingest_job")

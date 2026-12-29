@@ -4,7 +4,11 @@
 # Cloudflare quick tunnel that publishes it.
 #
 # Usage:
-#   docker compose -f docker-compose.yaml -f deploy/launchpad/compose.public.yml up -d
+#   docker compose -f docker-compose.yaml -f deploy/launchpad/compose.public.yml \
+#     --profile local-minio up -d
+#
+# The profile starts the bundled MinIO (STORAGE_PROVIDER=minio); without it the
+# stack comes up with no object storage.
 #
 # Quick-tunnel URLs are ephemeral and change when the tunnel container is
 # recreated. Keep FRONTEND_URL and VOICE_SERVER_BASE_URL in .env in sync with

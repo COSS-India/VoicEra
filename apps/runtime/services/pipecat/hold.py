@@ -4,10 +4,50 @@ from __future__ import annotations
 
 import asyncio
 import random
+from collections.abc import Callable
 from typing import Any
 
 from loguru import logger
 from pipecat.frames.frames import TextFrame, TTSSpeakFrame
+
+
+def _clean_messages(raw: list[Any] | None) -> list[str]:
+    return [str(m).strip() for m in (raw or []) if str(m).strip()]
+
+
+def parse_hold_messages(
+    raw: Any,
+) -> tuple[dict[str, list[str]], list[str]]:
+    """Normalize API ``hold_messages`` to ``(by_lang, fallback)``.
+
+    Legacy list → fallback for every language. Dict → per-language lists;
+    empty-string key is the shared default.
+    """
+    if isinstance(raw, dict):
+        by_lang = {
+            str(lang): _clean_messages(msgs if isinstance(msgs, list) else None)
+            for lang, msgs in raw.items()
+        }
+        fallback = by_lang.pop("", [])
+        return by_lang, fallback
+    if isinstance(raw, list):
+        return {}, _clean_messages(raw)
+    return {}, []
+
+
+def messages_for_language(
+    by_lang: dict[str, list[str]],
+    fallback: list[str],
+    language: str | None,
+) -> list[str]:
+    lang = (language or "").strip()
+    if lang and by_lang.get(lang):
+        return by_lang[lang]
+    if fallback:
+        return fallback
+    if lang:
+        return []
+    return next((msgs for msgs in by_lang.values() if msgs), [])
 
 
 class HoldMessageHandler:
@@ -15,15 +55,30 @@ class HoldMessageHandler:
 
     def __init__(
         self,
-        messages: list[str],
+        *,
+        messages_by_lang: dict[str, list[str]],
+        fallback_messages: list[str],
         timeout_seconds: float,
         tts: Any,
+        active_language: Callable[[], str] | None = None,
     ) -> None:
-        self._messages = messages
+        self._messages_by_lang = messages_by_lang
+        self._fallback_messages = fallback_messages
         self._timeout_seconds = timeout_seconds
         self._tts = tts
+        self._active_language = active_language
         self._task: asyncio.Task[None] | None = None
         self._cancelled = False
+
+    def _messages(self) -> list[str]:
+        lang = ""
+        if self._active_language is not None:
+            lang = str(self._active_language() or "").strip()
+        elif hasattr(self._tts, "active_language"):
+            lang = str(getattr(self._tts, "active_language", "") or "").strip()
+        return messages_for_language(
+            self._messages_by_lang, self._fallback_messages, lang
+        )
 
     async def on_inference_started(self) -> None:
         await self.cancel()
@@ -45,9 +100,10 @@ class HoldMessageHandler:
             await asyncio.sleep(self._timeout_seconds)
         except asyncio.CancelledError:
             return
-        if self._cancelled or not self._messages:
+        messages = self._messages()
+        if self._cancelled or not messages:
             return
-        message = random.choice(self._messages)
+        message = random.choice(messages)
         logger.info("Playing hold message after {:.2f}s wait", self._timeout_seconds)
         await self._tts.queue_frame(
             TTSSpeakFrame(message, append_to_context=False),
@@ -58,18 +114,21 @@ def hold_from_behaviour(
     behaviour: dict[str, Any],
     tts: Any,
 ) -> HoldMessageHandler | None:
-    raw_messages = behaviour.get("hold_messages") or []
-    messages = [str(m).strip() for m in raw_messages if str(m).strip()]
-
+    by_lang, fallback = parse_hold_messages(behaviour.get("hold_messages"))
     timeout_raw = behaviour.get("hold_message_timeout_seconds")
     if timeout_raw is None:
         return None
     timeout_seconds = float(timeout_raw)
-    if timeout_seconds <= 0 or not messages:
+    if timeout_seconds <= 0:
+        return None
+    if not by_lang and not fallback:
+        return None
+    if not any(by_lang.values()) and not fallback:
         return None
 
     return HoldMessageHandler(
-        messages=messages,
+        messages_by_lang=by_lang,
+        fallback_messages=fallback,
         timeout_seconds=timeout_seconds,
         tts=tts,
     )

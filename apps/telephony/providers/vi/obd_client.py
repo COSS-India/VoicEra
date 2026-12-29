@@ -24,7 +24,7 @@ DEFAULT_OBD_BASE = "https://cts.myvi.in:8443/Cpaas/api/v1/obdcampaignapi"
 TOKEN_TTL_SECS = 86400
 TOKEN_REFRESH_MARGIN_SECS = 3600
 REQUEST_TIMEOUT_SECS = 30
-BULK_INGEST_CHUNK_SIZE = 500
+BULK_REQUEST_TIMEOUT_SECS = 300
 DEFAULT_DIAL_TIMEOUT = 30
 # Test and other single calls. Bulk campaigns keep their own window.
 SINGLE_CALL_WINDOW_HOURS = 5 / 60
@@ -95,6 +95,7 @@ class ViObdClient:
         *,
         token: Optional[str] = None,
         json_body: Optional[dict] = None,
+        timeout: float = REQUEST_TIMEOUT_SECS,
     ) -> tuple[Any, int]:
         url = f"{self._obd_base.rstrip('/')}/{path.lstrip('/')}"
         self._last_request_url = url
@@ -102,7 +103,7 @@ class ViObdClient:
         if token:
             headers["Authorization"] = f"Bearer {token}"
 
-        with httpx.Client(timeout=REQUEST_TIMEOUT_SECS) as client:
+        with httpx.Client(timeout=timeout) as client:
             response = client.post(url, json=json_body, headers=headers)
         return self._parse_response(response), response.status_code
 
@@ -417,10 +418,8 @@ class ViObdClient:
         campain_key: str,
         dni: Any,
         msisdns: list[str],
-        *,
-        chunk_size: int = BULK_INGEST_CHUNK_SIZE,
     ) -> dict:
-        """Ingest multiple numbers into one campaign (chunked if needed)."""
+        """Ingest every number into one campaign in a single request."""
         if not msisdns:
             raise ViObdError("upload_call_list_bulk requires at least one msisdn")
 
@@ -428,46 +427,30 @@ class ViObdClient:
         if not normalized:
             raise ViObdError("upload_call_list_bulk: no valid msisdns after normalization")
 
-        chunks: list[list[str]] = []
-        for i in range(0, len(normalized), chunk_size):
-            chunks.append(normalized[i : i + chunk_size])
-
-        total_rows = 0
-        chunk_results: list[dict] = []
         logger.info(
-            "VI OBD bulk ingest start: campainKey=%s dni=%s numbers=%d chunks=%d",
+            "VI OBD bulk ingest start: campainKey=%s dni=%s numbers=%d",
             campain_key,
             dni,
             len(normalized),
-            len(chunks),
         )
-        for index, chunk in enumerate(chunks):
-            payload = self._build_bulk_ingestion_payload(campain_key, dni, chunk)
-            body, status = self._request(
-                "staticCampaignDataIngestion",
-                token=token,
-                json_body=payload,
-            )
-            body = body if isinstance(body, dict) else {"_raw": body}
-            body["_request_url"] = self._last_request_url
-            chunk_results.append(
-                {
-                    "chunk_index": index,
-                    "http_status": status,
-                    "rows_in_chunk": len(chunk),
-                }
+        payload = self._build_bulk_ingestion_payload(campain_key, dni, normalized)
+        body, status = self._request(
+            "staticCampaignDataIngestion",
+            token=token,
+            json_body=payload,
+            timeout=BULK_REQUEST_TIMEOUT_SECS,
+        )
+        body = body if isinstance(body, dict) else {"_raw": body}
+        body["_request_url"] = self._last_request_url
+
+        if not self._ingestion_succeeded(body, status):
+            raise ViObdError(
+                f"staticCampaignDataIngestion failed (HTTP {status}): {body}"
             )
 
-            if not self._ingestion_succeeded(body, status):
-                raise ViObdError(
-                    f"staticCampaignDataIngestion bulk chunk {index} failed "
-                    f"(HTTP {status}): {body}"
-                )
-
-            data = body.get("data") or {}
-            rows = data.get("rowsAffected")
-            total_rows += int(rows) if isinstance(rows, int) else len(chunk)
-
+        data = body.get("data") or {}
+        rows = data.get("rowsAffected")
+        total_rows = int(rows) if isinstance(rows, int) else len(normalized)
         logger.info(
             "VI OBD bulk ingest complete: campainKey=%s total_msisdns=%d rowsAffected=%d",
             campain_key,
@@ -476,7 +459,6 @@ class ViObdClient:
         )
         return {
             "data": {"rowsAffected": total_rows, "status": "success"},
-            "_chunks": chunk_results,
             "_total_msisdns": len(normalized),
         }
 
@@ -600,8 +582,13 @@ class ViObdClient:
         retrycount: Optional[int] = None,
         retryintervalvalue: Optional[int] = None,
         retryintervaltype: Optional[int] = None,
+        existing_campain_key: Optional[str] = None,
+        campaign_ref_id: Any = None,
     ) -> dict[str, Any]:
-        """Auth → resolve live DNI → create one campaign → bulk ingest MSISDNs."""
+        """Auth → resolve live DNI → create one campaign → bulk ingest MSISDNs.
+
+        ``existing_campain_key`` appends to that campaign instead of creating another.
+        """
         msisdns = [normalize_msisdn(n) for n in to_numbers if str(n).strip()]
         msisdns = [m for m in msisdns if m]
         if not msisdns:
@@ -623,6 +610,23 @@ class ViObdClient:
         )
         token, _ = self.get_auth_token()
         dni, dni_source = self.resolve_outbound_dni(token, flow_id, configured_dni)
+        reuse_key = str(existing_campain_key or "").strip()
+        if reuse_key:
+            self.upload_call_list_bulk(token, reuse_key, dni, msisdns)
+            return {
+                "status": "success",
+                "message": f"VI bulk outbound queued ({len(msisdns)} numbers)",
+                "campaign_Ref_ID": campaign_ref_id,
+                "campainKey": reuse_key,
+                "dni": dni,
+                "dni_source": dni_source,
+                "configured_dni": configured_dni,
+                "flow_id": flow_id,
+                "msisdns": msisdns,
+                "window_hours": None,
+                "call_uuid": campaign_ref_id,
+                "request_uuid": campaign_ref_id,
+            }
         create_kwargs: dict[str, Any] = {
             "name": name,
             "description": description,

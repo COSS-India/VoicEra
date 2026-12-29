@@ -159,6 +159,44 @@ def _ensure_phone_number_events(db: Database, existing: set[str]) -> None:
     )
 
 
+def _ensure_events(db: Database, existing: set[str]) -> None:
+    if "Events" not in existing:
+        logger.info("Creating Events collection")
+    else:
+        logger.debug("Events already exists; ensuring indexes")
+
+    events = db["Events"]
+    # DocumentDB uses default compound indexes for equality only; ordered indexes
+    # also serve the _id range, so pages do not sort an organisation's history.
+    # Background builds keep event writes flowing while a new index is built on an
+    # existing collection; a foreground build blocks every other operation.
+    ordered = {"enableOrderedIndex": True, "background": True}
+    _ensure_index(events, [("org_id", 1), ("_id", -1)], name="org_id_desc", **ordered)
+    _ensure_index(
+        events, [("org_id", 1), ("type", 1), ("_id", -1)], name="org_type_id", **ordered
+    )
+    _ensure_index(
+        events,
+        [("org_id", 1), ("actor.id", 1), ("_id", -1)],
+        name="org_actor_id",
+        **ordered,
+    )
+    _ensure_index(
+        events,
+        [("org_id", 1), ("target.id", 1), ("_id", -1)],
+        name="org_target_id",
+        **ordered,
+    )
+    _ensure_index(
+        events,
+        # Multikey: one entry per target/related resource, so any resource type
+        # is filterable without a new field or index.
+        [("org_id", 1), ("resource_keys", 1), ("_id", -1)],
+        name="org_resource_keys",
+        **ordered,
+    )
+
+
 def _ensure_knowledge_documents(db: Database, existing: set[str]) -> None:
     if "KnowledgeDocuments" not in existing:
         logger.info("Creating KnowledgeDocuments collection")
@@ -248,6 +286,38 @@ def _ensure_campaigns(db: Database, existing: set[str]) -> None:
     )
 
 
+def _ensure_sla_telemetry(db: Database, existing: set[str]) -> None:
+    if "GpuTelemetrySamples" not in existing:
+        logger.info("Creating GpuTelemetrySamples collection")
+    samples = db["GpuTelemetrySamples"]
+    _ensure_index(
+        samples,
+        [("recorded_at_dt", -1)],
+        name="recorded_at_dt_index",
+    )
+    _ensure_index(samples, "sample_id", name="sample_id_unique", unique=True)
+
+    if "GpuRestartEvents" not in existing:
+        logger.info("Creating GpuRestartEvents collection")
+    restarts = db["GpuRestartEvents"]
+    _ensure_index(restarts, "restart_id", name="restart_id_unique", unique=True)
+    _ensure_index(
+        restarts,
+        [("status", 1), ("started_at_dt", -1)],
+        name="status_started_index",
+    )
+
+    if "SlaComponentState" not in existing:
+        logger.info("Creating SlaComponentState collection")
+    states = db["SlaComponentState"]
+    _ensure_index(
+        states,
+        [("component_id", 1), ("scope", 1), ("org_id", 1), ("campaign_id", 1)],
+        name="component_scope_org_campaign_unique",
+        unique=True,
+    )
+
+
 def _ensure_queued_runs(db: Database, existing: set[str]) -> None:
     if "QueuedRuns" not in existing:
         logger.info("Creating QueuedRuns collection")
@@ -294,12 +364,15 @@ def initialize_database() -> None:
         _ensure_call_metrics(db, existing)
         _ensure_campaigns(db, existing)
         _ensure_queued_runs(db, existing)
+        _ensure_events(db, existing)
+        _ensure_sla_telemetry(db, existing)
 
         logger.info(
             "Database initialization completed "
             "(Organizations, Users, Memberships, ProviderAuth, Agents, "
             "PhoneNumbers, PhoneNumberEvents, KnowledgeDocuments, CallLogs, "
-            "CallMetrics, Campaigns, QueuedRuns)"
+            "CallMetrics, Campaigns, QueuedRuns, Events, GpuTelemetrySamples, "
+            "GpuRestartEvents, SlaComponentState)"
         )
     except Exception as exc:
         logger.error("Error initializing database: %s", exc)

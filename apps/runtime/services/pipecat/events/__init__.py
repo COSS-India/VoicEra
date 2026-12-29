@@ -55,7 +55,7 @@ def register_all_handlers(
         components.assistant_aggregator,
         session_label=session_label,
     )
-    register_recording_handlers(
+    components.call_recording = register_recording_handlers(
         components.audiobuffer,
         org_id=org_id,
         call_id=call_id,
@@ -63,8 +63,8 @@ def register_all_handlers(
     llm_config = ((agent or {}).get("config") or {}).get("models") or {}
     llm_config = llm_config.get("llm_config")
     llm_config = llm_config if isinstance(llm_config, dict) else {}
-    kenpath_advisory = (
-        llm_config.get("provider") == "kenpath"
+    mahavistaar_advisory = (
+        llm_config.get("provider") == "mahavistaar"
         and bool(llm_config.get("send_greeting_to_llm"))
     )
     register_transport_handlers(
@@ -73,5 +73,5 @@ def register_all_handlers(
         session_label=session_label,
         greeting=greeting,
         hold_handler=hold_handler,
-        record_greeting_in_llm_context=kenpath_advisory,
+        record_greeting_in_llm_context=mahavistaar_advisory,
     )

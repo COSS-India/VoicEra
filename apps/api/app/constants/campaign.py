@@ -25,3 +25,6 @@ DEFAULT_CIRCUIT_BREAKER_CONFIG = {
 }
 
 CAMPAIGN_EVENTS_CHANNEL = "campaign_events"
+
+# DocumentDB rejects write batches larger than 25000. Stay well below that.
+QUEUED_RUN_WRITE_CHUNK_SIZE = 5000

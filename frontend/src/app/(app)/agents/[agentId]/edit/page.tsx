@@ -109,7 +109,9 @@ function EditForm({
 
               {currentId === "delivery" ? <DeliveryStep form={form} catalogs={catalogs} onChange={onChange} /> : null}
 
-              {currentId === "call-details" ? <CallDetailsStep form={form} onChange={onChange} /> : null}
+              {currentId === "call-details" ? (
+                <CallDetailsStep form={form} onChange={onChange} languages={catalogs.languages} />
+              ) : null}
 
               {currentId === "review" ? (
                 <ReviewStep
@@ -118,6 +120,7 @@ function EditForm({
                   onChange={onChange}
                   mode="edit"
                   agentId={agent.agent_id}
+                  savedCategory={agent.agent_category}
                   onAgentSaved={(updated) => {
                     onSaved(updated);
                     onNotify("Saved", `${updated.name} was updated.`);

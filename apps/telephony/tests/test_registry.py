@@ -13,6 +13,7 @@ from apps.telephony.registry import (
     create_client,
     defers_call_log_to_stream,
     get_answer_xml_builder,
+    get_campaign_hooks,
     get_client_class,
     get_client_creator,
     get_frame_serializer_factory,
@@ -61,6 +62,14 @@ def test_each_provider_has_frame_serializer_after_lazy_load(provider: str) -> No
 def test_get_client_creator_unknown_provider() -> None:
     with pytest.raises(ValueError, match="Unsupported telephony provider"):
         get_client_creator("twilio")
+
+
+def test_campaign_hooks_are_provider_owned() -> None:
+    hooks = get_campaign_hooks("vi")
+    assert hooks is not None
+    assert hooks.INGEST_PACKET_SIZE == 100_000
+    assert get_campaign_hooks("vobiz") is None
+    assert get_campaign_hooks("unknown") is None
 
 
 def test_defers_call_log_to_stream_is_client_capability() -> None:

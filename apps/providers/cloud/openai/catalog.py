@@ -2,14 +2,11 @@
 
 from ...capabilities import expand_settings
 
+# gpt-4.1 and gpt-4.1-mini shut down on 2027-01-14 (replacement: gpt-6-luna,
+# not yet tested here). The gpt-5 family is already gone.
 LLM_MODELS: tuple[str, ...] = (
     "gpt-4.1",
     "gpt-4.1-mini",
-    "gpt-4.1-nano",
-    "gpt-5",
-    "gpt-5-mini",
-    "gpt-5-nano",
-    "gpt-3.5-turbo",
 )
 
 DEFAULT_LLM_MODEL = "gpt-4.1"
@@ -19,6 +16,9 @@ TTS_VOICES: tuple[str, ...] = (
 )
 
 DEFAULT_TTS_VOICE = "alloy"
+
+# Voice preview calls this directly (URL allowlist: never built from request data).
+TTS_ENDPOINT = "https://api.openai.com/v1/audio/speech"
 
 # gpt-4o-transcribe is multilingual (Whisper-class ISO 639-1).
 _WHISPER = {

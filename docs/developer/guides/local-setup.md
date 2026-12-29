@@ -6,7 +6,7 @@ description: Run VoicEra from source for development.
 How to run the API, the runtime, the ARQ worker, and the campaign orchestrator as host processes against a containerised database. This is the setup you want when you are editing Python and need a fast feedback loop.
 
 <Note>
-If you only want to *use* VoicEra, run the whole stack in Docker instead — see [Install and run](../../guides/quickstart/install-and-run). This page is for changing the code.
+If you only want to *use* VoicEra, run the whole stack in Docker instead — see [Install and run](../../guides/quickstart/install-and-run.md). This page is for changing the code.
 </Note>
 
 ## What you need
@@ -23,14 +23,24 @@ Clone the repository and copy the environment template:
 cp .env.example .env
 ```
 
-Then generate the three secrets that have no usable default:
+Every secret and password in it ships blank. The quickest way to fill them is to run the start script and answer `n` when it asks to start the stack — it writes the values into `.env` and exits:
 
 ```bash
+./scripts/start-application-services.sh
+```
+
+To fill them by hand instead, generate a separate value for each of `SECRET_KEY`, `INTERNAL_API_KEY`, `MONGODB_PASSWORD`, `S3_SECRET_KEY` (also the local MinIO root password), and `REDIS_PASSWORD`, and a Fernet key for `PROVIDER_AUTH_ENCRYPTION_KEY`. Then set `REDIS_URL` to `redis://:<REDIS_PASSWORD>@localhost:6379`:
+
+```bash
+# SECRET_KEY, INTERNAL_API_KEY
 python3 -c "import secrets; print(secrets.token_urlsafe(32))"
+# MONGODB_PASSWORD, S3_SECRET_KEY, REDIS_PASSWORD (letters and digits only, as they go into URLs)
+python3 -c "import secrets, string; a = string.ascii_letters + string.digits; print(''.join(secrets.choice(a) for _ in range(32)))"
+# PROVIDER_AUTH_ENCRYPTION_KEY
 python3 -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
 ```
 
-Put the first into `SECRET_KEY` and again into `INTERNAL_API_KEY`, and the Fernet key into `PROVIDER_AUTH_ENCRYPTION_KEY`. See [Environment variables](../reference/environment-variables) for what each one does.
+Never reuse one value for two variables. See [Environment variables](../reference/environment-variables.md) for what each one does.
 
 <Note>
 There is exactly **one** `.env`, at the repository root, plus a separate `model-server/.env` for the optional model stack. There are no per-app env files. `apps/api/app/config.py` resolves the root `.env` four directories up from itself, so running `uvicorn` from inside `apps/api` still picks it up.
@@ -50,7 +60,7 @@ VoicEra/
 └── docker-compose.yaml
 ```
 
-The full map, including the files that are intentionally empty, is in [Repository layout](repository-layout).
+The full map, including the files that are intentionally empty, is in [Repository layout](./repository-layout.md).
 
 ## The PYTHONPATH and the apps namespace
 
@@ -118,10 +128,10 @@ MONGODB_PORT=27018
 If you are working on campaigns, the knowledge base, or call artifacts, add the services those need:
 
 ```bash
-docker compose -f docker-compose.yaml up postgres ferretdb redis minio minio-init
+docker compose --profile local-minio up postgres ferretdb redis minio minio-init
 ```
 
-Redis backs the ARQ queue, the campaign event bus, and concurrency slots. MinIO holds recordings, transcripts, campaign CSVs, and knowledge-base PDFs. `minio-init` creates the bucket named by `MINIO_BUCKET` and then exits.
+Redis backs the ARQ queue, the campaign event bus, and concurrency slots. Object storage holds recordings, transcripts, campaign CSVs, and knowledge-base PDFs. `minio-init` creates the bucket named by `S3_BUCKET` (default `voicera-local-dev`) and then exits. Prefer `make application-up` so `STORAGE_PROVIDER` and secrets are wired correctly.
 
 ## Running the API
 
@@ -228,13 +238,13 @@ It sets `line-length = 100`, `target-version = "py312"`, and selects `E`, `F`, `
 There is no ruff, black, or isort configuration covering `apps/`. Match the surrounding style: `from __future__ import annotations` at the top of every module, PEP 8, and type hints on public functions.
 
 <Note>
-There is no CI. Nothing runs lint or tests on a push. Run [the test suites](testing) and `ruff check .` yourself before opening a pull request.
+There is no CI. Nothing runs lint or tests on a push. Run [the test suites](./testing.md) and `ruff check .` yourself before opening a pull request.
 </Note>
 
 ## Related
 
-* [Repository layout](repository-layout)
-* [Testing](testing)
-* [Contributing](contributing-guide)
-* [Environment variables](../reference/environment-variables)
-* [Architecture](../../guides/concepts/architecture)
+* [Repository layout](./repository-layout.md)
+* [Testing](./testing.md)
+* [Contributing](./contributing-guide.md)
+* [Environment variables](../reference/environment-variables.md)
+* [Architecture](../../guides/concepts/architecture.md)

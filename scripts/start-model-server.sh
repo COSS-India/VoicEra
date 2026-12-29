@@ -2,7 +2,7 @@
 # =============================================================================
 # model-server — setup & start
 #
-# Configure STT/TTS/LLM slots, fetch weights, build images, and start the
+# Configure STT/TTS/LLM/LID slots, fetch weights, build images, and start the
 # gateway stack. Model-server only — no backend, V2V, or frontend.
 #
 # Usage:
@@ -12,12 +12,20 @@
 #   STT_MODEL=<id>         folder under stt/  (empty = no STT)
 #   TTS_MODEL=<id>         folder under tts/  (empty = no TTS)
 #   LLM_MODEL=<id>         folder under llm/  (empty = no LLM)
+#   LID_MODEL=<id>         folder under lid/  (empty = no LID)
 #   HF_TOKEN=xxx           HuggingFace token for every slot that has no token
 #                          of its own (needed for gated checkpoints)
 #   STT_HF_TOKEN=xxx       Token for one slot only, overriding HF_TOKEN there.
 #   TTS_HF_TOKEN=xxx       Set these when access was granted to different
 #   LLM_HF_TOKEN=xxx       accounts, or for fine-grained per-repo tokens.
+#   LID_HF_TOKEN=xxx
+#   MODEL_SERVER_DEVICE=cpu|gpu
+#                          host compute (default: gpu if STT/TTS/LLM selected,
+#                          else cpu when only LID is selected)
 #   GPU_DEVICE_IDS=0       which GPU to attach (default: from .env or 0)
+#   VLLM_GPU_MEMORY_UTILIZATION, VLLM_MAX_NUM_SEQS, VLLM_MAX_MODEL_LEN
+#                          LLM slot limits. Default: the chosen model's
+#                          llm/<id>/slot.env (see apply_slot_defaults)
 #   USE_SHARED_HF_CACHE=1  reuse an existing HF cache via compose.shared-hf-cache.yml
 #   SKIP_BUILD=1           configure only; do not build images
 #   SKIP_START=1           build but do not start containers
@@ -36,12 +44,15 @@ HF_TOKEN="${HF_TOKEN:-}"
 STT_HF_TOKEN="${STT_HF_TOKEN:-}"
 TTS_HF_TOKEN="${TTS_HF_TOKEN:-}"
 LLM_HF_TOKEN="${LLM_HF_TOKEN:-}"
+LID_HF_TOKEN="${LID_HF_TOKEN:-}"
+MODEL_SERVER_DEVICE="${MODEL_SERVER_DEVICE:-}"
 USE_SHARED_HF_CACHE="${USE_SHARED_HF_CACHE:-}"
 SKIP_BUILD="${SKIP_BUILD:-}"
 SKIP_START="${SKIP_START:-}"
 STT_SEL="${STT_MODEL-__ask__}"
 TTS_SEL="${TTS_MODEL-__ask__}"
 LLM_SEL="${LLM_MODEL-__ask__}"
+LID_SEL="${LID_MODEL-__ask__}"
 
 log()  { echo -e "\n\033[1;32m[model-server]\033[0m $1"; }
 ok()   { echo -e "\033[1;34m  ✓\033[0m $1"; }
@@ -51,7 +62,7 @@ err()  { echo -e "\033[1;31m[ERROR]\033[0m $1"; exit 1; }
 warn() { echo -e "\033[1;33m  !\033[0m $1"; }
 ask()  { read -r -p "  $1: " "$2"; }
 
-# Which models can fill a slot? One folder per model under stt/, tts/, llm/.
+# Which models can fill a slot? One folder per model under stt/, tts/, llm/, lid/.
 list_slot_models() {
   [ -d "$MS_DIR/$1" ] || return 0
   find "$MS_DIR/$1" -mindepth 1 -maxdepth 1 -type d \
@@ -101,10 +112,12 @@ echo -e "\033[2m  ────────────────────�
 [ "$STT_SEL" = "__ask__" ] && pick_model stt "Speech to text" STT_SEL
 [ "$TTS_SEL" = "__ask__" ] && pick_model tts "Text to speech" TTS_SEL
 [ "$LLM_SEL" = "__ask__" ] && pick_model llm "Language model" LLM_SEL
+[ "$LID_SEL" = "__ask__" ] && pick_model lid "Language ID" LID_SEL
 
 [ "$STT_SEL" = "__ask__" ] && STT_SEL=""
 [ "$TTS_SEL" = "__ask__" ] && TTS_SEL=""
 [ "$LLM_SEL" = "__ask__" ] && LLM_SEL=""
+[ "$LID_SEL" = "__ask__" ] && LID_SEL=""
 
 # Gated HuggingFace weights are not a TTS-only problem any more.
 #
@@ -150,8 +163,8 @@ hf_logged_in() {
 #
 # The cached login is still honoured -- it is now an offer rather than a
 # silent override. Enter at any prompt falls through to it.
-if [ -n "$STT_SEL$TTS_SEL$LLM_SEL" ] \
-   && [ -z "$HF_TOKEN$STT_HF_TOKEN$TTS_HF_TOKEN$LLM_HF_TOKEN" ] \
+if [ -n "$STT_SEL$TTS_SEL$LLM_SEL$LID_SEL" ] \
+   && [ -z "$HF_TOKEN$STT_HF_TOKEN$TTS_HF_TOKEN$LLM_HF_TOKEN$LID_HF_TOKEN" ] \
    && [ -z "$USE_SHARED_HF_CACHE" ]; then
   echo ""
   echo "  Some checkpoints are gated on HuggingFace and need a token with access"
@@ -180,6 +193,7 @@ if [ -n "$STT_SEL$TTS_SEL$LLM_SEL" ] \
     [ -n "$STT_SEL" ] && ask "HuggingFace token for STT ($STT_SEL)" STT_HF_TOKEN
     [ -n "$TTS_SEL" ] && ask "HuggingFace token for TTS ($TTS_SEL)" TTS_HF_TOKEN
     [ -n "$LLM_SEL" ] && ask "HuggingFace token for LLM ($LLM_SEL)" LLM_HF_TOKEN
+    [ -n "$LID_SEL" ] && ask "HuggingFace token for LID ($LID_SEL)" LID_HF_TOKEN
   else
     ask "HuggingFace token (or Enter to skip)" HF_TOKEN
   fi
@@ -192,6 +206,7 @@ fi
 STT_TOKEN="${STT_HF_TOKEN:-$HF_TOKEN}"
 TTS_TOKEN="${TTS_HF_TOKEN:-$HF_TOKEN}"
 LLM_TOKEN="${LLM_HF_TOKEN:-$HF_TOKEN}"
+LID_TOKEN="${LID_HF_TOKEN:-$HF_TOKEN}"
 
 # Exported so each model's fetch.sh -- run as a child process below -- can see
 # it. Without this the token reached the containers via .env but never the
@@ -207,12 +222,42 @@ MODEL_PROFILES=""
 [ -n "$STT_SEL" ] && MODEL_PROFILES="$MODEL_PROFILES,stt"
 [ -n "$TTS_SEL" ] && MODEL_PROFILES="$MODEL_PROFILES,tts"
 [ -n "$LLM_SEL" ] && MODEL_PROFILES="$MODEL_PROFILES,llm"
+[ -n "$LID_SEL" ] && MODEL_PROFILES="$MODEL_PROFILES,lid"
 MODEL_PROFILES="${MODEL_PROFILES#,}"
 
 echo ""
-echo -e "  STT: ${STT_SEL:-none}  |  TTS: ${TTS_SEL:-none}  |  LLM: ${LLM_SEL:-none}"
+echo -e "  STT: ${STT_SEL:-none}  |  TTS: ${TTS_SEL:-none}  |  LLM: ${LLM_SEL:-none}  |  LID: ${LID_SEL:-none}"
 read -r -p "  Proceed? [Y/n]: " _ok
 [ "$_ok" = "n" ] && exit 0
+
+# STT/TTS/LLM reserve an NVIDIA GPU. LID is CPU by default (BhashaLID).
+# Ask once so a laptop without nvidia-smi can still host LID.
+if [ -n "$MODEL_PROFILES" ]; then
+  if [ -z "$MODEL_SERVER_DEVICE" ]; then
+    MODEL_SERVER_DEVICE=$(env_now MODEL_SERVER_DEVICE)
+  fi
+  if [ -z "$MODEL_SERVER_DEVICE" ] && [ -t 0 ]; then
+    _device_default=1
+    [ -z "$STT_SEL$TTS_SEL$LLM_SEL" ] && [ -n "$LID_SEL" ] && _device_default=2
+    echo ""
+    echo "  Host compute"
+    echo "    1) gpu  — required for STT / TTS / LLM"
+    echo "    2) cpu  — LID only (no NVIDIA)"
+    read -r -p "  Choose [$_device_default]: " _device_pick
+    case "${_device_pick:-$_device_default}" in
+      2|cpu|CPU) MODEL_SERVER_DEVICE=cpu ;;
+      *)         MODEL_SERVER_DEVICE=gpu ;;
+    esac
+  fi
+  MODEL_SERVER_DEVICE=${MODEL_SERVER_DEVICE:-gpu}
+  case "$MODEL_SERVER_DEVICE" in
+    cpu|gpu) ;;
+    *) err "MODEL_SERVER_DEVICE must be cpu or gpu (got: $MODEL_SERVER_DEVICE)" ;;
+  esac
+  if [ "$MODEL_SERVER_DEVICE" = "cpu" ] && [ -n "$STT_SEL$TTS_SEL$LLM_SEL" ]; then
+    err "STT/TTS/LLM need MODEL_SERVER_DEVICE=gpu (or leave those slots empty for CPU LID)"
+  fi
+fi
 
 # ── Prerequisites ────────────────────────────────────────────────────────────
 log "Checking prerequisites"
@@ -221,10 +266,10 @@ require_command docker
 docker compose version >/dev/null 2>&1 || err "docker compose plugin is required"
 ok "Docker ready"
 
-if [ -n "$MODEL_PROFILES" ]; then
+if [ -n "$MODEL_PROFILES" ] && [ "${MODEL_SERVER_DEVICE:-gpu}" = "gpu" ]; then
   if ! docker info 2>/dev/null | grep -q nvidia; then
     if ! command -v nvidia-smi >/dev/null 2>&1; then
-      err "GPU models selected but nvidia-smi is not available"
+      err "GPU selected but nvidia-smi is not available (use MODEL_SERVER_DEVICE=cpu for LID-only)"
     fi
     ok "WARNING: NVIDIA Container Toolkit may not be configured — GPU containers might fail"
   else
@@ -271,6 +316,8 @@ if [ -n "$MODEL_PROFILES" ]; then
       case "$_grpc_pick" in [Yy]*) USE_STT_GRPC=1 ;; *) USE_STT_GRPC="" ;; esac
     fi
   fi
+elif [ -n "$MODEL_PROFILES" ]; then
+  ok "CPU mode — skipping NVIDIA checks"
 fi
 
 # Same rule for the shared HuggingFace cache: unset on this run means "whatever
@@ -359,8 +406,27 @@ if [ -n "$LLM_SEL" ]; then
   ok "LLM ready ($LLM_SEL)"
 fi
 
+if [ -n "$LID_SEL" ]; then
+  LID_DIR="$MS_DIR/lid/$LID_SEL"
+  [ -d "$LID_DIR" ] || err "LID model folder not found: lid/$LID_SEL"
+  [ -f "$LID_DIR/fetch.sh" ] && HF_TOKEN="$LID_TOKEN" bash "$LID_DIR/fetch.sh"
+  # BhashaLID's image is CPU torch; keep the utterance gate on CPU even when
+  # the host also runs GPU STT/TTS/LLM. CUDA needs a rebuilt image.
+  BHASHALID_DEVICE=cpu
+  {
+    echo "PORT=8004"
+    echo "HF_TOKEN=$LID_TOKEN"
+    echo "BHASHALID_DEVICE=$BHASHALID_DEVICE"
+  } > "$LID_DIR/.env"
+  ok "LID ready ($LID_SEL, device=$BHASHALID_DEVICE)"
+fi
+
 # ── Compose config ───────────────────────────────────────────────────────────
 [ -f "$MS_DIR/.env" ] || cp "$MS_DIR/.env.example" "$MS_DIR/.env"
+
+# The LLM chosen on the previous run, read before set_env overwrites it, so
+# apply_slot_defaults can tell a model switch from a re-run.
+PREV_LLM_MODEL=$(env_now LLM_MODEL)
 
 # The compose file list is built by compose-files.sh, further down -- after
 # .env holds the selections it reads. Anything that starts or stops this stack
@@ -406,6 +472,46 @@ set_env() {
   ' "$_file" > "$_file.tmp" && mv "$_file.tmp" "$_file"
 }
 
+# Per-model defaults. A model folder may ship a slot.env holding the vLLM limits
+# it needs to start at all: Gemma 4 26B A4B's weights alone are ~26 GB, so it
+# cannot load inside Compose's default VLLM_GPU_MEMORY_UTILIZATION of 0.10
+# (~14 GB of an H200). Precedence, highest first:
+#
+#   1. the variable exported when running this script
+#   2. the value already in .env, when the same model was chosen last run --
+#      so an operator's tuning survives a re-run
+#   3. the model's slot.env
+#
+# A model switch skips (2): the previous model's limits say nothing about the
+# new one, and .env.example ships VLLM_* values, so on a fresh .env (2) would
+# otherwise always win and the slot.env would never apply.
+#
+# Only VLLM_* keys are honoured. Anything else in a slot.env is warned about and
+# ignored, so a model folder cannot reach into tokens, GPUs or profiles.
+apply_slot_defaults() {
+  local file="$1" prev="$2" model="$3" line key value
+  { [ -n "$model" ] && [ -f "$file" ]; } || return 0
+  while IFS= read -r line || [ -n "$line" ]; do
+    line="${line%%#*}"
+    line="${line//$'\r'/}"
+    [[ "$line" == *=* ]] || continue
+    key="${line%%=*}"; key="${key//[[:space:]]/}"
+    value="${line#*=}"
+    value="${value#"${value%%[![:space:]]*}"}"; value="${value%"${value##*[![:space:]]}"}"
+    if ! [[ "$key" =~ ^VLLM_[A-Z0-9_]+$ ]]; then
+      warn "ignoring $key in ${file#$MS_DIR/}: slot.env may only set VLLM_* limits"
+      continue
+    fi
+    if [ -n "${!key+x}" ]; then
+      set_env "$key" "${!key}"
+    elif [ "$prev" = "$model" ] && [ -n "$(env_now "$key")" ]; then
+      :
+    else
+      set_env "$key" "$value"
+    fi
+  done < "$file"
+}
+
 GPU_IDS="${GPU_DEVICE_IDS:-}"
 if [ -z "$GPU_IDS" ] && [ -f "$MS_DIR/.env" ]; then
   GPU_IDS=$(grep -E '^GPU_DEVICE_IDS=' "$MS_DIR/.env" | cut -d= -f2- || true)
@@ -415,6 +521,7 @@ GPU_IDS="${GPU_IDS:-0}"
 set_env STT_MODEL "$STT_SEL"
 set_env TTS_MODEL "$TTS_SEL"
 set_env LLM_MODEL "$LLM_SEL"
+set_env LID_MODEL "$LID_SEL"
 set_env COMPOSE_PROFILES "$MODEL_PROFILES"
 set_env HF_TOKEN "$HF_TOKEN"
 # Written as given, not resolved: an empty per-slot key is what tells Compose to
@@ -423,8 +530,16 @@ set_env HF_TOKEN "$HF_TOKEN"
 set_env STT_HF_TOKEN "$STT_HF_TOKEN"
 set_env TTS_HF_TOKEN "$TTS_HF_TOKEN"
 set_env LLM_HF_TOKEN "$LLM_HF_TOKEN"
+set_env LID_HF_TOKEN "$LID_HF_TOKEN"
+set_env MODEL_SERVER_DEVICE "${MODEL_SERVER_DEVICE:-}"
+set_env BHASHALID_DEVICE "${BHASHALID_DEVICE:-cpu}"
 set_env GPU_DEVICE_IDS "$GPU_IDS"
 set_env USE_STT_GRPC "${USE_STT_GRPC:-}"
+
+if [ -n "$LLM_SEL" ] && [ -f "$MS_DIR/llm/$LLM_SEL/slot.env" ]; then
+  apply_slot_defaults "$MS_DIR/llm/$LLM_SEL/slot.env" "$PREV_LLM_MODEL" "$LLM_SEL"
+  ok "LLM limits: $(grep -E '^VLLM_(GPU_MEMORY_UTILIZATION|MAX_NUM_SEQS|MAX_MODEL_LEN)=' "$MS_DIR/.env" | tr '\n' ' ')"
+fi
 
 # Leftover from an old native-mode experiment — localhost upstreams break the
 # gateway container, which must reach STT/TTS/LLM by Compose service name.
@@ -434,7 +549,7 @@ set_env USE_STT_GRPC "${USE_STT_GRPC:-}"
 # failed -- a tts container up and serving on 0.0.0.0:8002 while the gateway
 # reported "All connection attempts failed" against its own localhost. All
 # three slots are covered now, and localhost as well as 127.0.0.1.
-sed -i '/^RUN_MODE=/d; /^\(STT\|TTS\|LLM\)_UPSTREAM=http:\/\/\(127\.0\.0\.1\|localhost\)/d' "$MS_DIR/.env"
+sed -i '/^RUN_MODE=/d; /^\(STT\|TTS\|LLM\|LID\)_UPSTREAM=http:\/\/\(127\.0\.0\.1\|localhost\)/d' "$MS_DIR/.env"
 
 # Always a directory that exists. Compose stats every declared build context
 # whether or not a Dockerfile references it, so the `nemo` context in
@@ -461,19 +576,21 @@ set_env USE_SHARED_HF_CACHE "${USE_SHARED_HF_CACHE:-}"
 # the daemon publishes a `control` pipe, and that file existing is the fact.
 # Guessing wrong is silent either way -- attach with no daemon and the client
 # finds nothing; skip it on an Exclusive Process GPU and the container never
-# gets a CUDA context.
+# gets a CUDA context. CPU-only installs have no NVIDIA stack to attach.
 MPS_PIPE_DIR="${MPS_PIPE_DIR:-/tmp/nvidia-mps-gpu${GPU_IDS}}"
 MPS_LOG_DIR="${MPS_LOG_DIR:-/tmp/nvidia-mps-log-gpu${GPU_IDS}}"
 set_env MPS_PIPE_DIR "$MPS_PIPE_DIR"
 set_env MPS_LOG_DIR "$MPS_LOG_DIR"
 
-if [ -e "$MPS_PIPE_DIR/control" ] || pgrep -x nvidia-cuda-mps-control >/dev/null 2>&1; then
-  ok "MPS daemon found at $MPS_PIPE_DIR -- attaching as a client"
-else
-  warn "No MPS daemon at $MPS_PIPE_DIR -- running without it."
-  warn "  Correct on a GPU in Default mode. If this card is in Exclusive"
-  warn "  Process mode, start the daemon first or the containers get no"
-  warn "  CUDA context: nvidia-smi -q | grep -i 'compute mode'"
+if [ "${MODEL_SERVER_DEVICE:-gpu}" = "gpu" ]; then
+  if [ -e "$MPS_PIPE_DIR/control" ] || pgrep -x nvidia-cuda-mps-control >/dev/null 2>&1; then
+    ok "MPS daemon found at $MPS_PIPE_DIR -- attaching as a client"
+  else
+    warn "No MPS daemon at $MPS_PIPE_DIR -- running without it."
+    warn "  Correct on a GPU in Default mode. If this card is in Exclusive"
+    warn "  Process mode, start the daemon first or the containers get no"
+    warn "  CUDA context: nvidia-smi -q | grep -i 'compute mode'"
+  fi
 fi
 
 # Now .env is complete, so the shared script can answer what to run with.

@@ -19,13 +19,13 @@ From the `ports:` blocks in `docker-compose.yaml`. "Published?" means Compose ma
 | `api` | `8000` | `8000` | Yes | `API_HOST_PORT` | REST API, OpenAPI docs at `/docs`. |
 | `runtime` | `7860` | `7860` | Yes | `RUNTIME_HOST_PORT` | Telephony `/answer` webhook and the media WebSocket. |
 | `ferretdb` | `27018` | `27017` | Yes | `FERRETDB_HOST_PORT` | MongoDB wire protocol over PostgreSQL. |
-| `minio` | `9000` | `9000` | Yes | `MINIO_API_PORT` | S3 API for recordings, transcripts, CSVs, PDFs. |
-| `minio` (console) | `9001` | `9001` | Yes | `MINIO_CONSOLE_PORT` | MinIO web console. |
+| `minio` / `object-storage` | `9000` | provider S3 port | Yes (not with `s3`) | `S3_API_PORT` / `MINIO_API_PORT` | S3 API for recordings, transcripts, CSVs, PDFs (`STORAGE_PROVIDER`). |
+| `object-storage` (console) | `9001` | `9001` | When minio/rustfs | `S3_CONSOLE_PORT` / `MINIO_CONSOLE_PORT` | MinIO/RustFS web console. |
 | `postgres` | — | `5432` | **No** | — | FerretDB's storage engine. Internal only. |
 | `redis` | — | `6379` | **No** | — | ARQ job queue and campaign pub/sub. Internal only. |
 | `arq-worker` | — | — | No | — | Background job worker. Binds no port. |
 | `campaign-orchestrator` | — | — | No | — | Campaign batch scheduler. Binds no port. |
-| `minio-init` | — | — | No | — | One-shot bucket creation, then exits. |
+| `object-storage-init` | — | — | No | — | One-shot bucket creation, then exits. |
 
 ### FerretDB is 27018 on the host, 27017 in the container
 
@@ -37,7 +37,7 @@ The mapping is `"${FERRETDB_HOST_PORT:-27018}:27017"`. Which port you use depend
 `mongodb` is a network alias on the `ferretdb` service, not a separate container. The container itself is `voicera_oss_ferretdb`.
 
 ```bash
-mongosh "mongodb://admin:admin123@localhost:27018/voicera"
+mongosh "mongodb://admin:<MONGODB_PASSWORD>@localhost:27018/voicera"
 ```
 
 ### Postgres and Redis publish nothing
@@ -47,7 +47,7 @@ Neither service has a `ports:` block. They are reachable only from `app-network`
 To reach either from your host for debugging, use `docker compose exec` rather than adding a `ports:` block:
 
 ```bash
-docker compose exec redis redis-cli -a redissecret ping
+docker compose exec redis redis-cli -a <REDIS_PASSWORD> ping
 docker compose exec postgres psql -U admin -d postgres
 ```
 
@@ -70,19 +70,19 @@ Override the upstream addresses only to point a slot at a different host entirel
 
 ## Default credentials
 
-These ship in `.env.example` and are what the stack comes up with if you change nothing.
+There are no default passwords. They ship blank in `.env.example`, the start script generates a random value for each on first run, and `docker-compose.yaml` refuses to start while any of them is blank. The old values in brackets are what installs created before this change still use.
 
 | What | Username | Password | Where |
 |---|---|---|---|
-| MinIO root and application keys | `minioadmin` | `minioadmin123` | `MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD`, `MINIO_ACCESS_KEY` / `MINIO_SECRET_KEY` |
-| FerretDB and PostgreSQL | `admin` | `admin123` | `MONGODB_USER` / `MONGODB_PASSWORD`, reused as `POSTGRES_USER` / `POSTGRES_PASSWORD` |
-| Redis | — | `redissecret` | `REDIS_PASSWORD` |
+| Object storage access / secret | `minioadmin` / generated | Generated into `.env` on first run (formerly `minioadmin123`) | `S3_ACCESS_KEY` / `S3_SECRET_KEY` (fallback `MINIO_*`) |
+| FerretDB and PostgreSQL | `admin` | Generated into `.env` on first run (formerly `admin123`) | `MONGODB_USER` / `MONGODB_PASSWORD`, reused as `POSTGRES_USER` / `POSTGRES_PASSWORD` |
+| Redis | — | Generated into `.env` on first run (formerly `redissecret`) | `REDIS_PASSWORD` |
 
 <Warning>
-Change all three before any deployment reachable from outside your machine. MinIO and FerretDB are both published on the host by default, so these credentials are live on `localhost:9000` and `localhost:27018` the moment the stack starts. Redis is not published, but its password is interpolated into `REDIS_URL` — changing `REDIS_PASSWORD` alone is enough, because Compose rebuilds the URL from it. See [Security hardening](../../guides/deployment/security-hardening).
+Make sure none of them is still a former default before any deployment reachable from outside your machine. MinIO and FerretDB are both published on the host by default, so these credentials are live on `localhost:9000` and `localhost:27018` the moment the stack starts. Redis is not published, but its password is interpolated into `REDIS_URL` — changing `REDIS_PASSWORD` alone is enough, because Compose rebuilds the URL from it. See [Security hardening](../../guides/deployment/security-hardening.md).
 </Warning>
 
-There is no default VoicEra login. The first `super_admin` is created by `POST /api/v1/users/signup` — see [Create the first user](../../guides/quickstart/install-and-run#5-create-the-first-user).
+There is no default VoicEra login. The first `super_admin` is created by `POST /api/v1/users/signup` — see [Create the first user](../../guides/quickstart/install-and-run.md#5-create-the-first-user).
 
 ## Changing a host port
 
@@ -100,8 +100,8 @@ If you move `FERRETDB_HOST_PORT`, also update `MONGODB_PORT` in `.env` — that 
 
 ## Related
 
-* [Environment variables](environment-variables)
-* [Endpoints cheatsheet](../../api-reference/endpoints-cheatsheet)
-* [Docker Compose](../../guides/deployment/docker-compose)
-* [Data store (FerretDB)](data-store)
-* [Overview](../model-server/overview)
+* [Environment variables](./environment-variables.md)
+* [Endpoints cheatsheet](../../api-reference/endpoints-cheatsheet.md)
+* [Docker Compose](../../guides/deployment/docker-compose.md)
+* [Data store (FerretDB)](./data-store.md)
+* [Overview](../model-server/overview.md)

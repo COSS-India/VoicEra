@@ -689,13 +689,6 @@ export function Telemetry({
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-col gap-1 border-b border-v-line pb-6">
-        <h1 className="text-3xl font-semibold tracking-tight">Telemetry</h1>
-        <p className="max-w-2xl text-sm font-light leading-relaxed text-v-muted">
-          Per-turn STT, LLM, and TTS latency for completed calls.
-        </p>
-      </div>
-
       {loadError ? (
         <div className="rounded-v-md border border-v-danger-line bg-v-danger-pale px-4 py-3 text-sm text-v-danger">
           {loadError}

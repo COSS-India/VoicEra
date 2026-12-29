@@ -169,3 +169,32 @@ class TestModelLLMSwitcher(unittest.IsolatedAsyncioTestCase):
         await switcher.process_frame(LLMContextFrame(context=context), FrameDirection.DOWNSTREAM)
         self.assertEqual(len(llm_a.synced_tools), 1)
         self.assertEqual(len(llm_b.synced_tools), 1)
+
+    async def test_language_switch_syncs_external_language_on_members(self) -> None:
+        class DlsAwareLLM(RecordingService):
+            def __init__(self, name: str) -> None:
+                super().__init__(name)
+                self.external_langs: list[str] = []
+
+            def sync_external_language(self, language: str) -> None:
+                self.external_langs.append(language)
+
+        llm_a = DlsAwareLLM("llm-a")
+        llm_b = DlsAwareLLM("llm-b")
+        switcher = ModelLLMSwitcher(
+            services=[llm_a, llm_b],
+            routes={
+                "hi": LanguageRoute(service=llm_a, settings_delta=LLMSettings(model="a")),
+                "mr": LanguageRoute(service=llm_b, settings_delta=LLMSettings(model="b")),
+            },
+            primary_language="hi",
+        )
+
+        await switcher.process_frame(
+            LanguageSwitchFrame(language="mr"),
+            FrameDirection.DOWNSTREAM,
+        )
+
+        self.assertEqual(switcher.active_language, "mr")
+        self.assertEqual(llm_a.external_langs, ["mr"])
+        self.assertEqual(llm_b.external_langs, ["mr"])
