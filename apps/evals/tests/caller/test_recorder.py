@@ -324,3 +324,78 @@ def test_bot_audio_reads_offsets_padding_and_excludes_caller() -> None:
     assert rec.bot_audio(0) == first + pad + second
     assert rec.bot_audio(offset) == pad + second
     assert caller_frame not in rec.bot_audio(0)
+
+
+def test_interruption_truncates_bot_track_and_keeps_full_log() -> None:
+    rec = Recorder(rate=RATE, start=START)
+    first_half = _pcm(1, RATE // 2)
+    second_half = _pcm(2, RATE // 2)
+    rec.received(InputAudioRawFrame(first_half, RATE, 1), START)
+    rec.received(InputAudioRawFrame(second_half, RATE, 1), START)
+    rec.received(InterruptionFrame(), START + 0.5)
+
+    assert rec.bot_audio(0) == first_half
+    assert rec.cuts == [16000]
+
+    files = rec.close()
+    lines = _parse_log(files["frames.jsonl"])
+    assert [line.type for line in lines] == ["audio", "audio", "interruption"]
+    assert [line.samples for line in lines] == [RATE // 2, RATE // 2, None]
+
+
+def test_interruption_after_audio_finished_leaves_track_unchanged() -> None:
+    rec = Recorder(rate=RATE, start=START)
+    audio = _pcm(1, RATE)
+    rec.received(InputAudioRawFrame(audio, RATE, 1), START)
+    rec.received(InterruptionFrame(), START + 2.0)
+
+    assert rec.bot_audio(0) == audio
+    assert rec.cuts == [32000]
+
+
+def test_reply_after_interruption_is_placed_with_silence_gap() -> None:
+    rec = Recorder(rate=RATE, start=START)
+    first_half = _pcm(1, RATE // 2)
+    second_half = _pcm(2, RATE // 2)
+    reply = _pcm(3, 640)
+    rec.received(InputAudioRawFrame(first_half, RATE, 1), START)
+    rec.received(InputAudioRawFrame(second_half, RATE, 1), START)
+    rec.received(InterruptionFrame(), START + 0.5)
+    rec.received(InputAudioRawFrame(reply, RATE, 1), START + 0.7)
+
+    gap = b"\x00" * (round(0.2 * RATE) * 2)
+    assert rec.bot_audio(0) == first_half + gap + reply
+    assert rec.cuts == [16000]
+
+
+def test_interruption_before_any_audio() -> None:
+    rec = Recorder(rate=RATE, start=START)
+    rec.received(InterruptionFrame(), START + 0.3)
+
+    assert rec.cuts == [0]
+    assert rec.bot_audio(0) == b""
+
+
+def test_interruption_does_not_change_caller_track() -> None:
+    rec = Recorder(rate=RATE, start=START)
+    caller_pcm = _pcm(7, RATE)
+    rec.sent(caller_pcm, START, speech=True)
+    rec.received(InputAudioRawFrame(_pcm(1, RATE), RATE, 1), START)
+    rec.received(InterruptionFrame(), START + 0.5)
+
+    _, _, _, track = _read_wav(rec.close()["caller_track.wav"])
+    assert track == caller_pcm
+
+
+def test_two_interruptions_record_both_cuts_in_order() -> None:
+    rec = Recorder(rate=RATE, start=START)
+    first = _pcm(1, RATE)
+    second = _pcm(2, RATE)
+    rec.received(InputAudioRawFrame(first, RATE, 1), START)
+    rec.received(InterruptionFrame(), START + 0.5)
+    rec.received(InputAudioRawFrame(second, RATE, 1), START + 0.7)
+    rec.received(InterruptionFrame(), START + 1.0)
+
+    gap = b"\x00" * (round(0.2 * RATE) * 2)
+    assert rec.cuts == [16000, 32000]
+    assert rec.bot_audio(0) == first[:16000] + gap + second[: round(0.3 * RATE) * 2]

@@ -21,7 +21,9 @@ class Utterance:
 class BotSpeech:
     """Tracks agent speech in play time from the recorder's bot track.
 
-    Burst audio counts until it would finish playing.
+    Burst audio counts until it would finish playing. Recorder cuts from
+    interruptions trim buffered speech and force later audio to start a new
+    utterance.
     """
 
     def __init__(self, recorder: Recorder, settings: CallerSettings) -> None:
@@ -38,6 +40,9 @@ class BotSpeech:
         self._vad.set_sample_rate(recorder.rate)
         self._window = self._vad.num_frames_required()
         self._read = 0
+        self._cuts_seen = 0
+        # Set by an interruption; the next speech is a new utterance.
+        self._split = False
         self._run_start: float | None = None
         self.utterances: list[Utterance] = []
         """Detected agent utterances in play time."""
@@ -50,11 +55,15 @@ class BotSpeech:
             raise RuntimeError("speech detector failed")
         return float(raw.item()) >= self._settings.bot_speech_confidence
 
-    def _heard(self, start: float, end: float) -> None:
-        if (
-            self.utterances
+    def _continues(self, start: float) -> bool:
+        return (
+            not self._split
+            and bool(self.utterances)
             and start - self.utterances[-1].end < self._settings.bot_stop_gap_s
-        ):
+        )
+
+    def _heard(self, start: float, end: float) -> None:
+        if self._continues(start):
             self.utterances[-1].end = end
             self._run_start = None
             return
@@ -63,6 +72,7 @@ class BotSpeech:
         if end - self._run_start >= self._settings.bot_min_speech_s:
             self.utterances.append(Utterance(start=self._run_start, end=end))
             self._run_start = None
+            self._split = False
 
     def _step(self, window: bytes, byte_pos: int) -> None:
         if not self._is_speech(window):
@@ -72,14 +82,36 @@ class BotSpeech:
         rate = self._recorder.rate
         self._heard(offset / rate, (offset + self._window) / rate)
 
-    def update(self) -> None:
-        """Advance detection over any new complete windows in the bot track."""
+    def _read_to(self, limit: int | None = None) -> None:
+        if limit is not None and limit <= self._read:
+            return
         pcm = self._recorder.bot_audio(self._read)
+        if limit is not None:
+            pcm = pcm[: limit - self._read]
         window_bytes = self._window * 2
         whole = len(pcm) - len(pcm) % window_bytes
         for pos in range(0, whole, window_bytes):
             self._step(pcm[pos : pos + window_bytes], self._read + pos)
         self._read += whole
+
+    def _cut(self, byte_pos: int) -> None:
+        cut_s = byte_pos / (2 * self._recorder.rate)
+        while self.utterances and self.utterances[-1].start >= cut_s:
+            self.utterances.pop()
+        if self.utterances and self.utterances[-1].end > cut_s:
+            self.utterances[-1].end = cut_s
+        self._read = byte_pos
+        self._run_start = None
+        self._split = True
+
+    def update(self) -> None:
+        """Advance detection over any new complete windows in the bot track."""
+        cuts = self._recorder.cuts[self._cuts_seen :]
+        self._cuts_seen += len(cuts)
+        for cut in cuts:
+            self._read_to(cut)
+            self._cut(cut)
+        self._read_to()
 
     def current(self, now: float) -> Utterance | None:
         """Return the latest utterance playing by ``now``, or ``None``."""
