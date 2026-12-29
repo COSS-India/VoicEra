@@ -5,7 +5,7 @@ calls:
   caller_audio_max_wer: 0.10 # S1-R13: word error rate allowed on the caller's own audio
   farmer_max_turns: 12 # S1-R19: turns before the simulated farmer stops
 caller: # TC-4: how the scripted caller listens; starting values, check on staging recordings
-  bot_stop_gap_s: 0.8 # quiet time before the caller takes its turn
+  bot_stop_gap_s: 1.5 # quiet time before the caller takes its turn; a real agent paused 1.2 s inside an answer
   bot_speech_confidence: 0.7 # Pipecat's default for its speech detector
   bot_min_speech_s: 0.1 # shorter voice-like sounds are ignored
   wait_for_last_answer: true # after the last line, hear the answer before hanging up

@@ -12,7 +12,7 @@ from apps.evals.calibration.mock_target import MockBehaviour, MockTarget, tone
 from apps.evals.caller.bot_speech import BotSpeech, Utterance
 from apps.evals.caller.client import CallConnection, split_frames
 from apps.evals.caller.recorder import Recorder
-from apps.evals.common.config import CallerSettings
+from apps.evals.common.config import CallerSettings, load_config
 from apps.evals.tests.caller.voice import voice
 
 RATE = 16000
@@ -152,6 +152,26 @@ def test_long_pause_starts_new_utterance() -> None:
     assert utterance.start != first_start
     assert utterance.start == pytest.approx(3.0, abs=TOL)
     assert utterance.end == pytest.approx(4.0, abs=TOL)
+
+
+def test_committed_gap_survives_a_pause_inside_an_answer() -> None:
+    # A real agent paused 1.2 s inside one answer (2026-12-29).
+    settings = load_config().thresholds.caller
+    rec = Recorder(rate=RATE, start=START)
+    speech = BotSpeech(rec, settings)
+    _feed(rec, voice(0.9), at=0.5)
+    speech.update()
+    first_end = _latest(speech).end
+    assert not speech.stopped(now=first_end + 1.1, asked_from=0.0, asked_to=0.0)
+
+    _feed(rec, voice(1.0), at=0.5 + 0.9 + 1.2)
+    speech.update()
+    assert len(speech.utterances) == 1
+    assert speech.stopped(
+        now=_latest(speech).end + settings.bot_stop_gap_s + 0.2,
+        asked_from=0.0,
+        asked_to=0.0,
+    )
 
 
 def test_trailing_silence_does_not_move_end() -> None:
