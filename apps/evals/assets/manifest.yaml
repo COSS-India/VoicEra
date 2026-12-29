@@ -1,0 +1,148 @@
+# Field-noise clips for test calls. Every entry needs a source and a licence (PRD S4-R2).
+# The audio is not in git: `make evals-noise` downloads it into noise/ and checks sha256.
+# All clips are from FSD50K (https://zenodo.org/records/4060432), downloaded from a mirror
+# at a fixed version. FSD50K gives no recording dates, so recorded_on is left out.
+# diesel-engine-01 stands in for an irrigation pump until we have a real recording.
+
+- file: noise/engine-idling-01.wav
+  kind: field_noise
+  url: https://huggingface.co/datasets/Fhrozen/FSD50k/resolve/ccf1acaff12f3f4a4c10052dddafbb6d22152c9b/clips/eval/149193.wav
+  source:
+    origin: "FSD50K, Freesound sound 149193: tractor idling"
+    recorded_by: "videog"
+  licence:
+    name: CC0 1.0
+    reference: https://creativecommons.org/publicdomain/zero/1.0/
+  sha256: c4318a3c23bad6d00486e9c5dd70e83d5b8eebb541cf1b0b8daa9e249354ccd3
+
+- file: noise/tractor-old-01.wav
+  kind: field_noise
+  url: https://huggingface.co/datasets/Fhrozen/FSD50k/resolve/ccf1acaff12f3f4a4c10052dddafbb6d22152c9b/clips/eval/194973.wav
+  source:
+    origin: "FSD50K, Freesound sound 194973: old tractor start rev and stop.mp3"
+    recorded_by: "soundmary"
+  licence:
+    name: CC BY 3.0
+    reference: https://creativecommons.org/licenses/by/3.0/
+  sha256: 126aab8e64208a224bb4bed2c590cbfcd196dd01e48ebe162e6af481617394d8
+
+- file: noise/diesel-engine-01.wav
+  kind: field_noise
+  url: https://huggingface.co/datasets/Fhrozen/FSD50k/resolve/ccf1acaff12f3f4a4c10052dddafbb6d22152c9b/clips/dev/328615.wav
+  source:
+    origin: "FSD50K, Freesound sound 328615: Diesel engine 1.WAV"
+    recorded_by: "Sandermotions"
+  licence:
+    name: CC0 1.0
+    reference: https://creativecommons.org/publicdomain/zero/1.0/
+  sha256: 5aa3cce15f2531453c907a4ae4264ef97311955101714d39266b1ab78e738f48
+
+- file: noise/auto-rickshaw-01.wav
+  kind: field_noise
+  url: https://huggingface.co/datasets/Fhrozen/FSD50k/resolve/ccf1acaff12f3f4a4c10052dddafbb6d22152c9b/clips/dev/121886.wav
+  source:
+    origin: "FSD50K, Freesound sound 121886: IND_RICKSHAW_TAILPIPE_ENGINE_RUN.wav"
+    recorded_by: "StephenSaldanha"
+  licence:
+    name: CC BY 3.0
+    reference: https://creativecommons.org/licenses/by/3.0/
+  sha256: 4984de642c3128047cb5685f0224a10f63bd683143a93c7d338175a7a86e99d8
+
+- file: noise/traffic-mumbai-01.wav
+  kind: field_noise
+  url: https://huggingface.co/datasets/Fhrozen/FSD50k/resolve/ccf1acaff12f3f4a4c10052dddafbb6d22152c9b/clips/dev/427384.wav
+  source:
+    origin: "FSD50K, Freesound sound 427384: TRAFFIC AMB AUTOS CROWS CROWD LITTLE.mp3"
+    recorded_by: "gautamkeswani"
+  licence:
+    name: CC BY 3.0
+    reference: https://creativecommons.org/licenses/by/3.0/
+  sha256: 7bdc4da281393c68e0495f42dd1177003538e02d63c08cb97262650e087089b7
+
+- file: noise/street-assam-01.wav
+  kind: field_noise
+  url: https://huggingface.co/datasets/Fhrozen/FSD50k/resolve/ccf1acaff12f3f4a4c10052dddafbb6d22152c9b/clips/eval/34865.wav
+  source:
+    origin: "FSD50K, Freesound sound 34865: Indian Street - Dibrughar.wav"
+    recorded_by: "grololo"
+  licence:
+    name: CC0 1.0
+    reference: https://creativecommons.org/publicdomain/zero/1.0/
+  sha256: 1244784a681ff6351c57bb74c4ed4e7dfafacc57e2e16de57c52cf1dcae1e83d
+
+- file: noise/market-crowd-01.wav
+  kind: field_noise
+  url: https://huggingface.co/datasets/Fhrozen/FSD50k/resolve/ccf1acaff12f3f4a4c10052dddafbb6d22152c9b/clips/dev/72006.wav
+  source:
+    origin: "FSD50K, Freesound sound 72006: Market 02 090430.wav"
+    recorded_by: "LG"
+  licence:
+    name: CC BY 3.0
+    reference: https://creativecommons.org/licenses/by/3.0/
+  sha256: 0c8c4185377065f2bd84f58e8395f5934f957de2802c77fc43d4f8f95d51074f
+
+- file: noise/village-night-odisha-01.wav
+  kind: field_noise
+  url: https://huggingface.co/datasets/Fhrozen/FSD50k/resolve/ccf1acaff12f3f4a4c10052dddafbb6d22152c9b/clips/eval/186698.wav
+  source:
+    origin: "FSD50K, Freesound sound 186698: Night Sounds in Orissa Village"
+    recorded_by: "Calcuttan"
+  licence:
+    name: CC BY 3.0
+    reference: https://creativecommons.org/licenses/by/3.0/
+  sha256: b77e10b9238b011275c2611678e60cf5c3bfc5bb8ce762b3a94a772b9abdceac
+
+- file: noise/rice-field-frogs-01.wav
+  kind: field_noise
+  url: https://huggingface.co/datasets/Fhrozen/FSD50k/resolve/ccf1acaff12f3f4a4c10052dddafbb6d22152c9b/clips/eval/215174.wav
+  source:
+    origin: "FSD50K, Freesound sound 215174: Rice Patty Frogs 20 s..wav"
+    recorded_by: "john9"
+  licence:
+    name: CC BY 3.0
+    reference: https://creativecommons.org/licenses/by/3.0/
+  sha256: 5efb409a19e6048766349e4e4af3e389d6aeffff2b56503b2a6ca5f78acce5a2
+
+- file: noise/goats-village-01.wav
+  kind: field_noise
+  url: https://huggingface.co/datasets/Fhrozen/FSD50k/resolve/ccf1acaff12f3f4a4c10052dddafbb6d22152c9b/clips/dev/38282.wav
+  source:
+    origin: "FSD50K, Freesound sound 38282: 20070619 161243 banjar geiten.wav"
+    recorded_by: "TwistedLemon"
+  licence:
+    name: CC BY 3.0
+    reference: https://creativecommons.org/licenses/by/3.0/
+  sha256: 4491d729d90d1534cf45b679fe45756531f437765ee14b30b79bfe85df318039
+
+- file: noise/roosters-01.wav
+  kind: field_noise
+  url: https://huggingface.co/datasets/Fhrozen/FSD50k/resolve/ccf1acaff12f3f4a4c10052dddafbb6d22152c9b/clips/dev/398733.wav
+  source:
+    origin: "FSD50K, Freesound sound 398733: roosters.wav"
+    recorded_by: "Anthousai"
+  licence:
+    name: CC0 1.0
+    reference: https://creativecommons.org/publicdomain/zero/1.0/
+  sha256: 78ad8416838530e3a86cf4fbe12b8eaa73e8e3c92e7ba3583e7cf8ec8a502163
+
+- file: noise/rain-thunder-01.wav
+  kind: field_noise
+  url: https://huggingface.co/datasets/Fhrozen/FSD50k/resolve/ccf1acaff12f3f4a4c10052dddafbb6d22152c9b/clips/dev/392830.wav
+  source:
+    origin: "FSD50K, Freesound sound 392830: lluvia.wav"
+    recorded_by: "danialarcon0698"
+  licence:
+    name: CC0 1.0
+    reference: https://creativecommons.org/publicdomain/zero/1.0/
+  sha256: a9672c2819a978da67b98e3d6f8f38e4de093985b2a9905d9d9db771295e94ed
+
+- file: noise/countryside-wind-01.wav
+  kind: field_noise
+  url: https://huggingface.co/datasets/Fhrozen/FSD50k/resolve/ccf1acaff12f3f4a4c10052dddafbb6d22152c9b/clips/dev/415286.wav
+  source:
+    origin: "FSD50K, Freesound sound 415286: Rural Outdoor Sounds.m4a"
+    recorded_by: "TheScarlettWitch89"
+  licence:
+    name: CC BY 3.0
+    reference: https://creativecommons.org/licenses/by/3.0/
+  sha256: 183c84406bca775791f4b94797de0ac06feffc07e8ce2f5017d13ccf9e57e464
