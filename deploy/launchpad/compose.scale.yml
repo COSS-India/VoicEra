@@ -1,0 +1,24 @@
+# Launchpad's additions to docker-compose.scale.yaml. Use both, in that order.
+#
+# A campaign that is dialling holds one of a worker's 10 job slots the whole time,
+# so one worker stops at 10 campaigns, however many runtimes there are.
+
+services:
+  arq-worker:
+    container_name: !reset null
+    deploy:
+      replicas: ${CAMPAIGN_WORKERS:-4}
+
+  runtime-lb:
+    container_name: voicera_launchpad_runtime_lb
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:7860/nginx-health"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
