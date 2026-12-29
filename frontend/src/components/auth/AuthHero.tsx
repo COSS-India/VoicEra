@@ -119,7 +119,12 @@ export function AuthHero() {
       </div>
 
       <div className="relative flex flex-col gap-5">
-        <div className="flex items-center gap-3 text-[15px] font-light text-white/85">
+        <a
+          href="https://ai4inclusion.org/"
+          target="_blank"
+          rel="noreferrer"
+          className="flex w-fit items-center gap-3 text-[15px] font-light text-white/85"
+        >
           <span>An</span>
           {/* eslint-disable-next-line @next/next/no-img-element -- static public brand asset */}
           <img
@@ -129,11 +134,22 @@ export function AuthHero() {
             draggable={false}
           />
           <span>initiative</span>
-        </div>
+        </a>
         <div className="flex flex-wrap items-center gap-5 text-xs font-light">
-          {["Repository", "Docs", "Privacy", "Terms"].map((l) => (
-            <a key={l} href="#" className="text-white/72 hover:text-white">
-              {l}
+          {[
+            ["Repository", "https://github.com/COSS-India/VoicEra"],
+            ["Docs", "https://voicera.mintlify.app/docs/guides"],
+            ["Privacy", "https://voicerawebsite.vercel.app/privacy"],
+            ["Terms", "https://voicerawebsite.vercel.app/terms"],
+          ].map(([label, href]) => (
+            <a
+              key={label}
+              href={href}
+              target="_blank"
+              rel="noreferrer"
+              className="text-white/72 hover:text-white"
+            >
+              {label}
             </a>
           ))}
         </div>

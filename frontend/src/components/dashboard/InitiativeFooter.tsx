@@ -20,11 +20,11 @@ export function InitiativeFooter() {
           Docs
         </a>
         <span aria-hidden>·</span>
-        <a href="#" className="hover:text-v-fg">
+        <a href="https://voicerawebsite.vercel.app/privacy" target="_blank" rel="noreferrer" className="hover:text-v-fg">
           Privacy
         </a>
         <span aria-hidden>·</span>
-        <a href="#" className="hover:text-v-fg">
+        <a href="https://voicerawebsite.vercel.app/terms" target="_blank" rel="noreferrer" className="hover:text-v-fg">
           Terms
         </a>
       </nav>
