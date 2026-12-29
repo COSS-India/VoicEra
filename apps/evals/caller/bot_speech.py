@@ -18,6 +18,23 @@ class Utterance:
     end: float
 
 
+def load_vad(rate: int) -> SileroVADAnalyzer:
+    """Load and configure Silero VAD for ``rate`` Hz."""
+    vad = SileroVADAnalyzer(sample_rate=rate)
+    vad.set_sample_rate(rate)
+    return vad
+
+
+def is_speech(vad: SileroVADAnalyzer, window: bytes, confidence: float) -> bool:
+    """Return whether ``window`` has speech at or above ``confidence``."""
+    raw = vad.voice_confidence(window)
+    # Pipecat returns plain 0 (not a numpy value) after swallowing an exception;
+    # raise so the call is marked as our fault rather than the agent's silence.
+    if not hasattr(raw, "item"):
+        raise RuntimeError("speech detector failed")
+    return float(raw.item()) >= confidence
+
+
 class BotSpeech:
     """Tracks agent speech in play time from the recorder's bot track.
 
@@ -26,7 +43,12 @@ class BotSpeech:
     utterance.
     """
 
-    def __init__(self, recorder: Recorder, settings: CallerSettings) -> None:
+    def __init__(
+        self,
+        recorder: Recorder,
+        settings: CallerSettings,
+        vad: SileroVADAnalyzer | None = None,
+    ) -> None:
         """Start watching ``recorder``'s bot track using ``settings``.
 
         Raises ``ValueError`` (via ``SileroVADAnalyzer.set_sample_rate``) if
@@ -36,8 +58,7 @@ class BotSpeech:
         self._settings = settings
         # Do not use analyze_audio or its state machine: it only moves when audio
         # arrives, and an agent may simply stop sending.
-        self._vad = SileroVADAnalyzer(sample_rate=recorder.rate)
-        self._vad.set_sample_rate(recorder.rate)
+        self._vad = vad if vad is not None else load_vad(recorder.rate)
         self._window = self._vad.num_frames_required()
         self._read = 0
         self._cuts_seen = 0
@@ -46,14 +67,6 @@ class BotSpeech:
         self._run_start: float | None = None
         self.utterances: list[Utterance] = []
         """Detected agent utterances in play time."""
-
-    def _is_speech(self, window: bytes) -> bool:
-        raw = self._vad.voice_confidence(window)
-        # Pipecat returns plain 0 (not a numpy value) after swallowing an exception;
-        # raise so the call is marked as our fault rather than the agent's silence.
-        if not hasattr(raw, "item"):
-            raise RuntimeError("speech detector failed")
-        return float(raw.item()) >= self._settings.bot_speech_confidence
 
     def _continues(self, start: float) -> bool:
         return (
@@ -75,7 +88,7 @@ class BotSpeech:
             self._split = False
 
     def _step(self, window: bytes, byte_pos: int) -> None:
-        if not self._is_speech(window):
+        if not is_speech(self._vad, window, self._settings.bot_speech_confidence):
             self._run_start = None
             return
         offset = byte_pos // 2

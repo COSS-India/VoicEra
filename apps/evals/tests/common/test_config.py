@@ -341,9 +341,11 @@ def test_caller_settings_schema_has_form_metadata() -> None:
         "bot_speech_confidence": (0.1, 1.0),
         "bot_min_speech_s": (0.0, 1.0),
     }
-    for name, (low, high) in bounds.items():
+    for name in bounds:
         field = props[name]
         assert isinstance(field.get("title"), str) and field["title"]
         assert isinstance(field.get("description"), str) and field["description"]
+    for name, (low, high) in bounds.items():
+        field = props[name]
         assert field.get("minimum") == low
         assert field.get("maximum") == high
