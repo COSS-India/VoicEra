@@ -71,6 +71,19 @@ class Recorder:
         self._bot = bytearray()
         self._lines: list[str] = []
 
+    @property
+    def rate(self) -> int:
+        """Sample rate of both audio tracks, in Hz."""
+        return self._rate
+
+    def seconds(self, t: float) -> float:
+        """Convert a ``time.monotonic()`` timestamp to seconds from call start."""
+        return t - self._start
+
+    def bot_audio(self, start: int) -> bytes:
+        """Return a copy of the bot PCM track from byte offset ``start``."""
+        return bytes(self._bot[start:])
+
     def _reclaim_caller_pad(self, gap: int) -> None:
         # Reclaim stall padding on a catch-up burst so the caller track stays aligned.
         trim = min(-gap * 2, self._caller_pad_len)

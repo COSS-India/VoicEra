@@ -11,7 +11,7 @@ import pytest
 from pydantic import ValidationError
 
 from apps.evals.common import config as cfg
-from apps.evals.common.config import AllowList, load_config
+from apps.evals.common.config import AllowList, CallerSettings, load_config
 from apps.evals.contracts import Run, Target
 
 FIXTURES = Path(__file__).resolve().parents[2] / "fixtures" / "contracts"
@@ -78,6 +78,24 @@ def test_committed_files_load() -> None:
         ("limits.yaml", "target_api:", "target_api_x:"),
         ("limits.yaml", "  timeout_s: 10", "  timeout_s: 10\n  bogus: 1"),
         ("limits.yaml", "[0.5, 1, 2]", "[0.5, 0, 2]"),
+        ("thresholds.yaml", "  bot_stop_gap_s: 0.8", "  bot_stop_gap_s: 0.19"),
+        ("thresholds.yaml", "  bot_stop_gap_s: 0.8", "  bot_stop_gap_s: 2.1"),
+        (
+            "thresholds.yaml",
+            "  bot_speech_confidence: 0.7",
+            "  bot_speech_confidence: 0.09",
+        ),
+        (
+            "thresholds.yaml",
+            "  bot_speech_confidence: 0.7",
+            "  bot_speech_confidence: 1.01",
+        ),
+        (
+            "thresholds.yaml",
+            "  bot_stop_gap_s: 0.8",
+            "  bot_stop_gap_s: 0.8\n  bogus: 1",
+        ),
+        ("thresholds.yaml", "  bot_stop_gap_s: 0.8", ""),
     ],
     ids=[
         "unknown-top",
@@ -94,6 +112,12 @@ def test_committed_files_load() -> None:
         "no-target-api",
         "unknown-target-api-key",
         "zero-delay",
+        "caller-gap-too-low",
+        "caller-gap-too-high",
+        "caller-confidence-too-low",
+        "caller-confidence-too-high",
+        "unknown-caller-key",
+        "missing-caller-key",
     ],
 )
 def test_bad_file_is_rejected_with_its_name(
@@ -271,3 +295,34 @@ def test_run_versions_fit_in_a_run(monkeypatch: pytest.MonkeyPatch) -> None:
     assert versions == {"code": "abc1234", "config": config.version}
     data = json.loads((FIXTURES / "run.json").read_text(encoding="utf-8"))
     assert Run.model_validate({**data, "versions": versions}).versions == versions
+
+
+def test_committed_caller_settings() -> None:
+    caller = load_config().thresholds.caller
+    assert caller.bot_stop_gap_s == 0.8
+    assert caller.bot_speech_confidence == 0.7
+
+
+@pytest.mark.parametrize(
+    ("gap", "confidence"),
+    [(0.2, 0.1), (2.0, 1.0)],
+    ids=["min", "max"],
+)
+def test_caller_settings_accepts_limits(gap: float, confidence: float) -> None:
+    settings = CallerSettings(bot_stop_gap_s=gap, bot_speech_confidence=confidence)
+    assert settings.bot_stop_gap_s == gap
+    assert settings.bot_speech_confidence == confidence
+
+
+def test_caller_settings_schema_has_form_metadata() -> None:
+    props = CallerSettings.model_json_schema()["properties"]
+    bounds = {
+        "bot_stop_gap_s": (0.2, 2.0),
+        "bot_speech_confidence": (0.1, 1.0),
+    }
+    for name, (low, high) in bounds.items():
+        field = props[name]
+        assert isinstance(field.get("title"), str) and field["title"]
+        assert isinstance(field.get("description"), str) and field["description"]
+        assert field.get("minimum") == low
+        assert field.get("maximum") == high
