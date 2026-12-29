@@ -162,14 +162,16 @@ async def process_campaign_batch(
         )
         raise
     except ConcurrentSlotAcquisitionError as exc:
+        # Every line is busy with calls longer than the wait. The undialled rows are
+        # back in the queue; carry on with the next batch, as lines will free up.
+        logger.info("All lines busy campaign=%s, continuing: %s", campaign_id, exc)
         publisher = await get_campaign_event_publisher()
-        await publisher.publish_batch_failed(
+        await publisher.publish_batch_completed(
             campaign_id=campaign_id,
-            error=str(exc),
             processed_count=0,
+            failed_count=0,
+            batch_size=size,
         )
-        repo.update_campaign(campaign_id, state="failed")
-        raise
     except PhoneNumberPoolExhaustedError as exc:
         attempt = repo.increment_campaign_metadata_counter(
             campaign_id, key=PHONE_POOL_EXHAUSTED_KEY

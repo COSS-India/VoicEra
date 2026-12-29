@@ -4,8 +4,9 @@
 # Cloudflare quick tunnel that publishes it.
 #
 # Usage:
-#   docker compose -f docker-compose.yaml -f deploy/launchpad/compose.public.yml \
-#     --profile local-minio up -d
+#   docker compose -f docker-compose.yaml -f docker-compose.scale.yaml \
+#     -f deploy/launchpad/compose.public.yml -f deploy/launchpad/compose.models.yml \
+#     -f deploy/launchpad/compose.scale.yml --profile local-minio up -d
 #
 # The profile starts the bundled MinIO (STORAGE_PROVIDER=minio); without it the
 # stack comes up with no object storage.

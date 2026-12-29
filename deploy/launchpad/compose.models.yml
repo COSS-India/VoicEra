@@ -1,8 +1,7 @@
 # Gemma from the model gateway this server already runs.
 #
 # Usage: add it to the other Launchpad files.
-#   docker compose -f docker-compose.yaml -f deploy/launchpad/compose.public.yml \
-#     -f deploy/launchpad/compose.models.yml --profile local-minio up -d
+#   (full command in compose.public.yml)
 #
 # Only this proxy joins the shared network. Compose gives every service its
 # service name as a DNS alias on each network it joins, so attaching `api` or
