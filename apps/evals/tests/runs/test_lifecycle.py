@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 import yaml
 
+from apps.evals.common.config import AllowList, EvalConfig
 from apps.evals.common.storage import EvalStore
 from apps.evals.contracts import Scenario
 from apps.evals.runs.lifecycle import create_run
@@ -50,3 +51,22 @@ def test_create_saves_a_run_awaiting_confirmation(store: EvalStore) -> None:
         False,
     )
     assert create(store)[0].run_id != run.run_id
+
+
+def test_planned_calls_are_repeats_times_targets(store: EvalStore) -> None:
+    base = cfg()
+    second = TARGET.model_copy(update={"target_id": "second", "agent_id": "agent_999"})
+    config = EvalConfig(
+        limits=base.limits,
+        thresholds=base.thresholds,
+        allowlist=AllowList(entries=[TARGET, second]),
+        version=base.version,
+    )
+    _, summary = create(
+        store,
+        scenarios=[scenario(id="a", repeat=3), scenario(id="b", repeat=2)],
+        target_ids=["staging-agent", "second"],
+        config=config,
+    )
+    assert summary.planned_calls == 10
+    assert [tid for tid, _ in summary.targets] == ["staging-agent", "second"]

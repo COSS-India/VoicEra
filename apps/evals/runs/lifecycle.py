@@ -37,4 +37,5 @@ def create_run(
         calibration_passed_at=None,
     )
     store.save_run(run)
-    return run, run_summary(run, len(scenarios), config)
+    planned_calls = sum(s.repeat for s in scenarios) * len(run.targets)
+    return run, run_summary(run, planned_calls, config)
