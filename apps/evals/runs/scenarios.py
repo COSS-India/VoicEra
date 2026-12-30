@@ -62,4 +62,15 @@ def load_scenarios(folder: Path) -> dict[str, Scenario]:
     paths = sorted(
         p for p in folder.rglob("*") if p.suffix in _SUFFIXES and not p.is_dir()
     )
-    return {s.id: s for s in map(load_scenario, paths)}
+    scenarios: dict[str, Scenario] = {}
+    sources: dict[str, Path] = {}
+    for path in paths:
+        scenario = load_scenario(path)
+        if scenario.id in scenarios:
+            raise ScenarioError(
+                f"{path}: id: duplicate scenario id {scenario.id!r}, "
+                f"already used by {sources[scenario.id]}"
+            )
+        scenarios[scenario.id] = scenario
+        sources[scenario.id] = path
+    return scenarios

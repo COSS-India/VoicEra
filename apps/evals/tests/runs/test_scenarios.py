@@ -194,3 +194,15 @@ def test_folder_loads_every_yaml_and_yml_file_in_path_order(tmp_path: Path) -> N
 def test_folder_named_like_a_scenario_file_is_searched_not_read(tmp_path: Path) -> None:
     _scenario_file(tmp_path / "old.yaml" / "a.yaml", "only")
     assert list(load_scenarios(tmp_path)) == ["only"]
+
+
+def test_two_files_with_the_same_id_fail_naming_both(tmp_path: Path) -> None:
+    first = _scenario_file(tmp_path / "a.yaml", "cotton-01")
+    second = _scenario_file(tmp_path / "sub" / "b.yml", "cotton-01")
+    # A different version does not make it a different scenario.
+    _write(second, {**_sample(), "id": "cotton-01", "version": 4})
+    with pytest.raises(ScenarioError) as caught:
+        load_scenarios(tmp_path)
+    assert str(caught.value) == (
+        f"{second}: id: duplicate scenario id 'cotton-01', already used by {first}"
+    )
