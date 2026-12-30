@@ -28,7 +28,9 @@ def _app() -> FastAPI:
 
 
 @pytest.fixture
-def client() -> TestClient:
+def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
+    # Carrier recordings are stored only with PII redaction off.
+    monkeypatch.setenv("PII_REDACTION_ENABLED", "false")
     return TestClient(_app())
 
 

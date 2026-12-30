@@ -36,7 +36,7 @@ Three strengths, one per destination:
 
 Controlled by two environment variables, read on every call:
 
-- ``PII_REDACTION_ENABLED``: ``true`` to redact. Default ``false``.
+- ``PII_REDACTION_ENABLED``: ``false`` to turn redaction off. Default ``true``.
 - ``PII_REDACTION_ENTITIES``: comma-separated subset of ``ENTITIES``. Default: all.
 
 Known limits: names and postal addresses are not detected; romanised Hindi number
@@ -314,12 +314,12 @@ _DIGIT_MAP = {zero + i: str(i) for zero in _INDIC_ZEROS for i in range(10)}
 # --------------------------------------------------------------------------- #
 
 
-def _truthy(value: str | None) -> bool:
-    return (value or "").strip().lower() in {"1", "true", "yes", "on"}
+def _falsy(value: str | None) -> bool:
+    return (value or "").strip().lower() in {"0", "false", "no", "off"}
 
 
 def is_enabled() -> bool:
-    return _truthy(os.getenv("PII_REDACTION_ENABLED"))
+    return not _falsy(os.getenv("PII_REDACTION_ENABLED"))
 
 
 def enabled_entities() -> tuple[str, ...]:

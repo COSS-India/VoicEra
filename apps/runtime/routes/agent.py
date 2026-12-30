@@ -195,11 +195,12 @@ async def agent_websocket(websocket: WebSocket, org_id: str, agent_id: str) -> N
         if call_id:
             try:
                 call_log = await backend_client.get_call(call_id, org_id)
+                call_variables = call_log.get("custom_variables") or {}
                 logger.info(
-                    "Call context call_id={} call_type={} custom_variables={}",
+                    "Call context call_id={} call_type={} custom_variable_names={}",
                     call_id,
                     call_log.get("call_type"),
-                    call_log.get("custom_variables"),
+                    sorted(call_variables) if isinstance(call_variables, dict) else [],
                 )
             except BackendError as exc:
                 logger.warning(

@@ -368,9 +368,9 @@ class BhashiniSTTService(STTService):
                     self._first_transcript_at = now
                     if self._segment_started_at is not None:
                         logger.info(
-                            "Bhashini first transcript latency | {:.1f} ms | text='{}'",
+                            "Bhashini first transcript latency | {:.1f} ms | chars={}",
                             (now - self._segment_started_at) * 1000.0,
-                            text,
+                            len(text),
                         )
                     if self._speech_started_at is not None:
                         await self._emit_latency_metric(
@@ -383,8 +383,8 @@ class BhashiniSTTService(STTService):
                 is_final = bool(resp.get("isFinal", False))
                 if is_final:
                     logger.info(
-                        "Bhashini STT stream | FINAL | text='{}' | segment_latency_ms={:.1f}",
-                        text,
+                        "Bhashini STT stream | FINAL | chars={} | segment_latency_ms={:.1f}",
+                        len(text),
                         ((now - self._segment_started_at) * 1000.0)
                         if self._segment_started_at
                         else -1.0,
@@ -411,9 +411,9 @@ class BhashiniSTTService(STTService):
                             timestamp=time_now_iso8601(),
                         )
                     )
-                    logger.info("Bhashini STT stream | pushed TranscriptionFrame | text='{}'", redact_if_enabled(text))
+                    logger.debug("Bhashini STT stream | pushed TranscriptionFrame | text='{}'", redact_if_enabled(text))
                 else:
-                    logger.info("Bhashini STT stream | INTERIM | text='{}'", redact_if_enabled(text))
+                    logger.debug("Bhashini STT stream | INTERIM | text='{}'", redact_if_enabled(text))
                     await self.push_frame(
                         InterimTranscriptionFrame(
                             text=text,
@@ -471,8 +471,8 @@ class BhashiniSTTService(STTService):
                         self._latest_transcript_text,
                     )
                     logger.info(
-                        "Bhashini STT stream | FINAL (fallback timeout) | text='{}' | segment_latency_ms={:.1f}",
-                        self._latest_transcript_text,
+                        "Bhashini STT stream | FINAL (fallback timeout) | chars={} | segment_latency_ms={:.1f}",
+                        len(self._latest_transcript_text),
                         (time.monotonic() - self._segment_started_at) * 1000.0
                         if self._segment_started_at
                         else -1.0,
@@ -492,7 +492,7 @@ class BhashiniSTTService(STTService):
                             timestamp=time_now_iso8601(),
                         )
                     )
-                    logger.info(
+                    logger.debug(
                         "Bhashini STT stream | pushed TranscriptionFrame (fallback) | text='{}'",
                         redact_if_enabled(self._latest_transcript_text),
                     )

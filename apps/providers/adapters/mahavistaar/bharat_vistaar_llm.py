@@ -109,6 +109,12 @@ def bharat_vistaar_audio_suffix(audio_text: str, last_audio: str) -> tuple[str, 
     return audio_text, audio_text
 
 
+def _log_final_spoken_text(final_audio: str) -> None:
+    if final_audio:
+        logger.info("Bharat Vistaar final spoken text ({} chars)", len(final_audio))
+        logger.debug("Bharat Vistaar final spoken text: {}", final_audio[:200])
+
+
 class BharatVistaarLLMService(MahaVistaarCallEndingMixin, LLMService):
     """MahaVISTAAR Bharat Vistaar — OpenAI-style SSE chat completions."""
 
@@ -254,7 +260,7 @@ class BharatVistaarLLMService(MahaVistaarCallEndingMixin, LLMService):
             logger.warning("Bharat Vistaar: no user message found in context")
             return "", False
 
-        logger.info("Bharat Vistaar processing: '{}...'", user_message[:50])
+        logger.info("Bharat Vistaar processing ({} chars)", len(user_message))
         await self.start_ttfb_metrics()
 
         first_chunk = True
@@ -327,8 +333,12 @@ class BharatVistaarLLMService(MahaVistaarCallEndingMixin, LLMService):
             if response.status_code != 200:
                 error_text = await response.aread()
                 logger.error(
-                    "Bharat Vistaar API error {}: {}",
+                    "Bharat Vistaar API error {} ({} bytes)",
                     response.status_code,
+                    len(error_text),
+                )
+                logger.debug(
+                    "Bharat Vistaar API error body: {}",
                     error_text.decode("utf-8", errors="replace"),
                 )
                 raise RuntimeError(f"Bharat Vistaar API Error {response.status_code}")
@@ -349,11 +359,7 @@ class BharatVistaarLLMService(MahaVistaarCallEndingMixin, LLMService):
                     if data == "[DONE]":
                         if buffer.strip():
                             yield buffer.strip()
-                        if final_audio:
-                            logger.info(
-                                "Bharat Vistaar final spoken text: {}",
-                                final_audio[:200],
-                            )
+                        _log_final_spoken_text(final_audio)
                         return
 
                     try:
@@ -408,11 +414,7 @@ class BharatVistaarLLMService(MahaVistaarCallEndingMixin, LLMService):
 
             if buffer.strip():
                 yield buffer.strip()
-            if final_audio:
-                logger.info(
-                    "Bharat Vistaar final spoken text: {}",
-                    final_audio[:200],
-                )
+            _log_final_spoken_text(final_audio)
 
     async def run_inference(
         self,

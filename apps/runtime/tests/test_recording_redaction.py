@@ -61,7 +61,7 @@ def redaction_on(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture
 def redaction_off(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("PII_REDACTION_ENABLED", raising=False)
+    monkeypatch.setenv("PII_REDACTION_ENABLED", "false")
     monkeypatch.delenv("CALL_RECORDING_ENABLED", raising=False)
 
 
@@ -654,7 +654,7 @@ def test_carrier_recording_is_not_stored_with_redaction_on(redaction_on: None) -
 
 def test_carrier_recording_is_not_stored_with_recording_off(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("CALL_RECORDING_ENABLED", "false")
-    monkeypatch.delenv("PII_REDACTION_ENABLED", raising=False)
+    monkeypatch.setenv("PII_REDACTION_ENABLED", "false")
     save = AsyncMock(return_value=True)
     with patch.object(provider_recording_route, "save_and_link", new=save):
         response = _vi_client().post(
