@@ -53,12 +53,16 @@ def _problem(error: ErrorDetails, data: Any) -> tuple[str, str]:
 def load_scenario(path: Path) -> Scenario:
     """The scenario in one file. Raises ``ScenarioError`` naming the file, field and reason."""
     try:
-        data = yaml.load(path.read_bytes(), Loader=_UniqueKeyLoader)
+        raw = path.read_bytes()
     except OSError as exc:
         raise ScenarioError(f"{path}: {exc.strerror}") from exc
-    # The last two come from PyYAML itself: a date with month 13, and a list used as a key.
-    except (yaml.YAMLError, ValueError, TypeError) as exc:
-        raise ScenarioError(f"{path}: {exc}") from exc
+    try:
+        data = yaml.load(raw, Loader=_UniqueKeyLoader)
+    # Everything: on a bad file the loader also raises KeyError, IndexError,
+    # AttributeError, RecursionError and others, not only YAMLError.
+    except Exception as exc:
+        kind = type(exc).__name__
+        raise ScenarioError(f"{path}: cannot parse YAML ({kind}: {exc})") from exc
     try:
         return Scenario.model_validate(data)
     except ValidationError as exc:
@@ -92,7 +96,11 @@ def load_scenarios(folder: Path) -> dict[str, Scenario]:
     Raises ``ScenarioError`` listing every bad file, one problem per entry, or saying
     that there is nothing to load.
     """
-    if not folder.is_dir():
+    try:
+        is_folder = folder.is_dir()
+    except OSError as exc:  # e.g. the parent is unreadable, or the name is too long
+        raise ScenarioError(f"{folder}: {exc.strerror}") from exc
+    if not is_folder:
         raise ScenarioError(f"{folder}: not a folder")
     paths, errors = _scenario_paths(folder)
     if not paths and not errors:

@@ -280,3 +280,49 @@ def test_unreadable_subfolder_is_reported_not_skipped(tmp_path: Path) -> None:
         assert _folder_error(tmp_path) == f"{locked}: Permission denied"
     finally:
         locked.chmod(0o755)
+
+
+@pytest.mark.parametrize(
+    ("content", "failure"),
+    [
+        pytest.param(b"x: !!bool maybe", "KeyError: 'maybe'", id="bool"),
+        pytest.param(b"x: !!int ''", "IndexError: ", id="int"),
+        pytest.param(b"x: !!timestamp abc", "AttributeError: ", id="timestamp"),
+        pytest.param(b"[" * 2000, "RecursionError: ", id="deep-nesting"),
+    ],
+)
+def test_any_parse_failure_is_a_scenario_error(
+    tmp_path: Path, content: bytes, failure: str
+) -> None:
+    path = tmp_path / "bad.yaml"
+    path.write_bytes(content)
+    assert _error(path).startswith(f"{path}: cannot parse YAML ({failure}")
+
+
+def test_a_file_that_crashes_the_parser_does_not_hide_the_others(
+    tmp_path: Path,
+) -> None:
+    crashes = tmp_path / "a.yaml"
+    crashes.write_bytes(b"x: !!bool maybe")
+    invalid = _write(tmp_path / "b.yaml", {**_sample(), "version": 0})
+    assert _folder_error(tmp_path).splitlines() == [
+        f"{crashes}: cannot parse YAML (KeyError: 'maybe')",
+        f"{invalid}: version: Input should be greater than or equal to 1",
+    ]
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can read any folder")
+def test_folder_under_an_unreadable_folder_names_it(tmp_path: Path) -> None:
+    parent = tmp_path / "locked"
+    folder = parent / "scenarios"
+    folder.mkdir(parents=True)
+    parent.chmod(0)
+    try:
+        assert _folder_error(folder) == f"{folder}: Permission denied"
+    finally:
+        parent.chmod(0o755)
+
+
+def test_folder_name_too_long_names_it(tmp_path: Path) -> None:
+    folder = tmp_path / ("x" * 300)
+    assert _folder_error(folder) == f"{folder}: File name too long"
