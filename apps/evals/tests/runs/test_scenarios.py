@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Any
 
@@ -153,3 +154,19 @@ def test_unhashable_key_fails_with_the_file_named(tmp_path: Path) -> None:
     path = tmp_path / "bad.yaml"
     path.write_bytes(b"? [a, b]\n: 1\n")
     assert _error(path).startswith(f"{path}: ")
+
+
+def test_missing_file_names_the_file(tmp_path: Path) -> None:
+    path = tmp_path / "gone.yaml"
+    assert _error(path) == f"{path}: No such file or directory"
+
+
+def test_folder_given_as_a_file_names_it(tmp_path: Path) -> None:
+    assert _error(tmp_path) == f"{tmp_path}: Is a directory"
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can read any file")
+def test_unreadable_file_names_the_file(tmp_path: Path) -> None:
+    path = _write(tmp_path / "locked.yaml", _sample())
+    path.chmod(0)
+    assert _error(path) == f"{path}: Permission denied"

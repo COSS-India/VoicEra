@@ -40,6 +40,8 @@ def load_scenario(path: Path) -> Scenario:
     """The scenario in one file. Raises ``ScenarioError`` naming the file, field and reason."""
     try:
         data = yaml.load(path.read_bytes(), Loader=_UniqueKeyLoader)
+    except OSError as exc:
+        raise ScenarioError(f"{path}: {exc.strerror}") from exc
     # The last two come from PyYAML itself: a date with month 13, and a list used as a key.
     except (yaml.YAMLError, ValueError, TypeError) as exc:
         raise ScenarioError(f"{path}: {exc}") from exc
