@@ -62,11 +62,16 @@ def finish_run(run_id: str, store: EvalStore) -> Run:
 
 def stop_run(run_id: str, store: EvalStore, reason: str) -> Run:
     """Stop a running run and save why (X-R13)."""
-    store.set_run_status(run_id, "running", "stopped", stop_reason=reason)
-    return store.get_run(run_id)
+    return _end_early(run_id, store, "stopped", reason)
 
 
 def fail_run(run_id: str, store: EvalStore, reason: str) -> Run:
     """End a running run as ``failed`` and save why."""
-    store.set_run_status(run_id, "running", "failed", stop_reason=reason)
+    return _end_early(run_id, store, "failed", reason)
+
+
+def _end_early(run_id: str, store: EvalStore, status: str, reason: str) -> Run:
+    if not reason.strip():
+        raise ValueError(f"a {status} run needs a reason")
+    store.set_run_status(run_id, "running", status, stop_reason=reason)
     return store.get_run(run_id)

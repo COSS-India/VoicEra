@@ -171,3 +171,12 @@ def test_fail_run_saves_the_reason(store: EvalStore) -> None:
     run = fail_run(run_id, store, "target API unreachable")
     assert (run.status, run.stop_reason) == ("failed", "target API unreachable")
     assert store.get_run(run_id) == run
+
+
+@pytest.mark.parametrize("end", [stop_run, fail_run])
+@pytest.mark.parametrize("reason", ["", "   "])
+def test_a_blank_reason_is_refused(store: EvalStore, end, reason: str) -> None:
+    run_id = running_run_id(store)
+    with pytest.raises(ValueError, match="needs a reason"):
+        end(run_id, store, reason)
+    assert store.get_run(run_id).status == "running"
