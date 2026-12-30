@@ -2,8 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
-import { BarChart3, CalendarDays, Copy, Download, LayoutGrid, List, Megaphone, Trash2 } from "lucide-react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { BarChart3, CalendarDays, Copy, Download, LayoutGrid, List, ListChecks, Megaphone, Trash2 } from "lucide-react";
 import { CampaignAnalyticsDialog } from "@/components/dashboard/CampaignAnalyticsDialog";
 import { ObdReportDialog, ObdStatusDialog } from "@/components/dashboard/ObdCampaignDialogs";
 import { Button, IconButton } from "@/components/ui/Button";
@@ -18,6 +18,7 @@ import { Spinner } from "@/components/ui/Spinner";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { CampaignAnalysis } from "@/components/dashboard/CampaignAnalysis";
 import { CampaignResults } from "@/components/dashboard/CampaignResults";
+import { ContactLists } from "@/components/dashboard/ContactLists";
 import { PhoneTimeToday, SandboxCampaignRules } from "@/components/dashboard/SandboxTelephony";
 import { NameField, nameReady } from "@/components/ui/NameField";
 import { useCampaigns } from "@/hooks/useCampaigns";
@@ -292,7 +293,7 @@ function NewCampaignDialog({
           ) : !listsLoading && usableLists.length === 0 ? (
             <span className="text-xs font-light text-v-muted">
               No contact lists yet —{" "}
-              <Link href="/contact-lists" className="font-medium text-v-accent hover:underline">
+              <Link href="/batches?view=lists" onClick={onClose} className="font-medium text-v-accent hover:underline">
                 upload one under Contact lists
               </Link>{" "}
               first.
@@ -301,7 +302,7 @@ function NewCampaignDialog({
             <span className="text-xs text-v-danger">
               {selectedList.name} has {selectedList.size.toLocaleString()} numbers. Sandbox campaigns can call up to{" "}
               {rowCap}. Remove {(selectedList.size - rowCap).toLocaleString()} and upload the list again under{" "}
-              <Link href="/contact-lists" className="font-medium underline">
+              <Link href="/batches?view=lists" onClick={onClose} className="font-medium underline">
                 Contact lists
               </Link>
               .
@@ -937,9 +938,16 @@ export function Campaigns({ onNotify }: { onNotify: (title: string, note: string
     duplicate,
     remove,
   } = useCampaigns(onNotify);
-  const canAnalyse = can("analytics:read");
+  const tabs = [
+    { id: "campaigns", label: "Campaigns", icon: Megaphone },
+    ...(can("lists:read") ? [{ id: "lists", label: "Contact lists", icon: ListChecks }] : []),
+    ...(can("analytics:read") ? [{ id: "analysis", label: "Analysis & calendar", icon: CalendarDays }] : []),
+  ];
+  // The open tab is kept in the URL (?view=) so other pages can link to it.
+  const router = useRouter();
+  const viewFromUrl = searchParams.get("view");
+  const view = tabs.find((t) => t.id === viewFromUrl)?.id ?? "campaigns";
   const { phone: sharedPhone } = useSharedPhone();
-  const [view, setView] = useState<"campaigns" | "analysis">("campaigns");
   const [duplicateTarget, setDuplicateTarget] = useState<CampaignApiResponse | null>(null);
   const takenNames = useMemo(() => campaigns.map((c) => c.name), [campaigns]);
   const [agents, setAgents] = useState<AgentApiResponse[]>([]);
@@ -1145,21 +1153,16 @@ export function Campaigns({ onNotify }: { onNotify: (title: string, note: string
         </span>
       </div>
 
-      {canAnalyse ? (
-        <div role="tablist" aria-label="Campaign views" className="flex w-fit gap-1 rounded-full border border-v-line bg-white p-1">
-          {(
-            [
-              ["campaigns", "Campaigns", Megaphone],
-              ["analysis", "Analysis & calendar", CalendarDays],
-            ] as const
-          ).map(([id, label, Icon]) => (
+      {tabs.length > 1 ? (
+        <div role="tablist" aria-label="Campaign views" className="scrollbar-hide flex w-fit max-w-full gap-1 overflow-x-auto rounded-full border border-v-line bg-white p-1">
+          {tabs.map(({ id, label, icon: Icon }) => (
             <button
               key={id}
               type="button"
               role="tab"
               aria-selected={view === id}
-              onClick={() => setView(id)}
-              className={`inline-flex cursor-pointer items-center gap-2 rounded-full px-4 py-2 text-[13px] font-medium transition-colors ${
+              onClick={() => router.replace(id === "campaigns" ? "/batches" : `/batches?view=${id}`)}
+              className={`inline-flex shrink-0 cursor-pointer items-center gap-2 rounded-full px-4 py-2 text-[13px] font-medium transition-colors ${
                 view === id ? "bg-v-fg text-white" : "text-v-muted-2 hover:bg-v-soft"
               }`}
             >
@@ -1170,7 +1173,9 @@ export function Campaigns({ onNotify }: { onNotify: (title: string, note: string
         </div>
       ) : null}
 
-      {view === "analysis" && canAnalyse ? (
+      {view === "lists" ? (
+        <ContactLists onNotify={onNotify} />
+      ) : view === "analysis" ? (
         <CampaignAnalysis campaigns={campaigns} agentNameById={agentNameById} onNotify={onNotify} />
       ) : (
       <>
@@ -1338,7 +1343,12 @@ export function Campaigns({ onNotify }: { onNotify: (title: string, note: string
           takenNames={takenNames}
           creating={creating}
           sharedPhone={sharedPhone}
-          onCreate={create}
+          onCreate={async (payload) => {
+            const ok = await create(payload);
+            // Show the new campaign when it was created from another tab.
+            if (ok && view !== "campaigns") router.replace("/batches");
+            return ok;
+          }}
           onClose={() => setCreateOpen(false)}
         />
       ) : null}

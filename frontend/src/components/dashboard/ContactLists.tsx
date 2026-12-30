@@ -494,7 +494,7 @@ function ListPreviewDialog({
   );
 }
 
-// --- Main page -----------------------------------------------------------------------
+// --- Contact lists tab -----------------------------------------------------------------------
 
 export function ContactLists({ onNotify }: { onNotify: (title: string, note: string) => void }) {
   const { can } = usePermissions();
@@ -507,14 +507,11 @@ export function ContactLists({ onNotify }: { onNotify: (title: string, note: str
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-v-line pb-6">
-        <div className="flex flex-col gap-1.5">
-          <h1 className="text-3xl font-semibold tracking-tight">Contact lists</h1>
-          <p className="max-w-[64ch] text-sm font-light leading-relaxed text-v-muted">
-            The people a campaign calls. Numbers are protected on upload and only ever shown masked.
-            {canWrite ? "" : " Only your organisation's Super admin uploads lists."}
-          </p>
-        </div>
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <p className="max-w-[64ch] text-sm font-light leading-relaxed text-v-muted">
+          The people a campaign calls. Numbers are protected on upload and only ever shown masked.
+          {canWrite ? "" : " Only your organisation's Super admin uploads lists."}
+        </p>
         {canWrite ? (
           <span className="flex items-center gap-4">
             <UploadGuidelines align="right" />

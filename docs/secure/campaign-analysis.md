@@ -15,7 +15,7 @@ Applied on campaign create, rename, redial and duplicate, and on contact list up
 
 ## Upload guidelines
 
-"Upload guidelines" sits next to every list upload (page header and upload dialog), from `GET /contact-lists/rules` (`lists:read`): CSV or Excel (first sheet), UTF-8, up to 10 MB and 50,000 rows, headers in row one, a `phone_number` column (or phone / mobile), numbers with country code, Excel column formatted as Text, repeats and invalid rows reported by row, standard file names, no ID numbers. The dialog also rejects files over the limit before uploading and shows the file's size.
+"Upload guidelines" sits next to every list upload (Contact lists tab and upload dialog), from `GET /contact-lists/rules` (`lists:read`): CSV or Excel (first sheet), UTF-8, up to 10 MB and 50,000 rows, headers in row one, a `phone_number` column (or phone / mobile), numbers with country code, Excel column formatted as Text, repeats and invalid rows reported by row, standard file names, no ID numbers. The dialog also rejects files over the limit before uploading and shows the file's size.
 
 ## Duplicate a campaign
 
@@ -23,7 +23,7 @@ Applied on campaign create, rename, redial and duplicate, and on contact list up
 
 ## Analysis & calendar
 
-The Campaigns page has two tabs: **Campaigns** and **Analysis & calendar** (`analytics:read`, so every role sees numbers; phone numbers stay masked and transcripts follow the usual role rules).
+The Campaigns page has three tabs: **Campaigns**, **Contact lists** (`lists:read`) and **Analysis & calendar** (`analytics:read`, so every role sees numbers; phone numbers stay masked and transcripts follow the usual role rules).
 
 * **Period:** Day, Month, Year or Custom (up to 400 days), with previous/next and Today, plus campaign and agent filters. All days are India time.
 * **Headline numbers:** calls made and active days, answer rate, campaigns that placed calls, average duration and talk time, problems reported and calls that switched path.

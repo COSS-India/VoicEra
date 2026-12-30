@@ -34,7 +34,7 @@ Sign-in and signup sit outside the shell at `/` and `/signup`, backed by `POST /
 | `/members` | Live | `GET /members/{org_id}`, invite, assign-admin, remove |
 | `/integrations` | Live | `GET /auth/catalog`, `GET /auth/configured`, `POST /auth` |
 | `/account` | Live | `GET /users/me`, `GET /users/organisations`, switch-organisation |
-| `/batches` | Live | `GET /campaign/`, `POST /campaign/upload`, `POST /campaign/create`, start/pause/resume/redial, `GET /campaign/{id}/runs`, `GET /agents` |
+| `/batches` | Live | `GET /campaign/`, `POST /campaign/upload`, `POST /campaign/create`, start/pause/resume/redial, `GET /campaign/{id}/runs`, `GET /agents`, `/contact-lists` |
 | `/knowledge-base` | Live | `GET /knowledge`, `POST /knowledge/upload`, `DELETE /knowledge/{id}` |
 | `/analytics` | Live | `GET /calls/org/{org_id}/analytics` |
 | `/telemetry` | Live | `GET /calls/{call_id}/metrics`, `GET /calls/{call_id}`, `GET /calls/org/{org_id}` |
@@ -84,6 +84,8 @@ The route is `/batches`; the sidebar labels it **Campaigns**. Rendered by `Campa
 It lists `GET /campaign/`, uploads a contact CSV with `POST /campaign/upload` (parsed in the browser by `d3.csvParse` for a preview), creates with `POST /campaign/create`, and drives each campaign with `POST /campaign/{id}/start`, `/pause`, `/resume`, and `/redial`. Expanding a campaign fetches its per-contact attempts from `GET /campaign/{id}/runs`. Agents for the create form come from `GET /agents`.
 
 Because dialling runs server-side, the hook polls the list so progress bars and states stay live without a reload.
+
+The **Contact lists** tab (`/batches?view=lists`, `lists:read`) is rendered by `ContactLists.tsx` over the `useContactLists` hook. It lists, uploads, previews, renames and deletes contact lists through `/contact-lists`. The old `/contact-lists` page redirects to it.
 
 Background: [Running a campaign](../../guides/operator/running-a-campaign.md) and [Campaigns](../../guides/concepts/campaigns.md).
 
