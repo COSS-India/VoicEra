@@ -21,14 +21,20 @@ _TURNS_CHECKED = 3
 
 # Only wording a recording uses. "Voicemail" or "leave a message" alone would
 # also match a person ("I got your voicemail", "can I leave a message?").
+# "Tone" and "beep" in an Indian script: speech recognition also writes an
+# English greeting that way when the agent speaks an Indian language.
+_TONE_WORDS = (
+    "टोन|बीप|টোন|বিপ|ટોન|બીપ|ਟੋਨ|ਬੀਪ|ଟୋନ୍|ବିପ୍|டோன்|பீப்|టోన్|బీప్|ಟೋನ್|ಬೀಪ್|ടോൺ|ബീപ്"
+)
 _GREETING = re.compile(
     r"(?:forwarded|transferred|diverted) to (?:an? |the )?(?:automated )?voice[- ]?(?:mail|messag)"
     r"|(?:at|after) the (?:tone|beep)"
-    r"|please leave (?:a|your) message"
+    r"|please leave (?:a|your) (?:name|message)(?! with)"
+    r"|reached the voice[- ]?mail"
     r"|record your message"
     r"|finished recording"
-    r"|(?:mail ?box|voice[- ]?mail) is full(?! of)"
-    r"|(?:टोन|बीप)(?: की \S+)? के बाद",
+    r"|(?<!my )(?:mail ?box|voice[- ]?mail) is full(?! of)"
+    rf"|(?<!\S)(?:{_TONE_WORDS})(?![^\s,.!?।])",
     re.IGNORECASE,
 )
 

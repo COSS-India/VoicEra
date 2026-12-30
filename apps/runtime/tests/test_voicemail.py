@@ -45,6 +45,12 @@ QA_GREETING = (
         "The mailbox is full",
         "कृपया बीप के बाद अपना संदेश छोड़ें",
         "बीप की आवाज़ के बाद संदेश छोड़ें",
+        "You have reached the voicemail of Ravi, leave a message",
+        # An English greeting as recognised on a Hindi agent's call.
+        "योर कॉल हैज़ बीन फॉरवर्डेड टू वॉइसमेल एट द टोन प्लीज़ रिकॉर्ड योर मैसेज",
+        "ದಯವಿಟ್ಟು ಬೀಪ್ ನಂತರ ಸಂದೇಶ ಬಿಡಿ",
+        "దయచేసి బీప్ తర్వాత సందేశం ఇవ్వండి",
+        "டோன் ஒலித்த பிறகு செய்தி விடுங்கள்",
     ],
 )
 def test_recorded_greetings_are_voicemail(text: str) -> None:
@@ -59,6 +65,10 @@ def test_recorded_greetings_are_voicemail(text: str) -> None:
         "I got your voicemail yesterday",
         "He is not available, can I leave a message for him?",
         "my mailbox is full of these letters",
+        "My voicemail is full, tell me now",
+        "He is out, please leave your message with me",
+        "मेरे पास स्टोन क्रशर है",  # contains the letters of "tone"
+        "আমার বিপদ হয়েছে",  # "trouble", starts like "beep"
         "हाँ बोलिए",
     ],
 )
