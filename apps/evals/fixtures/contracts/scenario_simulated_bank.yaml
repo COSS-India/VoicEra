@@ -1,0 +1,27 @@
+schema_version: "1"
+id: bank-blocked-card-01
+version: 1
+description: Simulated caller asks how to unblock a debit card
+language: mr
+caller_mode: simulated_farmer
+tags: [simulated]
+condition: clean
+repeat: 1
+max_duration_s: 180
+brief:
+  role: savings account holder
+  facts:
+    home_branch: Pune
+    card_type: debit
+  problem: debit card stopped working after three wrong PIN attempts
+  style: short sentences
+  goal: learn how to unblock the card
+  end_rule: ends after learning how to unblock the card, or after 12 turns
+  source_passage_id: passage-bank-001
+expected_answer:
+  topic: card unblock
+  must_contain: [unblock debit card]
+  must_not_contain: [share PIN]
+  source_passage_id: passage-bank-001
+rules:
+  - {id: reply-latency, measure: reply_latency_s, limit: 2.8, severity: major}

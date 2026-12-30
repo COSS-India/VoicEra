@@ -19,15 +19,24 @@
     },
     "Brief": {
       "additionalProperties": false,
-      "description": "What a simulated farmer wants (S1-R15, S1-R16).",
+      "description": "Who a simulated caller is and what they want, in any domain (S1-R15, S1-R16).",
       "properties": {
-        "crop": {
-          "title": "Crop",
+        "role": {
+          "description": "Who the caller is, e.g. ``savings account holder``.",
+          "pattern": "\\S",
+          "title": "Role",
           "type": "string"
         },
-        "district": {
-          "title": "District",
-          "type": "string"
+        "facts": {
+          "description": "What the caller knows, by name. Any domain: only the scenario names it.",
+          "patternProperties": {
+            "\\S": {
+              "pattern": "\\S",
+              "type": "string"
+            }
+          },
+          "title": "Facts",
+          "type": "object"
         },
         "problem": {
           "title": "Problem",
@@ -51,8 +60,7 @@
         }
       },
       "required": [
-        "crop",
-        "district",
+        "role",
         "problem",
         "style",
         "goal",
@@ -88,8 +96,17 @@
           "type": "string"
         },
         "crop": {
-          "title": "Crop",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Set when the answer must be about one crop.",
+          "title": "Crop"
         },
         "must_contain": {
           "items": {
@@ -112,7 +129,6 @@
       },
       "required": [
         "topic",
-        "crop",
         "must_contain",
         "must_not_contain",
         "source_passage_id"

@@ -9,8 +9,10 @@ condition: clean
 repeat: 1
 max_duration_s: 180
 brief:
-  crop: cotton
-  district: Yavatmal
+  role: cotton farmer
+  facts:
+    crop: cotton
+    district: Yavatmal
   problem: pink bollworm in flowering stage
   style: short sentences, polite
   goal: get a control measure

@@ -8,6 +8,7 @@ One valid sample of each contract in `apps/evals/contracts/`, checked by `apps/e
 | `run.json` | `Run` |
 | `scenario.yaml` | `Scenario`, scripted |
 | `scenario_simulated.yaml` | `Scenario`, simulated farmer (not a separate schema) |
+| `scenario_simulated_bank.yaml` | `Scenario`, simulated caller in another domain (not a separate schema) |
 | `test_call.json` | `TestCall` |
 | `frame_log_line.jsonl` | `FrameLogLine`, two lines of `frames.jsonl` |
 | `turn_trace.json` | `TurnTrace` |

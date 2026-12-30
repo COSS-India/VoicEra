@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Literal, Self
+from typing import Annotated, Literal, Self
 
 from pydantic import Field, model_validator
 
@@ -68,11 +68,16 @@ class ScenarioTurn(ContractModel):
         return self
 
 
-class Brief(ContractModel):
-    """What a simulated farmer wants (S1-R15, S1-R16)."""
+_NonBlankStr = Annotated[str, Field(pattern=r"\S")]
 
-    crop: str
-    district: str
+
+class Brief(ContractModel):
+    """Who a simulated caller is and what they want, in any domain (S1-R15, S1-R16)."""
+
+    role: _NonBlankStr
+    """Who the caller is, e.g. ``savings account holder``."""
+    facts: dict[_NonBlankStr, _NonBlankStr] = Field(default_factory=dict)
+    """What the caller knows, by name. Any domain: only the scenario names it."""
     problem: str
     style: str
     goal: str
@@ -84,7 +89,8 @@ class ExpectedAnswer(ContractModel):
     """What a correct answer says (S8-R1)."""
 
     topic: str
-    crop: str
+    crop: str | None = None
+    """Set when the answer must be about one crop."""
     must_contain: list[str]
     must_not_contain: list[str]
     source_passage_id: str

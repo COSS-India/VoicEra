@@ -33,6 +33,7 @@ MODEL_SAMPLES: dict[str, type[BaseModel]] = {
     "run.json": Run,
     "scenario.yaml": Scenario,
     "scenario_simulated.yaml": Scenario,
+    "scenario_simulated_bank.yaml": Scenario,
     "test_call.json": TestCall,
     "turn_trace.json": TurnTrace,
     "rule_result.json": RuleResult,
@@ -89,7 +90,7 @@ def test_simulated_sample_is_a_simulated_farmer() -> None:
 
 def test_every_exported_schema_has_a_sample() -> None:
     sample_stems = {name.split(".")[0] for name in MODEL_SAMPLES}
-    sample_stems -= {"scenario_simulated"}
+    sample_stems -= {"scenario_simulated", "scenario_simulated_bank"}
     sample_stems |= {"frame_log_line"}
     assert set(SCHEMAS) == sample_stems
 

@@ -264,3 +264,50 @@ def test_scenario_version_and_repeat_start_at_one(field: str) -> None:
 def test_scenario_max_duration_must_be_positive() -> None:
     with pytest.raises(ValidationError):
         Scenario.model_validate(_scenario(max_duration_s=0))
+
+
+def test_simulated_brief_has_role_and_facts() -> None:
+    brief = Scenario.model_validate(_simulated()).brief
+    assert brief is not None
+    assert brief.role == "cotton farmer"
+    assert brief.facts == {"crop": "cotton", "district": "Yavatmal"}
+
+
+def test_brief_facts_default_to_empty() -> None:
+    data = _simulated()
+    del data["brief"]["facts"]
+    brief = Scenario.model_validate(data).brief
+    assert brief is not None
+    assert brief.facts == {}
+
+
+@pytest.mark.parametrize("role", [None, "  "])
+def test_brief_requires_non_blank_role(role: str | None) -> None:
+    data = _simulated()
+    if role is None:
+        del data["brief"]["role"]
+    else:
+        data["brief"]["role"] = role
+    with pytest.raises(ValidationError, match="role"):
+        Scenario.model_validate(data)
+
+
+@pytest.mark.parametrize("facts", [{"  ": "cotton"}, {"crop": "  "}])
+def test_brief_rejects_blank_fact_name_or_value(facts: dict[str, str]) -> None:
+    data = _simulated()
+    data["brief"]["facts"] = facts
+    with pytest.raises(ValidationError):
+        Scenario.model_validate(data)
+
+
+def test_brief_rejects_old_crop_and_district_keys() -> None:
+    data = _simulated()
+    data["brief"] = {**data["brief"], "crop": "cotton", "district": "Yavatmal"}
+    with pytest.raises(ValidationError, match="crop"):
+        Scenario.model_validate(data)
+
+
+def test_expected_answer_crop_defaults_to_none() -> None:
+    expected = {k: v for k, v in _scripted()["expected_answer"].items() if k != "crop"}
+    scenario = Scenario.model_validate(_scenario(expected_answer=expected))
+    assert scenario.expected_answer.crop is None
