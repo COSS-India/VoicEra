@@ -6,6 +6,7 @@ import pytest
 import yaml
 
 from apps.evals.common.config import AllowList, EvalConfig
+from apps.evals.common.safety import TargetRefusedError
 from apps.evals.common.storage import EvalStore
 from apps.evals.contracts import Scenario
 from apps.evals.runs.lifecycle import create_run
@@ -105,3 +106,18 @@ def test_run_records_seeds_and_target_snapshots(store: EvalStore) -> None:
     saved = store.get_run(run.run_id)
     assert saved.seeds == {"farmer": 42}
     assert saved.target_snapshots == snapshots
+
+
+def saved_runs(store: EvalStore) -> int:
+    return len(store.db["eval_runs"].docs)
+
+
+def test_production_target_needs_allow_production_and_saves_nothing(
+    store: EvalStore,
+) -> None:
+    config = cfg(production=True)
+    with pytest.raises(TargetRefusedError, match="production target"):
+        create(store, config=config)
+    assert saved_runs(store) == 0
+    run, _ = create(store, config=config, allow_production=True)
+    assert store.get_run(run.run_id).allow_production is True
