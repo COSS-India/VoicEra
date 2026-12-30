@@ -2,11 +2,19 @@
 
 from __future__ import annotations
 
+from functools import partial
+
 import pytest
 import yaml
 
 from apps.evals.common.config import AllowList, EvalConfig
-from apps.evals.common.safety import TargetRefusedError, confirm_run
+from apps.evals.common.safety import (
+    CallLimiter,
+    InstanceSlots,
+    LimitReached,
+    TargetRefusedError,
+    confirm_run,
+)
 from apps.evals.common.storage import EvalStore
 from apps.evals.contracts import Scenario
 from apps.evals.runs.lifecycle import create_run, fail_run, finish_run, stop_run
@@ -180,3 +188,28 @@ def test_a_blank_reason_is_refused(store: EvalStore, end, reason: str) -> None:
     with pytest.raises(ValueError, match="needs a reason"):
         end(run_id, store, reason)
     assert store.get_run(run_id).status == "running"
+
+
+async def place_calls(store: EvalStore, run_id: str, config: EvalConfig, n: int) -> None:
+    limiter = CallLimiter(run_id, store, config.limits, InstanceSlots(1))
+    for _ in range(n):
+        async with limiter.call():
+            pass
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "end",
+    [finish_run, partial(stop_run, reason="user stop"), partial(fail_run, reason="x")],
+    ids=["finish", "stop", "fail"],
+)
+async def test_a_run_stopped_by_the_call_limit_keeps_its_reason(
+    store: EvalStore, end
+) -> None:
+    config = cfg(max_calls_per_run=1)
+    run_id = running_run_id(store, config)
+    with pytest.raises(LimitReached):
+        await place_calls(store, run_id, config, 2)
+    run = end(run_id, store)
+    assert (run.status, run.stop_reason) == ("stopped", "max_calls_per_run (1) reached")
+    assert store.get_run(run_id) == run

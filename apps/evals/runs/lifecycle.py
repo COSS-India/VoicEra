@@ -7,7 +7,7 @@ from uuid import uuid4
 
 from apps.evals.common.config import EvalConfig, run_versions
 from apps.evals.common.safety import RunSummary, resolve_targets, run_summary
-from apps.evals.common.storage import EvalStore
+from apps.evals.common.storage import EvalStore, StatusConflict
 from apps.evals.contracts import Run, Scenario
 
 
@@ -56,22 +56,33 @@ def create_run(
 
 def finish_run(run_id: str, store: EvalStore) -> Run:
     """End a running run as ``done``."""
-    store.set_run_status(run_id, "running", "done")
-    return store.get_run(run_id)
+    return _end(run_id, store, "done")
 
 
 def stop_run(run_id: str, store: EvalStore, reason: str) -> Run:
     """Stop a running run and save why (X-R13)."""
-    return _end_early(run_id, store, "stopped", reason)
+    return _end(run_id, store, "stopped", _required(reason))
 
 
 def fail_run(run_id: str, store: EvalStore, reason: str) -> Run:
     """End a running run as ``failed`` and save why."""
-    return _end_early(run_id, store, "failed", reason)
+    return _end(run_id, store, "failed", _required(reason))
 
 
-def _end_early(run_id: str, store: EvalStore, status: str, reason: str) -> Run:
+def _required(reason: str) -> str:
     if not reason.strip():
-        raise ValueError(f"a {status} run needs a reason")
-    store.set_run_status(run_id, "running", status, stop_reason=reason)
+        raise ValueError("a stopped or failed run needs a reason")
+    return reason
+
+
+def _end(run_id: str, store: EvalStore, status: str, reason: str | None = None) -> Run:
+    """Move a running run to ``status``. A run already ``stopped`` (the call limit
+    stops it from inside ``CallLimiter``) is returned unchanged, with its reason."""
+    try:
+        store.set_run_status(run_id, "running", status, stop_reason=reason)
+    except StatusConflict:
+        run = store.get_run(run_id)
+        if run is None or run.status != "stopped":
+            raise
+        return run
     return store.get_run(run_id)
