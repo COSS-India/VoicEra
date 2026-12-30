@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Any
 
@@ -57,20 +58,50 @@ def load_scenario(path: Path) -> Scenario:
         raise ScenarioError("\n".join(lines)) from exc
 
 
-def load_scenarios(folder: Path) -> dict[str, Scenario]:
-    """Every ``.yaml`` and ``.yml`` scenario under ``folder``, by id, in path order."""
+def _scenario_paths(folder: Path) -> tuple[list[Path], list[str]]:
+    """The scenario files under ``folder``, sorted, and the folders that cannot be read.
+
+    ``Path.rglob`` is not used: it skips an unreadable folder without saying so.
+    """
+    errors: list[str] = []
     paths = sorted(
-        p for p in folder.rglob("*") if p.suffix in _SUFFIXES and not p.is_dir()
+        Path(root) / name
+        for root, _, names in os.walk(
+            folder, onerror=lambda e: errors.append(f"{e.filename}: {e.strerror}")
+        )
+        for name in names
+        if Path(name).suffix in _SUFFIXES
     )
+    return paths, errors
+
+
+def load_scenarios(folder: Path) -> dict[str, Scenario]:
+    """Every ``.yaml`` and ``.yml`` scenario under ``folder``, by id, in path order.
+
+    Raises ``ScenarioError`` listing every bad file, one problem per entry, or saying
+    that there is nothing to load.
+    """
+    if not folder.is_dir():
+        raise ScenarioError(f"{folder}: not a folder")
+    paths, errors = _scenario_paths(folder)
+    if not paths and not errors:
+        raise ScenarioError(f"{folder}: no .yaml or .yml files")
     scenarios: dict[str, Scenario] = {}
     sources: dict[str, Path] = {}
     for path in paths:
-        scenario = load_scenario(path)
+        try:
+            scenario = load_scenario(path)
+        except ScenarioError as exc:
+            errors.append(str(exc))
+            continue
         if scenario.id in scenarios:
-            raise ScenarioError(
+            errors.append(
                 f"{path}: id: duplicate scenario id {scenario.id!r}, "
                 f"already used by {sources[scenario.id]}"
             )
+            continue
         scenarios[scenario.id] = scenario
         sources[scenario.id] = path
+    if errors:
+        raise ScenarioError("\n".join(errors))
     return scenarios

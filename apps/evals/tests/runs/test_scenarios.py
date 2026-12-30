@@ -206,3 +206,49 @@ def test_two_files_with_the_same_id_fail_naming_both(tmp_path: Path) -> None:
     assert str(caught.value) == (
         f"{second}: id: duplicate scenario id 'cotton-01', already used by {first}"
     )
+
+
+def _folder_error(folder: Path) -> str:
+    with pytest.raises(ScenarioError) as caught:
+        load_scenarios(folder)
+    return str(caught.value)
+
+
+def test_every_bad_file_in_a_folder_is_reported(tmp_path: Path) -> None:
+    broken = tmp_path / "a.yaml"
+    broken.write_bytes(b"")
+    _scenario_file(tmp_path / "b.yaml", "cotton-01")
+    invalid = _write(tmp_path / "c.yaml", {**_sample(), "version": 0})
+    repeated = _scenario_file(tmp_path / "d.yaml", "cotton-01")
+    dangling = tmp_path / "e.yaml"
+    dangling.symlink_to(tmp_path / "gone")
+    lines = _folder_error(tmp_path).splitlines()
+    assert [line.split(": ")[0] for line in lines] == [
+        str(p) for p in (broken, invalid, repeated, dangling)
+    ]
+
+
+def test_missing_folder_is_an_error(tmp_path: Path) -> None:
+    folder = tmp_path / "gone"
+    assert _folder_error(folder) == f"{folder}: not a folder"
+
+
+def test_file_given_as_a_folder_is_an_error(tmp_path: Path) -> None:
+    path = _scenario_file(tmp_path / "a.yaml", "cotton-01")
+    assert _folder_error(path) == f"{path}: not a folder"
+
+
+def test_folder_without_scenario_files_is_an_error(tmp_path: Path) -> None:
+    (tmp_path / "notes.md").write_text("nothing here", encoding="utf-8")
+    assert _folder_error(tmp_path) == f"{tmp_path}: no .yaml or .yml files"
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can read any folder")
+def test_unreadable_subfolder_is_reported_not_skipped(tmp_path: Path) -> None:
+    _scenario_file(tmp_path / "a.yaml", "cotton-01")
+    locked = _scenario_file(tmp_path / "locked" / "b.yaml", "cotton-02").parent
+    locked.chmod(0)
+    try:
+        assert _folder_error(tmp_path) == f"{locked}: Permission denied"
+    finally:
+        locked.chmod(0o755)
