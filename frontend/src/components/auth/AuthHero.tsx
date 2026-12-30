@@ -139,8 +139,8 @@ export function AuthHero() {
           {[
             ["Repository", "https://github.com/COSS-India/VoicEra"],
             ["Docs", "https://voicera.mintlify.app/docs/guides"],
-            ["Privacy", "https://voicerawebsite.vercel.app/privacy"],
-            ["Terms", "https://voicerawebsite.vercel.app/terms"],
+            ["Privacy", "https://github.com/COSS-India/VoicEra/blob/main/docs/guides/legal/terms-and-conditions.md"],
+            ["Terms", "https://github.com/COSS-India/VoicEra/blob/main/docs/guides/legal/terms-and-conditions.md"],
           ].map(([label, href]) => (
             <a
               key={label}
