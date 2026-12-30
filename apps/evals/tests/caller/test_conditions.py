@@ -203,6 +203,9 @@ BAD_VARIANT_CASES: list[tuple[str, bytes, int, Any, float, bytes | None, str]] =
     ("overlap_neg", _V, 16000, "overlap", -0.1, _N, "(?i)amount"),
     ("overlap_at_end", _V, 16000, "overlap", 0.5, _N, "(?i)overlap"),
     ("overlap_after_end", _V, 16000, "overlap", 1.5, _N, "(?i)overlap"),
+    ("overlap_in_trailing_silence", _V + _S + _S, 16000, "overlap", 1.0, _V, "(?i)overlap"),
+    ("overlap_other_starts_late", _V, 16000, "overlap", 0.0, _S + _S + _V, "(?i)overlap"),
+    ("overlap_other_ends_early", _S + _S + _V, 16000, "overlap", 0.0, _V, "(?i)overlap"),
     ("overlap_silent_other", _V, 16000, "overlap", 0.1, _S, "(?i)silent"),
     ("overlap_silent_clip", _S, 16000, "overlap", 0.1, _N, "(?i)silent"),
     ("noise_silent_clip", _S, 16000, "noise", 10.0, _N, "(?i)silent"),
@@ -222,6 +225,12 @@ def test_make_variant_errors(
 ) -> None:
     with pytest.raises(ValueError, match=match):
         make_variant(pcm, rate, op, amount, other)
+
+
+def test_overlap_accepts_when_spoken_parts_meet() -> None:
+    pcm, other = _V + _S, _S[: len(_S) // 4] + _V
+    out = make_variant(pcm, 16000, "overlap", 0.25, other)
+    assert len(out) == len(pcm) and len(out) % 2 == 0
 
 
 @pytest.mark.parametrize(
