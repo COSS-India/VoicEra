@@ -60,12 +60,12 @@ def finish_run(run_id: str, store: EvalStore) -> Run:
 
 
 def stop_run(run_id: str, store: EvalStore, reason: str) -> Run:
-    """Stop a running run and save why (X-R13)."""
+    """Stop a running or unconfirmed run and save why (X-R13)."""
     return _end(run_id, store, "stopped", _required(reason))
 
 
 def fail_run(run_id: str, store: EvalStore, reason: str) -> Run:
-    """End a running run as ``failed`` and save why."""
+    """End a running or unconfirmed run as ``failed`` and save why."""
     return _end(run_id, store, "failed", _required(reason))
 
 
@@ -76,10 +76,14 @@ def _required(reason: str) -> str:
 
 
 def _end(run_id: str, store: EvalStore, status: str, reason: str | None = None) -> Run:
-    """Move a running run to ``status``. A run already ``stopped`` (the call limit
-    stops it from inside ``CallLimiter``) is returned unchanged, with its reason."""
+    """Move a running run to ``status``; an unconfirmed one may only stop or fail.
+    A run already ``stopped`` (the call limit stops it from inside ``CallLimiter``)
+    is returned unchanged, with its reason."""
+    run = store.get_run(run_id)
+    declined = status != "done" and run is not None and run.status == "awaiting_confirmation"
+    expected = "awaiting_confirmation" if declined else "running"
     try:
-        store.set_run_status(run_id, "running", status, stop_reason=reason)
+        store.set_run_status(run_id, expected, status, stop_reason=reason)
     except StatusConflict:
         run = store.get_run(run_id)
         if run is None or run.status != "stopped":

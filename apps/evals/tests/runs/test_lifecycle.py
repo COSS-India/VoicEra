@@ -224,3 +224,19 @@ def test_a_done_or_failed_run_cannot_be_ended_again(store: EvalStore, first) -> 
     with pytest.raises(StatusConflict):
         stop_run(run_id, store, "late stop")
     assert store.get_run(run_id) == ended
+
+
+@pytest.mark.parametrize(
+    ("end", "status"), [(stop_run, "stopped"), (fail_run, "failed")]
+)
+def test_an_unconfirmed_run_can_be_ended_but_not_finished(
+    store: EvalStore, end, status: str
+) -> None:
+    run_id = create(store)[0].run_id
+    with pytest.raises(StatusConflict):
+        finish_run(run_id, store)
+    assert store.get_run(run_id).status == "awaiting_confirmation"
+    run = end(run_id, store, "declined at the summary")
+    assert (run.status, run.stop_reason) == (status, "declined at the summary")
+    with pytest.raises(StatusConflict):
+        confirm_run(run_id, store, cfg())
