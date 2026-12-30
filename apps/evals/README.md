@@ -18,6 +18,7 @@ Places simulated calls against a VoicEra agent, checks them against rules and ju
 | `config/` | Limits, thresholds and the allow-list, as YAML. See Configuration |
 | `caller/` | The eval caller |
 | `runs/` | Orchestrator, collector, Run API (`runs/api.py`) and CLI (`runs/cli.py`) |
+| `runs/scenarios.py` | Scenario loader: YAML files into validated `Scenario` records. See Scenario files |
 | `report/` | Aggregation and the HTML report. |
 | `fixtures/` | Synthetic test data only, never real call data. `fixtures/contracts/` has one valid sample per contract |
 | `assets/` | Manifest of audio clips and models, and their fetch script. No audio in git |
@@ -68,6 +69,19 @@ The models in `contracts/` are the only formats shared between workstreams. They
 The models reject unknown fields and NaN (JSON cannot carry it).
 
 Each change is its own pull request, reviewed by the other workstreams.
+
+## Scenario files
+
+A scenario is one YAML file holding one `Scenario` (`contracts/scenario.py`): ID, version, description, caller input (`turns` or `brief`), expected answer, rules and tags. `fixtures/contracts/scenario.yaml` (scripted) and `scenario_simulated.yaml` (simulated farmer) are examples. The Release 1 spec puts the versioned scenario files under `scenarios/mr/`.
+
+`runs/scenarios.py` loads them:
+
+- `load_scenario(path)` reads one file.
+- `load_scenarios(folder)` reads every `.yaml` and `.yml` file under the folder and its subfolders, and returns them by ID in path order. Symlinked subfolders are not followed.
+
+Both raise `ScenarioError`, which names the file, the field where one is at fault, and the reason, for example `scenarios/mr/a.yaml: turns.1.start: Field required`. `load_scenarios` lists the problems of every bad file at once. It also fails on two files with the same ID (whatever their `version`), an unreadable subfolder, and a folder with no scenario files.
+
+A repeated key is an error, and YAML merge keys (`<<`) are not supported. The loader does not check that audio clips exist.
 
 ## Target API
 
