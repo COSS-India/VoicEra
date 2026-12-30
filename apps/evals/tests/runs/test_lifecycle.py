@@ -271,3 +271,23 @@ async def test_done_when_every_version_is_recorded_and_the_call_limit_stops(
     assert run.scenario_versions == {"cotton-pink-bollworm-01": "3"}
     assert run.seeds == {"farmer": 42}
     assert run.target_snapshots == snapshots
+
+
+@pytest.mark.parametrize(
+    ("end", "status"), [(stop_run, "stopped"), (fail_run, "failed")]
+)
+def test_a_confirm_landing_just_before_the_write_does_not_block_the_end(
+    store: EvalStore, monkeypatch: pytest.MonkeyPatch, end, status: str
+) -> None:
+    run_id = create(store)[0].run_id
+    real = store.set_run_status
+
+    def confirm_first(run_id, expected, new, stop_reason=None):
+        if expected == "awaiting_confirmation" and new != "running":
+            confirm_run(run_id, store, cfg())
+        real(run_id, expected, new, stop_reason=stop_reason)
+
+    monkeypatch.setattr(store, "set_run_status", confirm_first)
+    run = end(run_id, store, "abort")
+    assert (run.status, run.stop_reason) == (status, "abort")
+    assert store.get_run(run_id) == run

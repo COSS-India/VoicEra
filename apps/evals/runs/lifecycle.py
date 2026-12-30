@@ -79,14 +79,18 @@ def _end(run_id: str, store: EvalStore, status: str, reason: str | None = None) 
     """Move a running run to ``status``; an unconfirmed one may only stop or fail.
     A run already ``stopped`` (the call limit stops it from inside ``CallLimiter``)
     is returned unchanged, with its reason."""
-    run = store.get_run(run_id)
-    declined = status != "done" and run is not None and run.status == "awaiting_confirmation"
-    expected = "awaiting_confirmation" if declined else "running"
-    try:
-        store.set_run_status(run_id, expected, status, stop_reason=reason)
-    except StatusConflict:
+    # No read first, and awaiting_confirmation before running: a confirm that lands
+    # at any point is then caught by the next attempt.
+    sources = ("running",) if status == "done" else ("awaiting_confirmation", "running")
+    for expected in sources:
+        try:
+            store.set_run_status(run_id, expected, status, stop_reason=reason)
+            break
+        except StatusConflict as exc:
+            conflict = exc
+    else:
         run = store.get_run(run_id)
         if run is None or run.status != "stopped":
-            raise
+            raise conflict
         return run
     return store.get_run(run_id)
