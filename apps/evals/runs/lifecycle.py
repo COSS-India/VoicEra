@@ -32,7 +32,7 @@ def create_run(
         kind=kind,
         started_by=started_by,
         status="awaiting_confirmation",
-        versions=run_versions(config) | model_versions,
+        versions=model_versions | run_versions(config),  # code and config win
         seeds={},
         target_snapshots={},
         calibration_passed_at=None,

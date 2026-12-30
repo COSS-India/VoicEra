@@ -84,3 +84,14 @@ def test_run_records_code_config_model_and_prompt_versions(
         "config": cfg().version,
         **models,
     }
+
+
+def test_model_versions_cannot_overwrite_code_or_config(
+    store: EvalStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("GIT_SHA", "abc1234")
+    run, _ = create(store, model_versions={"code": "wrong", "config": "wrong"})
+    assert store.get_run(run.run_id).versions == {
+        "code": "abc1234",
+        "config": cfg().version,
+    }
