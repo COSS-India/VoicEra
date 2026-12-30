@@ -30,6 +30,7 @@ def create(store: EvalStore, **updates):
         "target_ids": ["staging-agent"],
         "kind": "suite",
         "started_by": "tester@example.com",
+        "model_versions": {},
         "config": cfg(),
         "store": store,
     }
@@ -70,3 +71,16 @@ def test_planned_calls_are_repeats_times_targets(store: EvalStore) -> None:
     )
     assert summary.planned_calls == 10
     assert [tid for tid, _ in summary.targets] == ["staging-agent", "second"]
+
+
+def test_run_records_code_config_model_and_prompt_versions(
+    store: EvalStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("GIT_SHA", "abc1234")
+    models = {"judge_model": "judge-1", "asr_model": "asr-1", "judge_prompts": "p2"}
+    run, _ = create(store, model_versions=models)
+    assert store.get_run(run.run_id).versions == {
+        "code": "abc1234",
+        "config": cfg().version,
+        **models,
+    }

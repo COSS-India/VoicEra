@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Literal
 from uuid import uuid4
 
-from apps.evals.common.config import EvalConfig
+from apps.evals.common.config import EvalConfig, run_versions
 from apps.evals.common.safety import RunSummary, resolve_targets, run_summary
 from apps.evals.common.storage import EvalStore
 from apps.evals.contracts import Run, Scenario
@@ -19,6 +19,7 @@ def create_run(
     started_by: str,
     config: EvalConfig,
     store: EvalStore,
+    model_versions: dict[str, str],
     allow_production: bool = False,
 ) -> tuple[Run, RunSummary]:
     """Save a run in ``awaiting_confirmation`` and return it with its pre-run summary (X-R10)."""
@@ -31,7 +32,7 @@ def create_run(
         kind=kind,
         started_by=started_by,
         status="awaiting_confirmation",
-        versions={},
+        versions=run_versions(config) | model_versions,
         seeds={},
         target_snapshots={},
         calibration_passed_at=None,
