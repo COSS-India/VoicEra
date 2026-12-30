@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
-from apps.evals.runs.scenarios import load_scenario
+import pytest
+import yaml
+
+from apps.evals.runs.scenarios import ScenarioError, load_scenario
 
 SAMPLES = Path(__file__).resolve().parents[2] / "fixtures" / "contracts"
 
@@ -23,3 +27,63 @@ def test_simulated_farmer_file_loads() -> None:
     scenario = load_scenario(SAMPLES / "scenario_simulated.yaml")
     assert scenario.caller_mode == "simulated_farmer"
     assert scenario.brief is not None and scenario.brief.district == "Yavatmal"
+
+
+def _sample(name: str = "scenario.yaml") -> dict[str, Any]:
+    return yaml.safe_load((SAMPLES / name).read_text(encoding="utf-8"))
+
+
+def _write(path: Path, data: dict[str, Any]) -> Path:
+    path.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
+    return path
+
+
+def _error(path: Path) -> str:
+    with pytest.raises(ScenarioError) as caught:
+        load_scenario(path)
+    return str(caught.value)
+
+
+def test_schema_error_names_file_and_field(tmp_path: Path) -> None:
+    path = _write(tmp_path / "bad.yaml", {**_sample(), "version": 0})
+    assert _error(path) == f"{path}: version: Input should be greater than or equal to 1"
+
+
+@pytest.mark.parametrize(
+    ("turn", "fields"),
+    [
+        ({"text": "हो"}, {"start"}),
+        ({"text": "हो", "start": "soon"}, {"start"}),
+        ({"text": "हो", "start": [12]}, {"start"}),
+        (
+            {"text": "हो", "start": {"at_s": -1}},
+            # Each form ``start`` can take reports what is wrong with it.
+            {"start", "start.at_s", "start.during_bot_speech_offset_s"},
+        ),
+        (
+            {"text": "हो", "start": "after_bot_stops", "expect": {"x_s": "soon"}},
+            {"expect.x_s"},
+        ),
+    ],
+)
+def test_nested_field_is_named_as_written_in_the_file(
+    tmp_path: Path, turn: dict[str, Any], fields: set[str]
+) -> None:
+    data = _sample()
+    data["turns"][1] = turn
+    path = _write(tmp_path / "bad.yaml", data)
+    lines = _error(path).splitlines()
+    assert all(line.startswith(f"{path}: ") for line in lines)
+    named = {line.removeprefix(f"{path}: ").split(": ")[0] for line in lines}
+    assert named == {f"turns.1.{field}" for field in fields}
+
+
+def test_every_schema_error_is_listed(tmp_path: Path) -> None:
+    data = _sample("scenario_simulated.yaml")
+    del data["brief"]["crop"]
+    data["language"] = "en"
+    path = _write(tmp_path / "bad.yaml", data)
+    assert _error(path).splitlines() == [
+        f"{path}: language: Input should be 'mr'",
+        f"{path}: brief.crop: Field required",
+    ]

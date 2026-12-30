@@ -3,12 +3,44 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import yaml
+from pydantic import ValidationError
+from pydantic_core import ErrorDetails
 
 from apps.evals.contracts import Scenario
 
 
+class ScenarioError(ValueError):
+    """A scenario file, or folder, that cannot be used."""
+
+
+def _field(error: ErrorDetails, data: Any) -> str:
+    """The field of one error as it is written in the file, e.g. ``turns.1.start``.
+
+    Pydantic also puts the name of each union member it tried into the location. Those
+    are not in the file, so a part is kept only if it is there, or is the missing field.
+    """
+    loc = error["loc"]
+    parts = []
+    for i, key in enumerate(loc):
+        if isinstance(data, dict) and key in data or (
+            isinstance(data, list) and isinstance(key, int)
+        ):
+            data = data[key]
+        elif not (error["type"] == "missing" and i == len(loc) - 1):
+            continue
+        parts.append(str(key))
+    return ".".join(parts)
+
+
 def load_scenario(path: Path) -> Scenario:
-    """The scenario in one file."""
-    return Scenario.model_validate(yaml.safe_load(path.read_bytes()))
+    """The scenario in one file. Raises ``ScenarioError`` naming the file, field and reason."""
+    data = yaml.safe_load(path.read_bytes())
+    try:
+        return Scenario.model_validate(data)
+    except ValidationError as exc:
+        raise ScenarioError(
+            "\n".join(f"{path}: {_field(e, data)}: {e['msg']}" for e in exc.errors())
+        ) from exc
