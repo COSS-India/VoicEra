@@ -473,3 +473,96 @@ def test_caller_settings_schema_has_form_metadata() -> None:
         field = props[name]
         assert field.get("minimum") == low
         assert field.get("maximum") == high
+
+
+def _sim_caller_cls() -> type:
+    from apps.evals.common.config import SimulatedCallerSettings
+
+    return SimulatedCallerSettings
+
+
+def test_committed_simulated_caller_settings() -> None:
+    sim = load_config().thresholds.simulated_caller
+    assert sim.stt_model == "saaras:v4"
+    assert sim.llm_provider == "openai"
+    assert sim.llm_model == "gpt-6-luna"
+    assert sim.llm_reasoning_effort == "none"
+    assert sim.llm_temperature == 0.7
+    assert sim.no_answer_s == 10.0
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"llm_temperature": 0.0, "no_answer_s": 3.0},
+        {"llm_temperature": 2.0, "no_answer_s": 60.0},
+        {"llm_provider": "openrouter", "llm_reasoning_effort": None},
+    ],
+    ids=["min-bounds", "max-bounds", "openrouter-null-effort"],
+)
+def test_simulated_caller_settings_accepts_valid(
+    overrides: dict[str, object],
+) -> None:
+    base: dict[str, object] = {
+        "stt_model": "saaras:v4",
+        "llm_provider": "openai",
+        "llm_model": "gpt-6-luna",
+        "llm_reasoning_effort": "none",
+        "llm_temperature": 0.7,
+        "no_answer_s": 10.0,
+    }
+    sim = _sim_caller_cls()(**(base | overrides))
+    for key, val in overrides.items():
+        assert getattr(sim, key) == val
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"llm_temperature": -0.01},
+        {"llm_temperature": 2.01},
+        {"no_answer_s": 2.99},
+        {"no_answer_s": 60.01},
+        {"stt_model": ""},
+        {"stt_model": "  "},
+        {"llm_model": ""},
+        {"llm_model": "  "},
+        {"llm_provider": "anthropic"},
+    ],
+    ids=[
+        "temp-low",
+        "temp-high",
+        "no-answer-low",
+        "no-answer-high",
+        "stt-empty",
+        "stt-blank",
+        "llm-empty",
+        "llm-blank",
+        "unknown-provider",
+    ],
+)
+def test_simulated_caller_settings_rejects_bad(overrides: dict[str, object]) -> None:
+    base: dict[str, object] = {
+        "stt_model": "saaras:v4",
+        "llm_provider": "openai",
+        "llm_model": "gpt-6-luna",
+        "llm_reasoning_effort": "none",
+        "llm_temperature": 0.7,
+        "no_answer_s": 10.0,
+    }
+    with pytest.raises(ValidationError):
+        _sim_caller_cls()(**(base | overrides))
+
+
+def test_simulated_caller_settings_schema_has_titles() -> None:
+    props = _sim_caller_cls().model_json_schema()["properties"]
+    for name in (
+        "stt_model",
+        "llm_provider",
+        "llm_model",
+        "llm_reasoning_effort",
+        "llm_temperature",
+        "no_answer_s",
+    ):
+        field = props[name]
+        assert isinstance(field.get("title"), str) and field["title"]

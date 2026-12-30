@@ -17,6 +17,13 @@ caller: # TC-4: how the scripted caller listens; starting values, check on stagi
   hello_text: "हॅलो?" # said when a hello turn has no clip or text of its own
   tts_model: bulbul:v4-flash # Sarvam voice model for text lines
   tts_voice: nilesh_mr_conversation # Sarvam Marathi speaker; v3 names such as shubh do not work with v4
+simulated_caller: # how the simulated caller listens and decides what to say
+  stt_model: saaras:v4 # Sarvam speech-to-text model for agent audio
+  llm_provider: openai # provider for the caller LLM (openai or openrouter)
+  llm_model: gpt-6-luna # caller LLM model name
+  llm_reasoning_effort: none # reasoning effort sent to the caller LLM, or null to omit
+  llm_temperature: 0.7 # sampling temperature for the caller LLM
+  no_answer_s: 10.0 # silence before treating the agent as not answering
 load:
   levels: [1, 5, 10, 20, 40] # S3-R1, decision 1: parallel calls at each level
   rounds_per_level: 3 # S3-R3: rounds run at each level

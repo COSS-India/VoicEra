@@ -11,7 +11,7 @@ import os
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
 import yaml
 from pydantic import Field, ValidationError, model_validator
@@ -168,11 +168,40 @@ class CallerSettings(ContractModel):
     """Sarvam speaker voice used to speak scripted text turns."""
 
 
+class SimulatedCallerSettings(ContractModel):
+    """How the simulated caller transcribes and decides what to say."""
+
+    stt_model: str = Field(min_length=1, pattern=r"\S", title="STT model")
+    """Sarvam speech-to-text model used to transcribe agent speech."""
+
+    llm_provider: Literal["openai", "openrouter"] = Field(
+        title="Caller LLM provider"
+    )
+    """Provider used to run the simulated caller's LLM."""
+
+    llm_model: str = Field(min_length=1, pattern=r"\S", title="Caller LLM model")
+    """Model name sent to the caller LLM provider."""
+
+    llm_reasoning_effort: str | None = Field(title="Caller LLM reasoning effort")
+    """Reasoning effort sent to the caller LLM, or null to omit."""
+
+    llm_temperature: float = Field(
+        ge=0.0, le=2.0, title="Caller LLM temperature"
+    )
+    """Sampling temperature used for the caller LLM."""
+
+    no_answer_s: float = Field(
+        ge=3.0, le=60.0, title="Silence before treating turn as no answer (s)"
+    )
+    """Quiet time before telling the caller LLM that the agent stayed silent."""
+
+
 class Thresholds(ContractModel):
     """Every threshold (thresholds.yaml)."""
 
     calls: Calls
     caller: CallerSettings
+    simulated_caller: SimulatedCallerSettings
     load: Load
     latency: Latency
     checks: Checks

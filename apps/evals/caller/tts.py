@@ -7,9 +7,7 @@ scenario turn text to Sarvam's TTS API.
 from __future__ import annotations
 
 import io
-import os
 import wave
-from typing import Any
 
 import httpx
 from pydantic import ValidationError
@@ -17,32 +15,16 @@ from pydantic import ValidationError
 import apps.providers.cloud.sarvam.preview  # noqa: F401
 from apps.evals.caller.place_call import CallSetup
 from apps.evals.caller.scripted import Tts
+from apps.evals.caller.services import ServiceFailed as SpeechFailed
+from apps.evals.caller.services import read_api_key
 from apps.evals.common.config import CallerSettings
 from apps.evals.common.extcall_log import external_call
 from apps.providers.cloud.sarvam.config import SarvamTTSConfig
 from apps.providers.preview import PreviewProviderError, synthesize_preview
 from apps.runtime.constants import websocket_sample_rate
-from apps.runtime.services.backend import BackendError, backend_client
+from apps.runtime.services.backend import backend_client
 
 _TIMEOUT_S = 30.0
-
-
-class SpeechFailed(Exception):
-    """Text-to-speech failed."""
-
-
-async def _read_api_key(backend: Any) -> str:
-    org = os.environ.get("EVAL_ORG_ID", "").strip()
-    if not org:
-        raise SpeechFailed("EVAL_ORG_ID is not set")
-    try:
-        auth = await backend.get_provider_auth_internal("sarvam", org)
-    except BackendError as exc:
-        raise SpeechFailed(f"Sarvam auth failed: {type(exc).__name__}") from None
-    key = auth.get("api_key") if isinstance(auth, dict) else None
-    if not isinstance(key, str) or not key.strip():
-        raise SpeechFailed("Sarvam provider auth has no api_key")
-    return key
 
 
 def _build_config(key: str, settings: CallerSettings, lang: str) -> SarvamTTSConfig:
@@ -100,7 +82,7 @@ async def open_tts(
     settings: CallerSettings, language: str, *, setup: CallSetup, run_id: str | None
 ) -> Tts:
     """Open a Sarvam TTS function for one scenario's language."""
-    key = await _read_api_key(setup.backend or backend_client)
+    key = await read_api_key("sarvam", setup.backend or backend_client)
     cfg, rate = _build_config(key, settings, language), websocket_sample_rate()
 
     async def _speak(text: str) -> bytes:
