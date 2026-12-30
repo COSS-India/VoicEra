@@ -121,3 +121,9 @@ def test_production_target_needs_allow_production_and_saves_nothing(
     assert saved_runs(store) == 0
     run, _ = create(store, config=config, allow_production=True)
     assert store.get_run(run.run_id).allow_production is True
+
+
+def test_unknown_target_is_refused_and_saves_nothing(store: EvalStore) -> None:
+    with pytest.raises(TargetRefusedError, match="nope is not on the allow-list"):
+        create(store, target_ids=["staging-agent", "nope"])
+    assert saved_runs(store) == 0
