@@ -19,7 +19,7 @@ import {
   availableCallRecordings,
   type CallRecordingSource,
 } from "@/lib/call-recordings";
-import { formatClockLabel, parseTranscript, translationTargetLang, type TranscriptLine } from "@/lib/transcript";
+import { formatClockLabel, parseTranscript, TRANSLATION_LANG, type TranscriptLine } from "@/lib/transcript";
 import { callStatus, callStatusLabel, displayFromNumber, displayToNumber, formatDateTime, formatDuration } from "@/lib/format";
 import { downloadCallRecording, downloadCallTranscript } from "@/lib/campaign-exports";
 import type { AuditEvent, CallAnalysis, CallLogItem, SchemeIntent } from "@/lib/api-types";
@@ -669,14 +669,6 @@ export function CallDetailSheet({
   // parses + validates its response before ever setting the result, so
   // rendering never needs to re-parse or guess at a possibly-corrupted shape.
   const translation = useTranscriptTranslation<TranscriptLine>();
-  // Always the viewer's own browser language — no manual picker. General LLMs
-  // don't reliably support low-resource
-  // languages like Bhili or Dogri; letting users pick from the full catalog
-  // silently produced wrong-language output (e.g. Marathi/Bhojpuri substituted
-  // for Bhili) instead of a clear error. Restricting to the browser's own
-  // language avoids that gap entirely. Guarded for a future server-rendered
-  // variant of this component, though today it only ever mounts client-side.
-  const targetLang = translationTargetLang();
 
   useEffect(() => {
     let cancelled = false;
@@ -791,23 +783,19 @@ export function CallDetailSheet({
   async function handleTranslate() {
     if (!transcript || transcript.length === 0) return;
 
-    await translation.translate(targetLang, {
+    await translation.translate(TRANSLATION_LANG, {
       originalLines: transcript,
       callId: call.call_id,
       fromParsedLine: (line) => line,
     });
   }
 
-  // A cached translation is only valid for the language it was produced in —
-  // if targetLang ever changed mid-session (it currently doesn't; there's no
-  // picker, it's fixed from navigator.language), this check keys off the
-  // language so a stale-language result is never shown as current.
-  const hasCachedTranslation = translation.hasCachedTranslation(targetLang);
+  const hasCachedTranslation = translation.hasCachedTranslation(TRANSLATION_LANG);
 
   function translateButtonLabel(): string {
     if (translation.showing) return "Show original";
     if (hasCachedTranslation) return "Show translation";
-    return "Translate";
+    return "Translate to English";
   }
 
   function onTranslateButtonClick(): void {

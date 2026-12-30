@@ -22,7 +22,7 @@ import { Dialog } from "@/components/ui/Dialog";
 import { Spinner } from "@/components/ui/Spinner";
 import { connectBrowserCall, createBrowserPipecatClient } from "@/lib/pipecat/createBrowserClient";
 import { useTranscriptTranslation } from "@/hooks/useTranscriptTranslation";
-import { translationTargetLang } from "@/lib/transcript";
+import { TRANSLATION_LANG } from "@/lib/transcript";
 
 function formatDuration(totalSeconds: number): string {
   const m = Math.floor(totalSeconds / 60);
@@ -218,7 +218,6 @@ function CallStage({
 
   const isConnected = transportState === "ready" || transportState === "connected";
   const showDetails = isLive || hasEnded;
-  const targetLang = translationTargetLang();
 
   useEffect(() => {
     if (!isConnected) return;
@@ -375,7 +374,7 @@ function CallStage({
   const visibleMessages = messages.filter((m) => TRANSCRIPT_ROLES.has(m.role));
   const hasTranscript = visibleMessages.length > 0;
 
-  const hasCachedTranslation = translation.hasCachedTranslation(targetLang);
+  const hasCachedTranslation = translation.hasCachedTranslation(TRANSLATION_LANG);
 
   /** Translates the server-persisted transcript via the backend LLM, not
    * the client's local message list — the two can have a different
@@ -388,7 +387,7 @@ function CallStage({
     }));
     if (originalMessages.length === 0) return;
 
-    await translation.translate(targetLang, {
+    await translation.translate(TRANSLATION_LANG, {
       originalLines: originalMessages,
       callId,
       fromParsedLine: (line) => ({ role: roleLabel(line.role), content: line.content }),
@@ -398,7 +397,7 @@ function CallStage({
   function translateButtonLabel(): string {
     if (translation.showing) return "Show original";
     if (hasCachedTranslation) return "Show translation";
-    return "Translate";
+    return "Translate to English";
   }
 
   function onTranslateButtonClick(): void {

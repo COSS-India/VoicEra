@@ -234,14 +234,14 @@ describe("CallStage — Zoom dialog", () => {
     act(() => pipecatTestStore.current().addMessage(agentMessage("Line one")));
 
     await user.click(screen.getByRole("button", { name: "Zoom in on transcript" }));
-    expect(screen.queryByRole("button", { name: /^translate$/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^translate to english$/i })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Close" }));
     act(() => pipecatTestStore.current().disconnect());
 
     await user.click(screen.getByRole("button", { name: "Zoom in on transcript" }));
     const dialog = screen.getByRole("dialog");
-    expect(within(dialog).getByRole("button", { name: /^translate$/i })).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: /^translate to english$/i })).toBeInTheDocument();
   });
 });
 
@@ -273,7 +273,7 @@ describe("CallStage — Translate", () => {
     act(() => pipecatTestStore.current().setTransportState("connected"));
     act(() => pipecatTestStore.current().addMessage(userMessage("Hola")));
 
-    expect(screen.queryByRole("button", { name: /^translate$/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^translate to english$/i })).not.toBeInTheDocument();
   });
 
   it("translates via the backend LLM and toggles back to the original", async () => {
@@ -283,10 +283,10 @@ describe("CallStage — Translate", () => {
     });
 
     const user = await endedCallWithTranscript();
-    await user.click(screen.getByRole("button", { name: /^translate$/i }));
+    await user.click(screen.getByRole("button", { name: /^translate to english$/i }));
 
     await waitFor(() => expect(screen.getByText(/Hello/)).toBeInTheDocument());
-    expect(translateCallTranscriptViaLlm).toHaveBeenCalledWith("call-1", expect.any(String));
+    expect(translateCallTranscriptViaLlm).toHaveBeenCalledWith("call-1", "en");
 
     await user.click(screen.getByRole("button", { name: "Show original" }));
     expect(screen.getByText(/Hola/)).toBeInTheDocument();
@@ -297,7 +297,7 @@ describe("CallStage — Translate", () => {
     translateCallTranscriptViaLlm.mockRejectedValue(new ApiError("Not found", 404));
 
     const user = await endedCallWithTranscript();
-    await user.click(screen.getByRole("button", { name: /^translate$/i }));
+    await user.click(screen.getByRole("button", { name: /^translate to english$/i }));
 
     await waitFor(() =>
       expect(screen.getByText(/still being saved/i)).toBeInTheDocument(),
@@ -313,7 +313,7 @@ describe("CallStage — Translate", () => {
     fetchCallTranscriptText.mockRejectedValue(new ApiError("Not found", 404));
 
     const user = await endedCallWithTranscript();
-    await user.click(screen.getByRole("button", { name: /^translate$/i }));
+    await user.click(screen.getByRole("button", { name: /^translate to english$/i }));
 
     await waitFor(() => expect(screen.getByText(/Hello/)).toBeInTheDocument());
     expect(fetchCallTranscriptText).not.toHaveBeenCalled();
@@ -328,7 +328,7 @@ describe("CallStage — Translate", () => {
     const user = await endedCallWithTranscript();
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
-      await user.click(screen.getByRole("button", { name: /^translate$/i }));
+      await user.click(screen.getByRole("button", { name: /^translate to english$/i }));
       await act(() => vi.advanceTimersByTimeAsync(3_000));
       await waitFor(() => expect(screen.getByText(/Hello/)).toBeInTheDocument());
       expect(translateCallTranscriptViaLlm).toHaveBeenCalledTimes(2);
@@ -344,7 +344,7 @@ describe("CallStage — Translate", () => {
     );
 
     const user = await endedCallWithTranscript();
-    await user.click(screen.getByRole("button", { name: /^translate$/i }));
+    await user.click(screen.getByRole("button", { name: /^translate to english$/i }));
 
     await waitFor(() => expect(screen.getByText(/No LLM provider is configured/i)).toBeInTheDocument());
     expect(translateCallTranscriptViaLlm).toHaveBeenCalledTimes(1);
@@ -357,7 +357,7 @@ describe("CallStage — Translate", () => {
     });
 
     const user = await endedCallWithTranscript();
-    await user.click(screen.getByRole("button", { name: /^translate$/i }));
+    await user.click(screen.getByRole("button", { name: /^translate to english$/i }));
 
     await waitFor(() => expect(screen.getByText(/corrupted the transcript format/i)).toBeInTheDocument());
   });
@@ -371,7 +371,7 @@ describe("CallStage — Translate", () => {
     );
 
     const user = await endedCallWithTranscript();
-    await user.click(screen.getByRole("button", { name: /^translate$/i }));
+    await user.click(screen.getByRole("button", { name: /^translate to english$/i }));
     expect(screen.getByText("Translating…")).toBeInTheDocument();
 
     // Start a new call before the translate promise resolves.

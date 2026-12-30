@@ -177,7 +177,7 @@ def is_valid_language_tag(target_lang: str) -> bool:
 # The regex above only checks shape — without this, made-up tags like 'qq'
 # were accepted, silently answered in English, and each cost a paid call
 # and a cached object. 'or' is the ISO code browsers send for Odia; the
-# catalog uses 'od'. frontend/src/lib/transcript.ts mirrors this set.
+# catalog uses 'od'.
 _LANG_ALIASES = {"od": "or"}
 SUPPORTED_TARGET_LANGS = frozenset(
     _LANG_ALIASES.get(base, base)

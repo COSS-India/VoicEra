@@ -1,11 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AlertTriangle, FileText, Info, Laptop, Phone, PhoneCall, RotateCcw } from "lucide-react";
+import { AlertTriangle, FileText, Info, Languages, Laptop, Phone, PhoneCall, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Sheet, SheetHeader } from "@/components/ui/Sheet";
 import { PhoneTimeToday } from "@/components/dashboard/SandboxTelephony";
 import { Spinner } from "@/components/ui/Spinner";
+import { useTranscriptTranslation } from "@/hooks/useTranscriptTranslation";
 import { fetchCallTranscriptText, getCall } from "@/lib/api/calls";
 import { startSandboxTestCall } from "@/lib/api/sandbox";
 import type { AgentApiResponse, CallLogItem } from "@/lib/api-types";
@@ -23,6 +24,7 @@ import {
   type Refusal,
   type SharedPhone,
 } from "@/lib/shared-phone";
+import { parseTranscript, TRANSLATION_LANG, type TranscriptLine } from "@/lib/transcript";
 
 /** How often the page reads the call while it rings or runs. */
 const POLL_MS = 2000;
@@ -57,7 +59,7 @@ export function SharedPhoneTestSheet({ agent, phone, onRefreshPhone, onTestBrows
   const [stage, setStage] = useState<Stage>({ kind: "form" });
   const [call, setCall] = useState<CallLogItem | null>(null);
   const [now, setNow] = useState(() => Date.now());
-  const [transcript, setTranscript] = useState<string | null>(null);
+  const [transcript, setTranscript] = useState<TranscriptLine[] | null>(null);
   const [transcriptState, setTranscriptState] = useState<"idle" | "loading" | "missing">("idle");
   const failures = useRef(0);
 
@@ -137,9 +139,9 @@ export function SharedPhoneTestSheet({ agent, phone, onRefreshPhone, onTestBrows
   async function showTranscript(callId: string) {
     setTranscriptState("loading");
     try {
-      const text = await fetchCallTranscriptText(callId);
-      setTranscript(text.trim() || null);
-      setTranscriptState(text.trim() ? "idle" : "missing");
+      const lines = parseTranscript(await fetchCallTranscriptText(callId));
+      setTranscript(lines.length ? lines : null);
+      setTranscriptState(lines.length ? "idle" : "missing");
     } catch {
       setTranscriptState("missing");
     }
@@ -366,7 +368,7 @@ function CallEnded({
 }: {
   call: CallLogItem;
   phone: SharedPhone;
-  transcript: string | null;
+  transcript: TranscriptLine[] | null;
   transcriptState: "idle" | "loading" | "missing";
   onShowTranscript: () => void;
   onAgain: () => void;
@@ -407,11 +409,39 @@ function CallEnded({
           No transcript yet. It shows up a few seconds after the call is saved; a call where nothing was said has none.
         </p>
       ) : null}
-      {transcript ? (
-        <pre className="max-h-64 overflow-y-auto whitespace-pre-wrap rounded-v-sm bg-v-soft p-3 font-sans text-[12.5px] leading-relaxed text-v-fg">
-          {transcript}
-        </pre>
-      ) : null}
+      {transcript ? <PhoneTranscript callId={call.call_id} lines={transcript} /> : null}
+    </div>
+  );
+}
+
+/** What was said on the call, with an English translation to switch to and back. */
+function PhoneTranscript({ callId, lines }: { callId: string; lines: TranscriptLine[] }) {
+  const { result, loading, error, showing, setShowing, translate } = useTranscriptTranslation<TranscriptLine>();
+
+  function toggle() {
+    if (result) setShowing(!showing);
+    else void translate(TRANSLATION_LANG, { originalLines: lines, callId, fromParsedLine: (line) => line });
+  }
+
+  return (
+    <div className="flex flex-col gap-2">
+      <button
+        type="button"
+        onClick={toggle}
+        disabled={loading}
+        className="flex cursor-pointer items-center gap-1.5 self-end text-xs font-medium text-v-muted hover:text-v-accent disabled:cursor-not-allowed disabled:opacity-60"
+      >
+        {loading ? <Spinner light={false} /> : <Languages className="size-3.5" strokeWidth={1.75} />}
+        {showing ? "Show original" : result ? "Show translation" : "Translate to English"}
+      </button>
+      {error ? <p className="text-xs text-v-danger">{error}</p> : null}
+      <div className="flex max-h-64 flex-col gap-1.5 overflow-y-auto rounded-v-sm bg-v-soft p-3 text-[12.5px] leading-relaxed text-v-fg">
+        {(showing && result ? result.lines : lines).map((line, i) => (
+          <p key={i}>
+            <span className="font-semibold">{line.role === "user" ? "You" : "Agent"}:</span> {line.content}
+          </p>
+        ))}
+      </div>
     </div>
   );
 }

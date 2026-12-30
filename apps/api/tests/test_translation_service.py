@@ -435,15 +435,3 @@ def test_normalize_target_lang(tag, expected):
     from app.services.translation_service import normalize_target_lang
 
     assert normalize_target_lang(tag) == expected
-
-
-def test_frontend_translation_langs_mirror_backend_allowlist():
-    """frontend/src/lib/transcript.ts keeps a copy of the allowlist to pick a
-    fallback language; if the two drift, users get a 422 or lose a language."""
-    from pathlib import Path
-
-    from app.services.translation_service import SUPPORTED_TARGET_LANGS
-
-    ts = (Path(__file__).resolve().parents[3] / "frontend/src/lib/transcript.ts").read_text()
-    block = ts.split("SUPPORTED_TRANSLATION_LANGS", 1)[1].split("]);", 1)[0]
-    assert set(re.findall(r'"([a-z]+)"', block)) == SUPPORTED_TARGET_LANGS
