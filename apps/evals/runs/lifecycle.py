@@ -58,3 +58,9 @@ def finish_run(run_id: str, store: EvalStore) -> Run:
     """End a running run as ``done``."""
     store.set_run_status(run_id, "running", "done")
     return store.get_run(run_id)
+
+
+def stop_run(run_id: str, store: EvalStore, reason: str) -> Run:
+    """Stop a running run and save why (X-R13)."""
+    store.set_run_status(run_id, "running", "stopped", stop_reason=reason)
+    return store.get_run(run_id)
