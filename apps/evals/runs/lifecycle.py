@@ -52,3 +52,9 @@ def create_run(
     summary = run_summary(run, planned_calls, config)
     store.save_run(run)
     return run, summary
+
+
+def finish_run(run_id: str, store: EvalStore) -> Run:
+    """End a running run as ``done``."""
+    store.set_run_status(run_id, "running", "done")
+    return store.get_run(run_id)

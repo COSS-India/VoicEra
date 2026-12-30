@@ -6,10 +6,10 @@ import pytest
 import yaml
 
 from apps.evals.common.config import AllowList, EvalConfig
-from apps.evals.common.safety import TargetRefusedError
+from apps.evals.common.safety import TargetRefusedError, confirm_run
 from apps.evals.common.storage import EvalStore
 from apps.evals.contracts import Scenario
-from apps.evals.runs.lifecycle import create_run
+from apps.evals.runs.lifecycle import create_run, finish_run
 from apps.evals.tests.common.test_safety import cfg
 from apps.evals.tests.common.test_storage import BUCKET, FIXTURES, FakeDb, FakeS3
 from apps.evals.tests.common.test_target_client import TARGET
@@ -145,3 +145,15 @@ def test_duplicate_scenario_ids_are_refused_and_save_nothing(store: EvalStore) -
     with pytest.raises(ValueError, match=r"duplicate scenario ids \['a'\]"):
         create(store, scenarios=[scenario(id="a"), scenario(id="a", version=4)])
     assert saved_runs(store) == 0
+
+
+def running_run_id(store: EvalStore, config: EvalConfig | None = None) -> str:
+    run, _ = create(store, config=config or cfg())
+    return confirm_run(run.run_id, store, config or cfg()).run_id
+
+
+def test_finish_run_marks_a_running_run_done(store: EvalStore) -> None:
+    run_id = running_run_id(store)
+    run = finish_run(run_id, store)
+    assert (run.status, run.stop_reason) == ("done", None)
+    assert store.get_run(run_id) == run
