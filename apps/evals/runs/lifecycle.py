@@ -27,6 +27,10 @@ def create_run(
     """Save a run in ``awaiting_confirmation`` and return it with its pre-run summary (X-R10)."""
     if not scenarios:
         raise ValueError("a run has no scenarios")
+    # scenario_versions is keyed by id, so a repeated id would lose a version.
+    ids = [s.id for s in scenarios]
+    if duplicates := sorted({i for i in ids if ids.count(i) > 1}):
+        raise ValueError(f"duplicate scenario ids {duplicates}")
     if not target_ids:
         raise ValueError("a run has no targets")
     run = Run(

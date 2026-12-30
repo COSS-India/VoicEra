@@ -139,3 +139,9 @@ def test_no_scenarios_is_refused_and_saves_nothing(store: EvalStore) -> None:
     with pytest.raises(ValueError, match="no scenarios"):
         create(store, scenarios=[])
     assert saved_runs(store) == 0
+
+
+def test_duplicate_scenario_ids_are_refused_and_save_nothing(store: EvalStore) -> None:
+    with pytest.raises(ValueError, match=r"duplicate scenario ids \['a'\]"):
+        create(store, scenarios=[scenario(id="a"), scenario(id="a", version=4)])
+    assert saved_runs(store) == 0
