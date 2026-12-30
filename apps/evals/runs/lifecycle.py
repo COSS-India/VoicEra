@@ -1,0 +1,40 @@
+"""Run lifecycle (RN-1): create a run with what it records; ``common.safety`` confirms and limits it."""
+
+from __future__ import annotations
+
+from typing import Literal
+from uuid import uuid4
+
+from apps.evals.common.config import EvalConfig
+from apps.evals.common.safety import RunSummary, resolve_targets, run_summary
+from apps.evals.common.storage import EvalStore
+from apps.evals.contracts import Run, Scenario
+
+
+def create_run(
+    *,
+    scenarios: list[Scenario],
+    target_ids: list[str],
+    kind: Literal["suite", "load", "calibration"],
+    started_by: str,
+    config: EvalConfig,
+    store: EvalStore,
+    allow_production: bool = False,
+) -> tuple[Run, RunSummary]:
+    """Save a run in ``awaiting_confirmation`` and return it with its pre-run summary (X-R10)."""
+    run = Run(
+        run_id=f"run_{uuid4().hex}",
+        targets=resolve_targets(target_ids, config.allowlist),
+        allow_production=allow_production,
+        scenario_versions={s.id: str(s.version) for s in scenarios},
+        language=scenarios[0].language,
+        kind=kind,
+        started_by=started_by,
+        status="awaiting_confirmation",
+        versions={},
+        seeds={},
+        target_snapshots={},
+        calibration_passed_at=None,
+    )
+    store.save_run(run)
+    return run, run_summary(run, len(scenarios), config)

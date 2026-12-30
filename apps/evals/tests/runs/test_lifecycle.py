@@ -1,0 +1,52 @@
+"""Run lifecycle (RN-1): create, confirm, stop on limits, end. Fakes only, no network."""
+
+from __future__ import annotations
+
+import pytest
+import yaml
+
+from apps.evals.common.storage import EvalStore
+from apps.evals.contracts import Scenario
+from apps.evals.runs.lifecycle import create_run
+from apps.evals.tests.common.test_safety import cfg
+from apps.evals.tests.common.test_storage import BUCKET, FIXTURES, FakeDb, FakeS3
+from apps.evals.tests.common.test_target_client import TARGET
+
+
+@pytest.fixture
+def store() -> EvalStore:
+    return EvalStore(FakeDb(), FakeS3(), BUCKET)
+
+
+def scenario(**updates) -> Scenario:
+    data = yaml.safe_load((FIXTURES / "scenario.yaml").read_text())
+    return Scenario.model_validate(data | updates)
+
+
+def create(store: EvalStore, **updates):
+    args = {
+        "scenarios": [scenario()],
+        "target_ids": ["staging-agent"],
+        "kind": "suite",
+        "started_by": "tester@example.com",
+        "config": cfg(),
+        "store": store,
+    }
+    return create_run(**args | updates)
+
+
+def test_create_saves_a_run_awaiting_confirmation(store: EvalStore) -> None:
+    run, summary = create(store)
+    saved = store.get_run(run.run_id)
+    assert saved == run
+    assert summary.run_id == run.run_id
+    assert saved.status == "awaiting_confirmation"
+    assert saved.targets == [TARGET]
+    assert saved.scenario_versions == {"cotton-pink-bollworm-01": "3"}
+    assert (saved.kind, saved.started_by, saved.language, saved.allow_production) == (
+        "suite",
+        "tester@example.com",
+        "mr",
+        False,
+    )
+    assert create(store)[0].run_id != run.run_id
