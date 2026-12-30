@@ -1,0 +1,11 @@
+# Invented sample text for tests. Not real advice.
+- id: sample-card-info
+  text: >-
+    A card is blocked after three wrong PIN attempts. It opens again by itself
+    after 24 hours, or you can reset the PIN in the app.
+- id: sample-feedback-survey
+  text: The local library calls its members to ask for feedback on its service.
+  questions:
+    - Did you visit the library last month?
+    - What did you borrow on your last visit?
+    - Do you want a reminder call before items are due?

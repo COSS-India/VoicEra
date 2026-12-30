@@ -70,6 +70,23 @@ class Reply:
 
 
 Decide = Callable[[list[Said]], Awaitable[Reply]]
+ChatFn = Callable[[list[dict[str, str]]], Awaitable[str | None]]
+
+
+@dataclass(frozen=True)
+class ChatJob:
+    """Configuration for one structured-JSON chat-completion caller."""
+
+    name: str
+    data_type: str
+    response_format: dict[str, Any]
+
+
+_CALLER_JOB = ChatJob(
+    name="caller LLM",
+    data_type="conversation",
+    response_format=_RESPONSE_FORMAT,
+)
 
 
 class CallerPrompt(ContractModel):
@@ -128,12 +145,56 @@ def _is_marathi(text: str) -> bool:
     return dev > lat
 
 
-def _parse_reply(data: dict[str, Any]) -> Reply | None:
+def _extract_content(data: dict[str, Any]) -> str | None:
     try:
-        parsed = _ReplyWire.model_validate_json(
-            data["choices"][0]["message"]["content"]
+        content = data["choices"][0]["message"]["content"]
+    except (KeyError, IndexError, TypeError):
+        return None
+    return content if isinstance(content, str) else None
+
+
+async def open_chat(
+    settings: SimulatedCallerSettings,
+    job: ChatJob,
+    *,
+    setup: CallSetup,
+    run_id: str | None,
+) -> ChatFn:
+    """Open a chat-completion call function for one structured-JSON job."""
+    key = await read_api_key(settings.llm_provider, setup.backend or backend_client)
+    label = PROVIDER_LABELS[settings.llm_provider]
+    url = f"{_BASE_URLS[settings.llm_provider]}/chat/completions"
+    headers = {"Authorization": f"Bearer {key}"}
+
+    async def _chat(messages: list[dict[str, str]]) -> str | None:
+        payload: dict[str, Any] = {
+            "model": settings.llm_model,
+            "temperature": settings.llm_temperature,
+            "messages": messages,
+            "response_format": job.response_format,
+        }
+        if settings.llm_reasoning_effort is not None:
+            payload["reasoning_effort"] = settings.llm_reasoning_effort
+        req = Request(
+            service=settings.llm_provider,
+            data_type=job.data_type,
+            label=f"{label} {job.name}",
+            url=url,
+            headers=headers,
+            bytes_out=len(json.dumps(payload, ensure_ascii=False).encode("utf-8")),
+            body={"json": payload},
         )
-    except (KeyError, IndexError, TypeError, ValidationError):
+        return _extract_content(await post(setup, run_id, req))
+
+    return _chat
+
+
+def _parse_reply(content: str | None) -> Reply | None:
+    if content is None:
+        return None
+    try:
+        parsed = _ReplyWire.model_validate_json(content)
+    except ValidationError:
         return None
     say = parsed.say.strip()
     if not _is_marathi(say):
@@ -150,32 +211,14 @@ async def open_caller_llm(
 ) -> Decide:
     """Open a caller-LLM decision function for one scenario brief."""
     prompt = load_prompt()
-    key = await read_api_key(settings.llm_provider, setup.backend or backend_client)
+    chat = await open_chat(settings, _CALLER_JOB, setup=setup, run_id=run_id)
     label = PROVIDER_LABELS[settings.llm_provider]
-    url = f"{_BASE_URLS[settings.llm_provider]}/chat/completions"
-    headers = {"Authorization": f"Bearer {key}"}
     sys_msg = {"role": "system", "content": _system_message(prompt, brief)}
 
     async def _decide(history: list[Said]) -> Reply:
-        payload: dict[str, Any] = {
-            "model": settings.llm_model,
-            "temperature": settings.llm_temperature,
-            "messages": [sys_msg, *_history_messages(prompt, history)],
-            "response_format": _RESPONSE_FORMAT,
-        }
-        if settings.llm_reasoning_effort is not None:
-            payload["reasoning_effort"] = settings.llm_reasoning_effort
-        req = Request(
-            service=settings.llm_provider,
-            data_type="conversation",
-            label=f"{label} caller LLM",
-            url=url,
-            headers=headers,
-            bytes_out=len(json.dumps(payload, ensure_ascii=False).encode("utf-8")),
-            body={"json": payload},
-        )
+        messages = [sys_msg, *_history_messages(prompt, history)]
         for _ in range(2):
-            reply = _parse_reply(await post(setup, run_id, req))
+            reply = _parse_reply(await chat(messages))
             if reply is not None:
                 return reply
         raise ServiceFailed(f"{label} gave no usable reply")
