@@ -77,7 +77,7 @@ A scenario is one YAML file holding one `Scenario` (`contracts/scenario.py`): ID
 `runs/scenarios.py` loads them:
 
 - `load_scenario(path)` reads one file.
-- `load_scenarios(folder)` reads every `.yaml` and `.yml` file under the folder and its subfolders, and returns them by ID in path order. Symlinked subfolders are not followed.
+- `load_scenarios(folder)` reads every `.yaml` and `.yml` file (in any letter case) under the folder and its subfolders, and returns them by ID in path order. Symlinked subfolders are not followed.
 
 Both raise `ScenarioError`, which names the file, the field where one is at fault, and the reason, for example `scenarios/mr/a.yaml: turns.1.start: Field required`. `load_scenarios` lists the problems of every bad file at once. It also fails on two files with the same ID (whatever their `version`), an unreadable subfolder, and a folder with no scenario files.
 

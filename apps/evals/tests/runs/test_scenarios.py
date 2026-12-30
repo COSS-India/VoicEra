@@ -326,3 +326,15 @@ def test_folder_under_an_unreadable_folder_names_it(tmp_path: Path) -> None:
 def test_folder_name_too_long_names_it(tmp_path: Path) -> None:
     folder = tmp_path / ("x" * 300)
     assert _folder_error(folder) == f"{folder}: File name too long"
+
+
+def test_suffix_case_does_not_hide_a_file(tmp_path: Path) -> None:
+    _scenario_file(tmp_path / "a.YAML", "first")
+    _scenario_file(tmp_path / "b.Yml", "second")
+    assert list(load_scenarios(tmp_path)) == ["first", "second"]
+
+
+def test_an_invalid_file_with_an_upper_case_suffix_fails(tmp_path: Path) -> None:
+    _scenario_file(tmp_path / "a.yaml", "first")
+    invalid = _write(tmp_path / "b.YML", {**_sample(), "version": 0})
+    assert _folder_error(tmp_path).startswith(f"{invalid}: version: ")

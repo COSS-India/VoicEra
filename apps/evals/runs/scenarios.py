@@ -85,16 +85,16 @@ def _scenario_paths(folder: Path) -> tuple[list[Path], list[str]]:
             folder, onerror=lambda e: errors.append(f"{e.filename}: {e.strerror}")
         )
         for name in names
-        if Path(name).suffix in _SUFFIXES
+        if Path(name).suffix.lower() in _SUFFIXES
     )
     return paths, errors
 
 
 def load_scenarios(folder: Path) -> dict[str, Scenario]:
-    """Every ``.yaml`` and ``.yml`` scenario under ``folder``, by id, in path order.
+    """Every ``.yaml`` and ``.yml`` scenario (any letter case) under ``folder``, by id.
 
-    Raises ``ScenarioError`` listing every bad file, one problem per entry, or saying
-    that there is nothing to load.
+    In path order. Raises ``ScenarioError`` listing every bad file, one problem per
+    entry, or saying that there is nothing to load.
     """
     try:
         is_folder = folder.is_dir()
