@@ -353,3 +353,18 @@ def test_a_new_run_has_no_calibration_pass(store: EvalStore) -> None:
 def test_ending_an_unknown_run_is_a_status_conflict(store: EvalStore, end) -> None:
     with pytest.raises(StatusConflict):
         end("run_missing", store)
+
+
+def test_a_run_removed_right_after_the_write_is_a_conflict(
+    store: EvalStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run_id = running_run_id(store)
+    real = store.set_run_status
+
+    def remove_after(run_id, expected, new, stop_reason=None):
+        real(run_id, expected, new, stop_reason=stop_reason)
+        store.db["eval_runs"].docs.pop(run_id)
+
+    monkeypatch.setattr(store, "set_run_status", remove_after)
+    with pytest.raises(StatusConflict, match="not found"):
+        finish_run(run_id, store)
