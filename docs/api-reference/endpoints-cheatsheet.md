@@ -74,6 +74,19 @@ Every router below is mounted under `settings.API_V1_PREFIX`, which defaults to 
 | DELETE | `/api/v1/phone-numbers/detach` | Bearer | Unbind a number from its agent; the inventory row stays. |
 | DELETE | `/api/v1/phone-numbers/remove` | Bearer | Remove a number from inventory (detaches first if needed). |
 | GET | `/api/v1/phone-numbers/providers/{provider}/inventory` | Bearer | Numbers held in the telephony provider account. |
+| GET | `/api/v1/xlogix/tenants` | `X-API-Key` | List the deployment's xlogix tenants. |
+| POST | `/api/v1/xlogix/tenants` | `X-API-Key` | Create an organisation's xlogix tenant and store its credentials. |
+| GET | `/api/v1/xlogix/tenants/{org_id}` | `X-API-Key` | One organisation's tenant. |
+| PATCH | `/api/v1/xlogix/tenants/{org_id}` | `X-API-Key` | Change the time zone, or switch the tenant on or off. |
+| DELETE | `/api/v1/xlogix/tenants/{org_id}` | `X-API-Key` | Delete the tenant for good. |
+| POST | `/api/v1/xlogix/tenants/{org_id}/token` | `X-API-Key` | Replace the tenant's token. |
+| GET | `/api/v1/xlogix/tenants/{org_id}/numbers` | `X-API-Key` | The tenant's numbers and their routes. |
+| POST | `/api/v1/xlogix/tenants/{org_id}/numbers` | `X-API-Key` | Add a number to the tenant and the inventory. |
+| DELETE | `/api/v1/xlogix/tenants/{org_id}/numbers/{number}` | `X-API-Key` | Detach and remove a number. |
+| GET | `/api/v1/xlogix/extensions` | Bearer (admin) | List the organisation's xlogix extensions. |
+| POST | `/api/v1/xlogix/extensions` | Bearer (admin) | Add an extension; the SIP password is returned once. |
+| PATCH | `/api/v1/xlogix/extensions/{extension}` | Bearer (admin) | Rename an extension. |
+| DELETE | `/api/v1/xlogix/extensions/{extension}` | Bearer (admin) | Delete an extension. |
 | POST | `/api/v1/calls/outbound` | Bearer | Place an outbound call. |
 | POST | `/api/v1/calls/inbound` | Bearer | Register an inbound call from the runtime answer webhook. |
 | POST | `/api/v1/calls/web` | Bearer | Register a browser websocket session so it gets a CallLog and artifacts. |

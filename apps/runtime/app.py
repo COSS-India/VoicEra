@@ -9,7 +9,14 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from loguru import logger
 
-from apps.runtime.routes import agent, health, plivo_telephony, telephony, vi_telephony
+from apps.runtime.routes import (
+    agent,
+    health,
+    plivo_telephony,
+    telephony,
+    vi_telephony,
+    xlogix_telephony,
+)
 from apps.runtime.services.storage.object_storage import sse_mode, verify_sse_support
 
 
@@ -32,6 +39,7 @@ app.include_router(telephony.router)
 app.include_router(agent.router)
 app.include_router(vi_telephony.router)
 app.include_router(plivo_telephony.router)
+app.include_router(xlogix_telephony.router)
 
 
 def _configure_logging() -> None:

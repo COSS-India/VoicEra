@@ -27,6 +27,7 @@ Ten containers, five Python packages. `apps/api` alone runs as three containers 
 * [**Providers**](./services/providers.md) — the registry that makes vendors pluggable
 * [**Telephony**](./services/telephony.md) — carrier clients, answer XML, frame serializers
 * [**Go To Market**](./services/go2market.md) — OBD outbound, DID-WebSocket, µ-law streaming
+* [**xlogix**](./services/xlogix.md) — cloud PBX tenants, numbers and extensions, 16 kHz streaming
 * [**Workers and orchestrator**](./services/workers.md) — ARQ jobs and campaign scheduling
 
 ## Model server

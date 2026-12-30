@@ -63,6 +63,9 @@ Read by `apps/api/app/config.py` (a pydantic `BaseSettings`), plus the ARQ worke
 | `MAILTRAP_FROM_NAME` | `Voicera` | No | Sender name on reset emails. |
 | `FRONTEND_URL` | `http://localhost:3000` | No | Base URL used to build the password-reset link. |
 | `VOICE_SERVER_BASE_URL` | empty | Yes for telephony | Public base URL of the runtime. Required when creating or updating a telephony agent. |
+| `XLOGIX_BASE_URL` | empty | For [xlogix](../services/xlogix.md) | xlogix partner API base URL. Read from the process environment; export it when you run the API outside Compose. |
+| `XLOGIX_DISTRIBUTOR_ID` | empty | No | xlogix distributor account that owns this deployment's tenants. Empty turns the `/xlogix/tenants` routes off. |
+| `XLOGIX_DISTRIBUTOR_TOKEN` | empty | No | Token of that account. |
 | `ENABLE_CAMPAIGN_ORCHESTRATOR` | `True` | No | Lets API startup spawn the orchestrator. Docker runs it as a separate service instead. |
 | `EVENTLOG_RETENTION_DAYS` | `365` | No | Days to keep audit log events. Values below `365` are rejected at startup. |
 | `EVENTLOG_WRITE_TIMEOUT_MS` | `500` | No | Upper bound on one audit event write. A slower or failed write is logged to stdout as an `eventlog_fallback` JSON line and the request continues. |

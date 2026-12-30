@@ -26,7 +26,7 @@ _DNI_FLOWS = f'[{{"dni":"{_DNI}","flow_id":"{_FLOW}"}}]'
 
 def test_provider_schemas_keys():
     schemas = provider_schemas(Kind.TELEPHONY)
-    assert set(schemas) == {"vobiz", "plivo", "vi", "go2market"}
+    assert set(schemas) == {"vobiz", "plivo", "vi", "go2market", "xlogix"}
 
 
 def test_all_provider_schemas_shape():
@@ -103,9 +103,18 @@ def test_go2market_secrets_and_integration_models():
     assert pair_keys == ["serviceno", "ukey", "ivrtemplateid"]
 
 
+def test_xlogix_secrets_and_integration_models():
+    schema = provider_schemas()["xlogix"]
+    assert schema["name"] == "xlogix"
+    assert set(schema["secrets"]) == {"auth_id", "auth_token"}
+    assert schema["fields"]["auth_id"]["integration_model"] == "XlogixAuthId"
+    assert schema["fields"]["auth_token"]["integration_model"] == "XlogixAuthToken"
+    assert "base_url" not in schema["required"]
+
+
 def test_configuration_telephony_envelope():
     defaults = configuration_telephony()
-    assert set(defaults["telephony"]) == {"vobiz", "plivo", "vi", "go2market"}
+    assert set(defaults["telephony"]) == {"vobiz", "plivo", "vi", "go2market", "xlogix"}
     assert defaults["default_providers"] == DEFAULT_SERVICE_PROVIDERS
     assert DEFAULT_SERVICE_PROVIDERS["telephony"] == "vobiz"
 
@@ -142,7 +151,7 @@ def test_list_providers_summary():
     from apps.telephony.schema import list_providers
 
     listed = list_providers()
-    assert set(listed) == {"vobiz", "plivo", "vi", "go2market"}
+    assert set(listed) == {"vobiz", "plivo", "vi", "go2market", "xlogix"}
     assert listed["vobiz"] == {"provider": "vobiz", "name": "Vobiz"}
     assert listed["vi"] == {"provider": "vi", "name": "Vodafone Idea"}
     assert "secrets" not in listed["vobiz"]

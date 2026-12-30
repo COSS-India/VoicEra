@@ -9,7 +9,7 @@ from apps.telephony.serializers import create_frame_serializer
 
 @pytest.mark.parametrize(
     "provider",
-    ["vobiz", "plivo", "vi", "go2market", "Vobiz", "Plivo", "VI", "Go2Market"],
+    ["vobiz", "plivo", "vi", "go2market", "xlogix", "Vobiz", "Plivo", "VI", "Go2Market"],
 )
 def test_create_frame_serializer_known_providers(provider: str) -> None:
     serializer = create_frame_serializer(
@@ -24,6 +24,7 @@ def test_create_frame_serializer_known_providers(provider: str) -> None:
         "PlivoFrameSerializer",
         "ViFrameSerializer",
         "Go2MarketFrameSerializer",
+        "XlogixFrameSerializer",
     )
 
 
