@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from functools import partial
 
 import pytest
@@ -12,6 +13,7 @@ from apps.evals.common.safety import (
     CallLimiter,
     InstanceSlots,
     LimitReached,
+    RunNotRunning,
     TargetRefusedError,
     confirm_run,
 )
@@ -291,3 +293,35 @@ def test_a_confirm_landing_just_before_the_write_does_not_block_the_end(
     run = end(run_id, store, "abort")
     assert (run.status, run.stop_reason) == (status, "abort")
     assert store.get_run(run_id) == run
+
+
+@pytest.mark.asyncio
+async def test_a_user_stop_worded_like_the_limit_still_cancels_queued_calls(
+    store: EvalStore,
+) -> None:
+    run_id = running_run_id(store)
+    limiter = CallLimiter(run_id, store, cfg().limits, InstanceSlots(1))
+    entered, release = asyncio.Event(), asyncio.Event()
+    second_ran = False
+
+    async def hold() -> None:
+        async with limiter.call():
+            entered.set()
+            await release.wait()
+
+    async def second() -> None:
+        nonlocal second_ran
+        async with limiter.call():
+            second_ran = True
+
+    first = asyncio.create_task(hold())
+    await entered.wait()
+    queued = asyncio.create_task(second())
+    await asyncio.sleep(0)
+    run = stop_run(run_id, store, "max_calls_per_run looks too high")
+    release.set()
+    await first
+    with pytest.raises(RunNotRunning):
+        await queued
+    assert second_ran is False
+    assert run.stop_reason == "stop requested: max_calls_per_run looks too high"

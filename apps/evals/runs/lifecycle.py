@@ -6,7 +6,12 @@ from typing import Literal
 from uuid import uuid4
 
 from apps.evals.common.config import EvalConfig, run_versions
-from apps.evals.common.safety import RunSummary, resolve_targets, run_summary
+from apps.evals.common.safety import (
+    _LIMIT_PREFIX,
+    RunSummary,
+    resolve_targets,
+    run_summary,
+)
 from apps.evals.common.storage import EvalStore, StatusConflict
 from apps.evals.contracts import Run, Scenario
 
@@ -61,7 +66,11 @@ def finish_run(run_id: str, store: EvalStore) -> Run:
 
 def stop_run(run_id: str, store: EvalStore, reason: str) -> Run:
     """Stop a running or unconfirmed run and save why (X-R13)."""
-    return _end(run_id, store, "stopped", _required(reason))
+    reason = _required(reason)
+    # safety reads this prefix as a limit stop and lets queued calls run.
+    if reason.startswith(_LIMIT_PREFIX):
+        reason = f"stop requested: {reason}"
+    return _end(run_id, store, "stopped", reason)
 
 
 def fail_run(run_id: str, store: EvalStore, reason: str) -> Run:
