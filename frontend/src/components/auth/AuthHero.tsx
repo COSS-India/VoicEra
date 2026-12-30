@@ -102,9 +102,20 @@ export function AuthHero() {
       </div>
 
       <div className="relative flex flex-wrap items-center gap-5 text-xs font-light">
-        {["Repository", "Docs", "Privacy", "Terms"].map((l) => (
-          <a key={l} href="#" className="text-white/72 hover:text-white">
-            {l}
+        {[
+          ["Repository", "https://github.com/COSS-India/VoicEra"],
+          ["Docs", "https://voicera.mintlify.app/docs/guides"],
+          ["Privacy", "https://github.com/COSS-India/VoicEra/blob/main/docs/guides/legal/terms-and-conditions.md"],
+          ["Terms", "https://github.com/COSS-India/VoicEra/blob/main/docs/guides/legal/terms-and-conditions.md"],
+        ].map(([label, href]) => (
+          <a
+            key={label}
+            href={href}
+            target="_blank"
+            rel="noreferrer"
+            className="text-white/72 hover:text-white"
+          >
+            {label}
           </a>
         ))}
       </div>
