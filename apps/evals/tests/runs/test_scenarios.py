@@ -102,3 +102,30 @@ def test_whole_scenario_error_names_file_and_reason(
         f"{path}: Value error, a scripted scenario needs at least one turn and no brief; "
         "a simulated_farmer scenario needs a brief and no turns"
     )
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        pytest.param(b"id: [unclosed", id="broken-yaml"),
+        pytest.param(b"version: 2026-13-45", id="impossible-date"),
+        pytest.param("description: café".encode("latin-1"), id="not-utf8"),
+        pytest.param(b"id: a\n---\nid: b\n", id="two-documents"),
+    ],
+)
+def test_unparsable_file_names_the_file(tmp_path: Path, content: bytes) -> None:
+    path = tmp_path / "bad.yaml"
+    path.write_bytes(content)
+    assert _error(path).startswith(f"{path}: ")
+
+
+@pytest.mark.parametrize(
+    "content",
+    [pytest.param(b"", id="empty"), pytest.param(b"- id: a\n", id="list")],
+)
+def test_file_that_is_not_a_mapping_names_the_file(
+    tmp_path: Path, content: bytes
+) -> None:
+    path = tmp_path / "bad.yaml"
+    path.write_bytes(content)
+    assert _error(path).startswith(f"{path}: Input should be a valid dictionary")

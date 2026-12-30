@@ -37,7 +37,10 @@ def _field(error: ErrorDetails, data: Any) -> str:
 
 def load_scenario(path: Path) -> Scenario:
     """The scenario in one file. Raises ``ScenarioError`` naming the file, field and reason."""
-    data = yaml.safe_load(path.read_bytes())
+    try:
+        data = yaml.safe_load(path.read_bytes())
+    except (yaml.YAMLError, ValueError) as exc:  # ValueError: e.g. a date with month 13
+        raise ScenarioError(f"{path}: {exc}") from exc
     try:
         return Scenario.model_validate(data)
     except ValidationError as exc:
