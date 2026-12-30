@@ -25,6 +25,8 @@ def create_run(
     allow_production: bool = False,
 ) -> tuple[Run, RunSummary]:
     """Save a run in ``awaiting_confirmation`` and return it with its pre-run summary (X-R10)."""
+    if not scenarios:
+        raise ValueError("a run has no scenarios")
     if not target_ids:
         raise ValueError("a run has no targets")
     run = Run(

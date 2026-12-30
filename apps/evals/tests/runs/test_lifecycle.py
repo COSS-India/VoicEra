@@ -133,3 +133,9 @@ def test_no_targets_is_refused_and_saves_nothing(store: EvalStore) -> None:
     with pytest.raises(ValueError, match="no targets"):
         create(store, target_ids=[])
     assert saved_runs(store) == 0
+
+
+def test_no_scenarios_is_refused_and_saves_nothing(store: EvalStore) -> None:
+    with pytest.raises(ValueError, match="no scenarios"):
+        create(store, scenarios=[])
+    assert saved_runs(store) == 0
