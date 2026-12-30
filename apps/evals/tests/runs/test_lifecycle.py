@@ -343,3 +343,13 @@ def test_kind_and_started_by_are_the_callers(store: EvalStore) -> None:
 def test_a_new_run_has_no_calibration_pass(store: EvalStore) -> None:
     run, _ = create(store)
     assert store.get_run(run.run_id).calibration_passed_at is None
+
+
+@pytest.mark.parametrize(
+    "end",
+    [finish_run, partial(stop_run, reason="x"), partial(fail_run, reason="x")],
+    ids=["finish", "stop", "fail"],
+)
+def test_ending_an_unknown_run_is_a_status_conflict(store: EvalStore, end) -> None:
+    with pytest.raises(StatusConflict):
+        end("run_missing", store)
