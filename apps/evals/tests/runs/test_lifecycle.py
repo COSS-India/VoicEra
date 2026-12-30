@@ -15,7 +15,7 @@ from apps.evals.common.safety import (
     TargetRefusedError,
     confirm_run,
 )
-from apps.evals.common.storage import EvalStore
+from apps.evals.common.storage import EvalStore, StatusConflict
 from apps.evals.contracts import Scenario
 from apps.evals.runs.lifecycle import create_run, fail_run, finish_run, stop_run
 from apps.evals.tests.common.test_safety import cfg
@@ -213,3 +213,14 @@ async def test_a_run_stopped_by_the_call_limit_keeps_its_reason(
     run = end(run_id, store)
     assert (run.status, run.stop_reason) == ("stopped", "max_calls_per_run (1) reached")
     assert store.get_run(run_id) == run
+
+
+@pytest.mark.parametrize(
+    "first", [finish_run, partial(fail_run, reason="boom")], ids=["done", "failed"]
+)
+def test_a_done_or_failed_run_cannot_be_ended_again(store: EvalStore, first) -> None:
+    run_id = running_run_id(store)
+    ended = first(run_id, store)
+    with pytest.raises(StatusConflict):
+        stop_run(run_id, store, "late stop")
+    assert store.get_run(run_id) == ended
