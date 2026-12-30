@@ -3,7 +3,7 @@
 calls:
   greeting_timeout_s: 10 # S1-R8: longest wait for the bot's greeting
   caller_audio_max_wer: 0.10 # S1-R13: word error rate allowed on the caller's own audio
-  farmer_max_turns: 12 # S1-R19: turns before the simulated farmer stops
+  simulated_max_turns: 12 # S1-R19: turns before the simulated caller stops
 caller: # TC-4: how the scripted caller listens; starting values, check on staging recordings
   bot_stop_gap_s: 3.0 # quiet time before the caller takes its turn when no "stopped" message says so; VoicEra's own backup is 3 s
   follow_bot_messages: true # use the agent's own "started/stopped speaking" messages, as VoicEra does
@@ -56,8 +56,8 @@ calibration:
   reference_runs: 20 # C-R6, S9 pass rule: runs on the reference target, which must raise no false findings
   stability_runs: 10 # C-R8: repeated runs
   stability_max_ratio: 0.20 # C-R8: how far p50 reply latency may be from the mean
-  wrong_crop_answers: 40 # S8 pass rule: wrong-crop answers tried
-  wrong_crop_fail_min: 0.95 # S8 pass rule: share of wrong-crop answers that must fail
+  wrong_subject_answers: 40 # S8 pass rule: wrong-subject answers tried
+  wrong_subject_fail_min: 0.95 # S8 pass rule: share of wrong-subject answers that must fail
   correct_answer_pass_min: 0.90 # S8 pass rule: share of correct answers that must pass
   attribution_min: 0.90 # S13 pass rule: share of faults put on the right layer
   high_confidence_right_min: 0.95 # S14 pass rule: share of high-confidence findings that are right

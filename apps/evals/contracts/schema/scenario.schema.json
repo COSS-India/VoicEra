@@ -95,7 +95,7 @@
           "title": "Topic",
           "type": "string"
         },
-        "crop": {
+        "subject": {
           "anyOf": [
             {
               "type": "string"
@@ -105,8 +105,8 @@
             }
           ],
           "default": null,
-          "description": "Set when the answer must be about one crop.",
-          "title": "Crop"
+          "description": "Set when the answer must be about one thing, e.g. one product or one scheme.",
+          "title": "Subject"
         },
         "must_contain": {
           "items": {
@@ -292,7 +292,7 @@
     "caller_mode": {
       "enum": [
         "scripted",
-        "simulated_farmer"
+        "simulated_caller"
       ],
       "title": "Caller Mode",
       "type": "string"

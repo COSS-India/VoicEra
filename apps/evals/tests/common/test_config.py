@@ -46,10 +46,13 @@ def test_committed_files_load() -> None:
     ) == (50, 500, 180)
     assert config.limits.target_api.timeout_s == 10
     assert config.limits.target_api.retry_delays_s == [0.5, 1, 2]
+    assert config.thresholds.calls.simulated_max_turns == 12
     assert config.thresholds.latency.reply_max_s == 2.8
     assert config.thresholds.latency.reply_p90_max_s == 4
     assert config.thresholds.load.levels == [1, 5, 10, 20, 40]
     assert config.thresholds.report.retention_days == 180
+    assert config.thresholds.calibration.wrong_subject_answers == 40
+    assert config.thresholds.calibration.wrong_subject_fail_min == 0.95
     assert config.allowlist.entries == []
 
 

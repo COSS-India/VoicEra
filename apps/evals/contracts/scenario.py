@@ -89,8 +89,8 @@ class ExpectedAnswer(ContractModel):
     """What a correct answer says (S8-R1)."""
 
     topic: str
-    crop: str | None = None
-    """Set when the answer must be about one crop."""
+    subject: str | None = None
+    """Set when the answer must be about one thing, e.g. one product or one scheme."""
     must_contain: list[str]
     must_not_contain: list[str]
     source_passage_id: str
@@ -130,7 +130,7 @@ class Scenario(ContractModel):
         if (bool(self.turns), self.brief is not None) != (scripted, not scripted):
             raise ValueError(
                 "a scripted scenario needs at least one turn and no brief; "
-                "a simulated_farmer scenario needs a brief and no turns"
+                "a simulated_caller scenario needs a brief and no turns"
             )
         return self
 

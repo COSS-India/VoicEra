@@ -26,7 +26,7 @@
     "asr_model": "asr-model-1",
     "judge_prompts": "p2"
   },
-  "seeds": {"farmer": 42},
+  "seeds": {"caller": 42},
   "target_snapshots": {"staging-agent": {"llm": "model-x", "tts": "voice-y"}},
   "calibration_passed_at": "2026-12-01T09:30:00Z",
   "baseline_of": null

@@ -43,7 +43,7 @@
     "caller_mode": {
       "enum": [
         "scripted",
-        "simulated_farmer"
+        "simulated_caller"
       ],
       "title": "Caller Mode",
       "type": "string"
@@ -82,12 +82,14 @@
       "type": "string"
     },
     "end_reason": {
+      "description": "Who ended the call: ``scenario_end`` = the script was played to the end;\n``caller_ended`` = our simulated caller hung up, satisfied or not;\n``max_turns`` = the simulated caller used all its turns; ``bot_ended`` = the\ntarget hung up; ``timeout`` = the call hit its time limit; ``error`` = the\ncall failed. None of them says whether the agent did well.",
       "enum": [
         "scenario_end",
+        "caller_ended",
+        "max_turns",
         "bot_ended",
         "timeout",
-        "error",
-        "farmer_gave_up"
+        "error"
       ],
       "title": "End Reason",
       "type": "string"
@@ -124,7 +126,7 @@
         }
       ],
       "default": null,
-      "description": "LLM model id, prompt version and temperature of a simulated farmer\n(S1-R18).",
+      "description": "LLM model id, prompt version and temperature of a simulated caller\n(S1-R18).",
       "title": "Simulated"
     }
   },

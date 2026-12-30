@@ -307,7 +307,26 @@ def test_brief_rejects_old_crop_and_district_keys() -> None:
         Scenario.model_validate(data)
 
 
-def test_expected_answer_crop_defaults_to_none() -> None:
-    expected = {k: v for k, v in _scripted()["expected_answer"].items() if k != "crop"}
+def test_expected_answer_subject_defaults_to_none() -> None:
+    expected = {
+        k: v for k, v in _scripted()["expected_answer"].items() if k != "subject"
+    }
     scenario = Scenario.model_validate(_scenario(expected_answer=expected))
-    assert scenario.expected_answer.crop is None
+    assert scenario.expected_answer.subject is None
+
+
+def test_scenario_rejects_old_caller_mode() -> None:
+    with pytest.raises(ValidationError):
+        Scenario.model_validate({**_simulated(), "caller_mode": "simulated_farmer"})
+
+
+def test_call_rejects_old_end_reason() -> None:
+    data = json.loads((SAMPLES / "test_call.json").read_text(encoding="utf-8"))
+    with pytest.raises(ValidationError):
+        TestCall.model_validate({**data, "end_reason": "farmer_gave_up"})
+
+
+def test_expected_answer_rejects_old_crop_field() -> None:
+    expected = {**_scripted()["expected_answer"], "crop": "cotton"}
+    with pytest.raises(ValidationError):
+        Scenario.model_validate(_scenario(expected_answer=expected))

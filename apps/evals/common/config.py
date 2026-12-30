@@ -49,7 +49,7 @@ class Calls(ContractModel):
 
     greeting_timeout_s: PosFloat
     caller_audio_max_wer: Ratio
-    farmer_max_turns: PosInt
+    simulated_max_turns: PosInt
 
 
 class Load(ContractModel):
@@ -107,8 +107,8 @@ class Calibration(ContractModel):
     reference_runs: PosInt
     stability_runs: PosInt
     stability_max_ratio: Ratio
-    wrong_crop_answers: PosInt
-    wrong_crop_fail_min: Ratio
+    wrong_subject_answers: PosInt
+    wrong_subject_fail_min: Ratio
     correct_answer_pass_min: Ratio
     attribution_min: Ratio
     high_confidence_right_min: Ratio

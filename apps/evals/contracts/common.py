@@ -39,7 +39,7 @@ def token_ref_for(target_id: str) -> str:
 Layer = Literal[
     "asr", "llm", "tts", "orchestrator", "unknown", "unknown_audio", "unknown_no_stage"
 ]
-CallerMode = Literal["scripted", "simulated_farmer"]
+CallerMode = Literal["scripted", "simulated_caller"]
 ConditionTag = Literal[
     "clean", "background_noise", "low_voice", "whisper", "talk_over", "other"
 ]

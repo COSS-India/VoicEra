@@ -20,7 +20,7 @@ turns:
     expect: {bot_speaks_within_s: 3}
 expected_answer:
   topic: pest control
-  crop: cotton
+  subject: cotton
   must_contain: [pheromone trap]
   must_not_contain: [banned pesticide]
   source_passage_id: passage-cotton-001

@@ -32,8 +32,18 @@ class TestCall(ContractModel):
     status: Literal["valid", "invalid"]
     """Whether the call is usable for scoring (S1-R8)."""
     end_reason: Literal[
-        "scenario_end", "bot_ended", "timeout", "error", "farmer_gave_up"
+        "scenario_end",
+        "caller_ended",
+        "max_turns",
+        "bot_ended",
+        "timeout",
+        "error",
     ]
+    """Who ended the call: ``scenario_end`` = the script was played to the end;
+    ``caller_ended`` = our simulated caller hung up, satisfied or not;
+    ``max_turns`` = the simulated caller used all its turns; ``bot_ended`` = the
+    target hung up; ``timeout`` = the call hit its time limit; ``error`` = the
+    call failed. None of them says whether the agent did well."""
     error: str | None = None
     """Short cause when the call failed or a recording could not be saved,
     else None. Never holds a token, a URL or raw exception text (X-R19)."""
@@ -42,7 +52,7 @@ class TestCall(ContractModel):
     ``frames.jsonl``, ``server_transcript``, ``server_metrics``,
     ``server_recording`` and ``simulated_texts``."""
     simulated: dict | None = None
-    """LLM model id, prompt version and temperature of a simulated farmer
+    """LLM model id, prompt version and temperature of a simulated caller
     (S1-R18)."""
 
 

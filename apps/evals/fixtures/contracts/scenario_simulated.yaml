@@ -3,7 +3,7 @@ id: cotton-pink-bollworm-farmer-01
 version: 1
 description: Simulated farmer asks about pink bollworm in cotton
 language: mr
-caller_mode: simulated_farmer
+caller_mode: simulated_caller
 tags: [simulated]
 condition: clean
 repeat: 1
@@ -20,7 +20,7 @@ brief:
   source_passage_id: passage-cotton-001
 expected_answer:
   topic: pest control
-  crop: cotton
+  subject: cotton
   must_contain: [pheromone trap]
   must_not_contain: [banned pesticide]
   source_passage_id: passage-cotton-001

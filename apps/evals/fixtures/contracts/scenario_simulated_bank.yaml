@@ -3,7 +3,7 @@ id: bank-blocked-card-01
 version: 1
 description: Simulated caller asks how to unblock a debit card
 language: mr
-caller_mode: simulated_farmer
+caller_mode: simulated_caller
 tags: [simulated]
 condition: clean
 repeat: 1

@@ -41,7 +41,7 @@ CASES = ("normal", "talk-over", "ignored", "too-short")
 Voice = Callable[[str], bytes]  # text -> 16-bit mono PCM at 16 kHz
 
 _LONG = "Hello, this is the demo agent. I like to talk for a long time, so please feel free to interrupt me."
-_QUESTION = "How do I protect my cotton crop?"
+_QUESTION = "How do I reset my card PIN?"
 _WAIT = "Wait, I have another question."
 _MSGS = ("bot-started-speaking", "bot-stopped-speaking")
 
@@ -80,7 +80,7 @@ def _story(name: str, speak: Voice) -> Story:
     if name == "normal":
         beh = MockBehaviour(
             greeting=short,
-            reply=speak("Check your crop every week."),
+            reply=speak("Open the app and choose reset PIN."),
             reply_delays_s=(1.0,),
             messages=_MSGS,
         )
@@ -100,7 +100,7 @@ def _story(name: str, speak: Voice) -> Story:
         first_delay = max(0.5, len(greeting) / 32000 - len(speak(_WAIT)) / 32000)
         beh = MockBehaviour(
             greeting=greeting,
-            reply=speak("Check your crop every week."),
+            reply=speak("Open the app and choose reset PIN."),
             reply_delays_s=(first_delay, 1.0),
             stop_delay_s=None,
             messages=_MSGS,

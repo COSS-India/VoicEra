@@ -35,10 +35,13 @@ from apps.evals.common.target_client import (
 from apps.evals.contracts import ConditionTag, Scenario, Target, TestCall
 from apps.runtime.constants import websocket_sample_rate
 
-EndReason = Literal["scenario_end", "bot_ended", "timeout", "error", "farmer_gave_up"]
+EndReason = Literal[
+    "scenario_end", "caller_ended", "max_turns", "bot_ended", "timeout", "error"
+]
 CallStatus = Literal["valid", "invalid"]
 
 _END_REASONS = frozenset(get_args(EndReason))
+_CALLER_END_REASONS = frozenset({"scenario_end", "caller_ended", "max_turns"})
 _CONTENT_TYPES = {
     "caller_track.wav": "audio/wav",
     "bot_track.wav": "audio/wav",
@@ -124,7 +127,7 @@ def _ws_url(target: Target, call_id: str) -> str:
 
 def _classify_talk_reason(reason: str) -> _Outcome:
     """Map caller end reason after greeting to an outcome (S1-R7, S1-R8)."""
-    if reason == "scenario_end" or reason == "farmer_gave_up":
+    if reason in _CALLER_END_REASONS:
         return _Outcome(reason, "valid")
     if reason in _END_REASONS:
         return _Outcome("error", "invalid", f"caller reported {reason}")

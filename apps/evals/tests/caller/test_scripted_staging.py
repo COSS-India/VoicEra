@@ -53,7 +53,7 @@ async def test_scripted_call_on_staging(tmp_path: Path) -> None:
         ],
         expected_answer=ExpectedAnswer(
             topic="pest",
-            crop="soybean",
+            subject="soybean",
             must_contain=[],
             must_not_contain=[],
             source_passage_id="staging-smoke",

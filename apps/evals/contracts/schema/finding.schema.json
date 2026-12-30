@@ -122,7 +122,7 @@
     "caller_mode": {
       "enum": [
         "scripted",
-        "simulated_farmer"
+        "simulated_caller"
       ],
       "title": "Caller Mode",
       "type": "string"

@@ -82,9 +82,9 @@ def test_frame_log_sample_has_a_sent_audio_and_a_recv_transcription_line() -> No
     ] == lines
 
 
-def test_simulated_sample_is_a_simulated_farmer() -> None:
+def test_simulated_sample_is_a_simulated_caller() -> None:
     assert Scenario.model_validate(_load("scenario_simulated.yaml")).caller_mode == (
-        "simulated_farmer"
+        "simulated_caller"
     )
 
 

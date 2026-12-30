@@ -92,8 +92,9 @@ async def _place(
     [
         ValidCase("scenario_end", "scenario_end", frames=8),
         ValidCase(
-            "farmer_gave_up", "farmer_gave_up", frames=8, caller_reason="farmer_gave_up"
+            "caller_ended", "caller_ended", frames=8, caller_reason="caller_ended"
         ),
+        ValidCase("max_turns", "max_turns", frames=8, caller_reason="max_turns"),
         ValidCase("bot_ended", "bot_ended"),
         ValidCase("close_1011", "error", want_error="connection closed, code 1011"),
         ValidCase("drop_tcp", "error", want_error="connection closed, code 1006"),
@@ -151,6 +152,7 @@ async def test_valid_ends(case: ValidCase) -> None:
         InvalidCase("all_zero", True, f"no greeting within {GREETING_TIMEOUT_S:g} s"),
         InvalidCase("talk_early", True, "caller finished before the greeting"),
         InvalidCase("nonsense_reason", True, "caller returned an unknown end reason"),
+        InvalidCase("farmer_gave_up", True, "caller returned an unknown end reason"),
         InvalidCase("connect_refused", False, "could not connect"),
         InvalidCase(
             "register_500", False, "POST /calls/web failed: 500", want_call_id=None

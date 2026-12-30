@@ -385,6 +385,7 @@ async def invalid_case_server(kind: str) -> AsyncIterator[tuple[str, list[Any]]]
         "all_zero": MockBehaviour(greeting=b"\x00" * 3200),
         "caller_raises": MockBehaviour(greeting=tone(0.1)),
         "nonsense_reason": MockBehaviour(greeting=tone(0.1)),
+        "farmer_gave_up": MockBehaviour(greeting=tone(0.1)),
         "wrong_rate": MockBehaviour(greeting=tone(0.1, rate=8000), rate=8000),
     }
     async with MockTarget(behaviour=behaviours.get(kind, MockBehaviour())) as mock:
@@ -410,6 +411,8 @@ def invalid_case_caller(kind: str) -> Any:
         return SilentCaller(frames=1, reason="scenario_end")
     if kind == "nonsense_reason":
         return SilentCaller(frames=6, reason="nonsense")
+    if kind == "farmer_gave_up":
+        return SilentCaller(frames=6, reason="farmer_gave_up")
     if kind == "caller_raises":
         return RaisingCaller(RuntimeError("caller boom"))
     return SilentCaller(frames=None)
