@@ -359,3 +359,15 @@ def test_folder_holding_only_an_unreadable_subfolder_reports_that(
         assert _folder_error(tmp_path) == f"{locked}: Permission denied"
     finally:
         locked.chmod(0o755)
+
+
+def test_every_later_duplicate_is_reported_against_the_first(tmp_path: Path) -> None:
+    first, second, third = (
+        _scenario_file(tmp_path / name, "cotton-01")
+        for name in ("a.yaml", "b.yaml", "c.yaml")
+    )
+    reason = f"id: duplicate scenario id 'cotton-01', already used by {first}"
+    assert _folder_error(tmp_path).splitlines() == [
+        f"{second}: {reason}",
+        f"{third}: {reason}",
+    ]

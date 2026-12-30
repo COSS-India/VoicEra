@@ -106,21 +106,20 @@ def load_scenarios(folder: Path) -> dict[str, Scenario]:
     if not paths and not errors:
         raise ScenarioError(f"{folder}: no .yaml or .yml files")
     scenarios: dict[str, Scenario] = {}
-    sources: dict[str, Path] = {}
+    sources: dict[str, Path] = {}  # the first file that used each id
     for path in paths:
         try:
             scenario = load_scenario(path)
         except ScenarioError as exc:
             errors.append(str(exc))
             continue
-        if scenario.id in scenarios:
+        first = sources.setdefault(scenario.id, path)
+        if first == path:
+            scenarios[scenario.id] = scenario
+        else:
             errors.append(
-                f"{path}: id: duplicate scenario id {scenario.id!r}, "
-                f"already used by {sources[scenario.id]}"
+                f"{path}: id: duplicate scenario id {scenario.id!r}, already used by {first}"
             )
-            continue
-        scenarios[scenario.id] = scenario
-        sources[scenario.id] = path
     if errors:
         raise ScenarioError("\n".join(errors))
     return scenarios
