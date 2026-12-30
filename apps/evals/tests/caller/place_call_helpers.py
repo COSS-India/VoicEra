@@ -418,9 +418,12 @@ def invalid_case_caller(kind: str) -> Any:
     return SilentCaller(frames=None)
 
 
-def assert_three_files(store: EvalStore, call: TestCall) -> None:
-    """Require all three files to exist and be readable, with non-empty WAVs."""
-    assert set(call.files) == EXPECTED_FILES
+def assert_saved_files(
+    store: EvalStore, call: TestCall, *, simulated: bool = False
+) -> None:
+    """Require all expected files to exist and be readable, with non-empty WAVs."""
+    expected = EXPECTED_FILES | {"simulated_texts"} if simulated else EXPECTED_FILES
+    assert set(call.files) == expected
     for name, uri in call.files.items():
         data = store.get_file(uri)
         if name in WAV_FILES:

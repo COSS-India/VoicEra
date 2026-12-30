@@ -22,7 +22,7 @@ from apps.evals.tests.caller.place_call_helpers import (
     RUN_ID,
     FakeApi,
     SetupOpts,
-    assert_three_files,
+    assert_saved_files,
     make_setup,
     ws_base,
 )
@@ -96,7 +96,7 @@ async def _run_single(
         result = await place_call(
             scenario, target, RUN_ID, "clean", None, caller=caller, setup=setup
         )
-    assert_three_files(setup.store, result)
+    assert_saved_files(setup.store, result)
     spans = _speech_spans(setup.store.get_file(result.files["frames.jsonl"]))
     return result, spans
 
@@ -109,7 +109,7 @@ def _assert_fifty_results(
     assert len(mock_calls) == 50
     for res in results:
         assert (res.status, res.end_reason) == ("valid", "scenario_end")
-        assert_three_files(store, res)
+        assert_saved_files(store, res)
         frames = store.get_file(res.files["frames.jsonl"])
         assert len(_speech_spans(frames)) == 2
         _assert_real_time_pace(frames)
@@ -261,7 +261,7 @@ async def test_two_scripts_at_once_do_not_mix(tmp_path: Path) -> None:
         )
     for res, expected_s in ((res_short, 0.6), (res_long, 1.4)):
         assert (res.status, res.end_reason) == ("valid", "scenario_end")
-        assert_three_files(setup.store, res)
+        assert_saved_files(setup.store, res)
         spans = _speech_spans(setup.store.get_file(res.files["frames.jsonl"]))
         assert len(spans) == 1
         assert spans[0][1] - spans[0][0] == pytest.approx(expected_s, abs=0.15)

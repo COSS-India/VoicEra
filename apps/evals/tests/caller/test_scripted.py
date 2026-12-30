@@ -29,7 +29,7 @@ from apps.evals.contracts import Scenario
 from apps.evals.tests.caller.place_call_helpers import (
     RUN_ID,
     SetupOpts,
-    assert_three_files,
+    assert_saved_files,
     load_scenario,
     make_setup,
     ws_base,
@@ -600,7 +600,7 @@ async def test_place_call_realtime(
         )
 
     assert (result.status, result.end_reason) == ("valid", "scenario_end")
-    assert_three_files(setup.store, result)
+    assert_saved_files(setup.store, result)
     spans = _speech_spans(setup.store.get_file(result.files["frames.jsonl"]))
     assert len(spans) == 2
 
@@ -709,7 +709,7 @@ async def test_place_call_talk_over_and_hang_up(
     call_end = time.monotonic()
 
     assert (result.status, result.end_reason) == ("valid", "scenario_end")
-    assert_three_files(setup.store, result)
+    assert_saved_files(setup.store, result)
     assert len(mock.calls) == 1
     mock_call = mock.calls[0]
     assert len(mock_call.spoken) >= 2
@@ -935,7 +935,7 @@ async def test_place_call_text_repeat_and_hello(
         )
 
     assert (result.status, result.end_reason) == ("valid", "scenario_end")
-    assert_three_files(setup.store, result)
+    assert_saved_files(setup.store, result)
     spans = _speech_spans(setup.store.get_file(result.files["frames.jsonl"]))
     assert len(spans) == 3
 

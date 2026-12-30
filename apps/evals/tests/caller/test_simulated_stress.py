@@ -14,7 +14,7 @@ from apps.evals.tests.caller.place_call_helpers import (
     RUN_ID,
     FakeApi,
     SetupOpts,
-    assert_three_files,
+    assert_saved_files,
     make_setup,
     ws_base,
 )
@@ -87,7 +87,7 @@ async def test_fifty_simulated_callers_keep_pace_and_isolation() -> None:
     assert all(turns[0] == 2 for _, turns in tagged)
     for res in results:
         assert (res.status, res.end_reason) == ("valid", "caller_ended")
-        assert_three_files(setup.store, res)
+        assert_saved_files(setup.store, res, simulated=True)
         frames = setup.store.get_file(res.files["frames.jsonl"])
         assert len(_speech_spans(frames)) == 2
         _assert_real_time_pace(frames)

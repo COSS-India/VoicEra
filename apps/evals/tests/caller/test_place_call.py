@@ -40,7 +40,7 @@ from apps.evals.tests.caller.place_call_helpers import (
     SlowS3,
     TrackingMockTarget,
     ValidCase,
-    assert_three_files,
+    assert_saved_files,
     invalid_case_api,
     invalid_case_caller,
     invalid_case_server,
@@ -140,7 +140,7 @@ async def test_valid_ends(case: ValidCase) -> None:
         "background_noise",
         4,
     )
-    assert_three_files(setup.store, result)
+    assert_saved_files(setup.store, result)
     assert len(setup.store.get_file(result.files["frames.jsonl"])) > 0
 
 
@@ -194,7 +194,7 @@ async def test_invalid_ends(case: InvalidCase) -> None:
     else:
         assert result.error == case.want_error
     if case.connected:
-        assert_three_files(setup.store, result)
+        assert_saved_files(setup.store, result)
         return
     assert result.files == {}
     assert calls == []

@@ -9,7 +9,7 @@ import traceback
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Literal, Protocol, get_args
+from typing import Any, Literal, Protocol, get_args, runtime_checkable
 from urllib.parse import quote
 
 import httpx
@@ -47,6 +47,7 @@ _CONTENT_TYPES = {
     "caller_track.wav": "audio/wav",
     "bot_track.wav": "audio/wav",
     "frames.jsonl": "application/x-ndjson",
+    "simulated_texts": "application/x-ndjson",
 }
 
 
@@ -54,6 +55,16 @@ class Caller(Protocol):
     """Decides what is said in one call (scripted or simulated)."""
 
     async def talk(self, connection: CallConnection, recorder: Recorder) -> str: ...
+
+
+@runtime_checkable
+class SimulatedTexts(Protocol):
+    """Metadata and turn texts exposed by a simulated caller."""
+
+    @property
+    def about(self) -> dict[str, Any]: ...
+
+    def texts(self) -> bytes: ...
 
 
 @dataclass(frozen=True)
@@ -90,6 +101,7 @@ class _CallState:
     call_id: str | None = None
     connected: bool = False
     recorder: Recorder | None = None
+    simulated: dict[str, Any] | None = None
 
 
 def _exc_summary(exc: BaseException) -> str:
@@ -309,16 +321,15 @@ async def _upload_files(
 
 
 async def _maybe_upload(
-    state: _CallState, setup: CallSetup
+    state: _CallState, caller: Caller, setup: CallSetup
 ) -> tuple[dict[str, str], str | None]:
     """Upload recorded files when the call connected and has a recorder."""
-    if not state.connected:
+    if not state.connected or state.recorder is None:
         return {}, None
-    if state.recorder is None:
-        return {}, None
-    return await _upload_files(
-        setup.store, state.run_id, state.call_ref, state.recorder.close()
-    )
+    blobs = state.recorder.close()
+    if isinstance(caller, SimulatedTexts):
+        blobs["simulated_texts"] = caller.texts()
+    return await _upload_files(setup.store, state.run_id, state.call_ref, blobs)
 
 
 def _with_upload_error(outcome: _Outcome, upload_error: str | None) -> _Outcome:
@@ -350,6 +361,7 @@ def _build_record(
         end_reason=outcome.end_reason,
         error=outcome.error,
         files=files,
+        simulated=state.simulated,
     )
 
 
@@ -385,9 +397,10 @@ async def place_call(
             _log_failure(state.call_ref, exc)
             outcome = _Outcome("error", "invalid", _error_text(exc, state.call_id))
 
-        files, upload_error = await _maybe_upload(state, setup)
+        files, upload_error = await _maybe_upload(state, caller, setup)
         outcome = _with_upload_error(outcome, upload_error)
 
+        state.simulated = caller.about if isinstance(caller, SimulatedTexts) else None
         record = _build_record(state, scenario, outcome, files)
         await asyncio.to_thread(setup.store.save_call, record)
         return record

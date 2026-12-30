@@ -21,7 +21,7 @@ from apps.evals.tests.caller.place_call_helpers import (
     RATE,
     RUN_ID,
     SetupOpts,
-    assert_three_files,
+    assert_saved_files,
     load_scenario,
     make_setup,
     ws_base,
@@ -158,7 +158,7 @@ async def test_conversation_reaches_goal_and_speaks_goodbye(fixture: str) -> Non
     beh = MockBehaviour(greeting=voice(0.5), reply=voice(0.5), reply_delays_s=(0.3,), pace=2.0)
     res, setup = await _run(load_sim_scenario(fixture), beh, fakes)
     assert (res.status, res.end_reason) == ("valid", "caller_ended")
-    assert_three_files(setup.store, res)
+    assert_saved_files(setup.store, res, simulated=True)
     assert fakes.histories == [
         [Said("agent", "नमस्कार")],
         [Said("agent", "नमस्कार"), Said("caller", "कापसावर कीड आहे"), Said("agent", "फवारणी करा")],

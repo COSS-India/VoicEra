@@ -5,13 +5,14 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import itertools
-from dataclasses import dataclass
+import json
+from dataclasses import dataclass, field
 from typing import Any, Self
 
 from pipecat.audio.vad.silero import SileroVADAnalyzer
 
 from apps.evals.caller.bot_speech import BotSpeech, load_vad
-from apps.evals.caller.caller_llm import Decide, Reply, Said
+from apps.evals.caller.caller_llm import Decide, Reply, Said, load_prompt
 from apps.evals.caller.client import CallConnection, split_frames
 from apps.evals.caller.recorder import Recorder
 from apps.evals.caller.scripted import _SILENCE, Tts, _Call, _Line, _speech_bounds
@@ -23,6 +24,14 @@ from apps.runtime.constants import websocket_sample_rate
 
 _SPEECH_MARGIN_S = 0.3
 _TurnResult = tuple[str | None, Reply, _Line | None]
+
+
+@dataclass(frozen=True)
+class _Heard:
+    audio: bytes | None
+    start_s: float | None
+    end_s: float | None
+    heard_to: float
 
 
 def _load_models(
@@ -38,16 +47,21 @@ def _utterance_mark(bot: BotSpeech) -> tuple[int, float]:
 
 def _new_agent_audio(
     recorder: Recorder, bot: BotSpeech, heard_to: float
-) -> tuple[bytes | None, float]:
+) -> _Heard:
     # Pure silence sent to STT comes back as an invented word, so send only detected speech.
     new = [u for u in bot.utterances if u.end > heard_to]
     if not new:
-        return None, heard_to
+        return _Heard(None, None, None, heard_to)
     start_s = max(heard_to, new[0].start - _SPEECH_MARGIN_S)
     end_s = new[-1].end + _SPEECH_MARGIN_S
     start_byte = round(start_s * recorder.rate) * 2
     end_byte = round(end_s * recorder.rate) * 2
-    return recorder.bot_audio(start_byte)[: end_byte - start_byte], new[-1].end
+    return _Heard(
+        recorder.bot_audio(start_byte)[: end_byte - start_byte],
+        new[0].start,
+        new[-1].end,
+        new[-1].end,
+    )
 
 
 def _build_line(pcm: bytes, vad: SileroVADAnalyzer, confidence: float) -> _Line:
@@ -114,6 +128,8 @@ class SimulatedCaller:
     _vad: SileroVADAnalyzer
     _line_vad: SileroVADAnalyzer
     _turn_model: TurnModel | None
+    _prompt_version: str
+    _lines: list[dict[str, Any]] = field(default_factory=list)
 
     @classmethod
     async def prepare(
@@ -127,15 +143,52 @@ class SimulatedCaller:
         if scenario.brief is None:
             raise ValueError("simulated caller requires a scenario brief")
         rate = websocket_sample_rate()
+        prompt_version = load_prompt().version
         vad, line_vad, turn_model = await asyncio.to_thread(
             _load_models, rate, thresholds.caller.use_turn_model
         )
-        return cls(rate, thresholds, services, vad, line_vad, turn_model)
+        return cls(
+            rate, thresholds, services, vad, line_vad, turn_model, prompt_version
+        )
+
+    def _note_agent(self, slot: int, text: str | None, heard: _Heard) -> None:
+        entry: dict[str, Any] = {
+            "who": "agent",
+            "text": text,
+            "start_s": heard.start_s,
+            "end_s": heard.end_s,
+        }
+        if slot < len(self._lines):
+            self._lines[slot] = entry
+        else:
+            self._lines.append(entry)
+
+    async def _play_caller(self, call: _Call, text: str, line: _Line) -> None:
+        entry: dict[str, Any] = {
+            "who": "caller",
+            "text": text,
+            "start_s": call.now,
+            "end_s": None,
+        }
+        self._lines.append(entry)
+        await call.play(line)
+        entry["start_s"] = call.asked_from
+        entry["end_s"] = call.asked_to
 
     async def _prepare_turn(
-        self, audio: bytes | None, said: list[Said], *, final: bool
+        self,
+        heard: _Heard,
+        slot: int,
+        said: list[Said],
+        *,
+        final: bool,
     ) -> _TurnResult:
-        text = await self._services.hear(audio) if audio is not None else None
+        text = (
+            await self._services.hear(heard.audio)
+            if heard.audio is not None
+            else None
+        )
+        self._note_agent(slot, text, heard)
         reply = await self._services.decide([*said, Said("agent", text)])
         if final:
             return text, reply, None
@@ -152,14 +205,17 @@ class SimulatedCaller:
         self, call: _Call, said: list[Said], heard_to: float, *, final: bool
     ) -> tuple[_TurnResult, float]:
         no_answer_s = self._thresholds.simulated_caller.no_answer_s
+        slot = len(self._lines)
         while True:
             await _wait_for_agent(call, no_answer_s)
-            audio, next_heard_to = _new_agent_audio(call.recorder, call.bot, heard_to)
+            heard = _new_agent_audio(call.recorder, call.bot, heard_to)
             mark = _utterance_mark(call.bot)
-            task = asyncio.create_task(self._prepare_turn(audio, said, final=final))
+            task = asyncio.create_task(
+                self._prepare_turn(heard, slot, said, final=final)
+            )
             result = await _wait_for_turn(call, task, mark)
             if result is not None:
-                return result, next_heard_to
+                return result, heard.heard_to
 
     async def _converse(self, call: _Call) -> str:
         said: list[Said] = []
@@ -173,7 +229,7 @@ class SimulatedCaller:
             if line is None:
                 return "max_turns"
             said.append(Said("caller", reply.say))
-            await call.play(line)
+            await self._play_caller(call, reply.say, line)
             if reply.end:
                 return "caller_ended"
 
@@ -187,3 +243,23 @@ class SimulatedCaller:
             return await self._converse(call)
         finally:
             await bot.close()
+
+    @property
+    def about(self) -> dict[str, Any]:
+        """LLM provider, model, prompt version and temperature for this caller."""
+        sim = self._thresholds.simulated_caller
+        return {
+            "provider": sim.llm_provider,
+            "model": sim.llm_model,
+            "prompt_version": self._prompt_version,
+            "temperature": sim.llm_temperature,
+        }
+
+    def texts(self) -> bytes:
+        """Both sides' text so far, one JSON line per turn."""
+        if not self._lines:
+            return b""
+        return (
+            "\n".join(json.dumps(line, ensure_ascii=False) for line in self._lines)
+            + "\n"
+        ).encode("utf-8")
