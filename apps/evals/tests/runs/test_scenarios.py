@@ -129,3 +129,27 @@ def test_file_that_is_not_a_mapping_names_the_file(
     path = tmp_path / "bad.yaml"
     path.write_bytes(content)
     assert _error(path).startswith(f"{path}: Input should be a valid dictionary")
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "key"),
+    [
+        ("version: 3\n", "version: 3\nversion: 4\n", "version"),
+        ("    start: {at_s: 12.0}\n", "    start: {at_s: 12.0, at_s: 1.0}\n", "at_s"),
+    ],
+    ids=["top-level", "nested"],
+)
+def test_repeated_key_fails(tmp_path: Path, old: str, new: str, key: str) -> None:
+    text = (SAMPLES / "scenario.yaml").read_text(encoding="utf-8")
+    assert old in text
+    path = tmp_path / "bad.yaml"
+    path.write_text(text.replace(old, new), encoding="utf-8")
+    message = _error(path)
+    assert message.startswith(f"{path}: ")
+    assert f"duplicate key '{key}'" in message
+
+
+def test_unhashable_key_fails_with_the_file_named(tmp_path: Path) -> None:
+    path = tmp_path / "bad.yaml"
+    path.write_bytes(b"? [a, b]\n: 1\n")
+    assert _error(path).startswith(f"{path}: ")

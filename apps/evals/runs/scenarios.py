@@ -9,6 +9,7 @@ import yaml
 from pydantic import ValidationError
 from pydantic_core import ErrorDetails
 
+from apps.evals.common.config import _UniqueKeyLoader
 from apps.evals.contracts import Scenario
 
 
@@ -38,8 +39,9 @@ def _field(error: ErrorDetails, data: Any) -> str:
 def load_scenario(path: Path) -> Scenario:
     """The scenario in one file. Raises ``ScenarioError`` naming the file, field and reason."""
     try:
-        data = yaml.safe_load(path.read_bytes())
-    except (yaml.YAMLError, ValueError) as exc:  # ValueError: e.g. a date with month 13
+        data = yaml.load(path.read_bytes(), Loader=_UniqueKeyLoader)
+    # The last two come from PyYAML itself: a date with month 13, and a list used as a key.
+    except (yaml.YAMLError, ValueError, TypeError) as exc:
         raise ScenarioError(f"{path}: {exc}") from exc
     try:
         return Scenario.model_validate(data)
