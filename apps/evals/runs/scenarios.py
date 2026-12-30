@@ -12,6 +12,8 @@ from pydantic_core import ErrorDetails
 from apps.evals.common.config import _UniqueKeyLoader
 from apps.evals.contracts import Scenario
 
+_SUFFIXES = (".yaml", ".yml")
+
 
 class ScenarioError(ValueError):
     """A scenario file, or folder, that cannot be used."""
@@ -53,3 +55,11 @@ def load_scenario(path: Path) -> Scenario:
             for e in exc.errors()
         )
         raise ScenarioError("\n".join(lines)) from exc
+
+
+def load_scenarios(folder: Path) -> dict[str, Scenario]:
+    """Every ``.yaml`` and ``.yml`` scenario under ``folder``, by id, in path order."""
+    paths = sorted(
+        p for p in folder.rglob("*") if p.suffix in _SUFFIXES and not p.is_dir()
+    )
+    return {s.id: s for s in map(load_scenario, paths)}

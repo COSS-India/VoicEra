@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 import yaml
 
-from apps.evals.runs.scenarios import ScenarioError, load_scenario
+from apps.evals.runs.scenarios import ScenarioError, load_scenario, load_scenarios
 
 SAMPLES = Path(__file__).resolve().parents[2] / "fixtures" / "contracts"
 
@@ -170,3 +170,27 @@ def test_unreadable_file_names_the_file(tmp_path: Path) -> None:
     path = _write(tmp_path / "locked.yaml", _sample())
     path.chmod(0)
     assert _error(path) == f"{path}: Permission denied"
+
+
+def _scenario_file(path: Path, scenario_id: str) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return _write(path, {**_sample(), "id": scenario_id})
+
+
+def test_folder_loads_every_yaml_and_yml_file_in_path_order(tmp_path: Path) -> None:
+    # Written out of order. Path order also differs from "own files, then subfolders".
+    for name, scenario_id in [
+        ("c.yaml", "third"),
+        ("a/deep/z.yml", "first"),
+        ("b.yml", "second"),
+    ]:
+        _scenario_file(tmp_path / name, scenario_id)
+    (tmp_path / "notes.md").write_text("not a scenario: [", encoding="utf-8")
+    scenarios = load_scenarios(tmp_path)
+    assert list(scenarios) == ["first", "second", "third"]
+    assert [s.id for s in scenarios.values()] == list(scenarios)
+
+
+def test_folder_named_like_a_scenario_file_is_searched_not_read(tmp_path: Path) -> None:
+    _scenario_file(tmp_path / "old.yaml" / "a.yaml", "only")
+    assert list(load_scenarios(tmp_path)) == ["only"]
