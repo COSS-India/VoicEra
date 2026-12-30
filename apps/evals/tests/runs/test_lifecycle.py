@@ -9,7 +9,7 @@ from apps.evals.common.config import AllowList, EvalConfig
 from apps.evals.common.safety import TargetRefusedError, confirm_run
 from apps.evals.common.storage import EvalStore
 from apps.evals.contracts import Scenario
-from apps.evals.runs.lifecycle import create_run, finish_run, stop_run
+from apps.evals.runs.lifecycle import create_run, fail_run, finish_run, stop_run
 from apps.evals.tests.common.test_safety import cfg
 from apps.evals.tests.common.test_storage import BUCKET, FIXTURES, FakeDb, FakeS3
 from apps.evals.tests.common.test_target_client import TARGET
@@ -163,4 +163,11 @@ def test_stop_run_saves_the_reason(store: EvalStore) -> None:
     run_id = running_run_id(store)
     run = stop_run(run_id, store, "stopped by tester@example.com")
     assert (run.status, run.stop_reason) == ("stopped", "stopped by tester@example.com")
+    assert store.get_run(run_id) == run
+
+
+def test_fail_run_saves_the_reason(store: EvalStore) -> None:
+    run_id = running_run_id(store)
+    run = fail_run(run_id, store, "target API unreachable")
+    assert (run.status, run.stop_reason) == ("failed", "target API unreachable")
     assert store.get_run(run_id) == run

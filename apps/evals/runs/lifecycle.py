@@ -64,3 +64,9 @@ def stop_run(run_id: str, store: EvalStore, reason: str) -> Run:
     """Stop a running run and save why (X-R13)."""
     store.set_run_status(run_id, "running", "stopped", stop_reason=reason)
     return store.get_run(run_id)
+
+
+def fail_run(run_id: str, store: EvalStore, reason: str) -> Run:
+    """End a running run as ``failed`` and save why."""
+    store.set_run_status(run_id, "running", "failed", stop_reason=reason)
+    return store.get_run(run_id)
