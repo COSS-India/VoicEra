@@ -35,6 +35,14 @@ export function improveCopilotPrompt(text: string): Promise<{ improved: string }
   });
 }
 
+/** Rewrites an agent's rough instructions as a structured system prompt. */
+export function rephraseSystemPrompt(text: string): Promise<{ improved: string }> {
+  return apiFetch("/copilot/improve-prompt", {
+    method: "POST",
+    body: JSON.stringify({ text, kind: "system_prompt" }),
+  });
+}
+
 /** Drops stored messages from keepCount onward — called right before
  * resending an edited past message, so the old (now-stale) reply and
  * anything after it don't linger in history or get replayed as context. */

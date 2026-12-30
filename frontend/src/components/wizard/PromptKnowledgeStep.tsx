@@ -1,7 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { Search, Upload } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Search, Undo2, Upload, WandSparkles } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Switch } from "@/components/ui/Switch";
 import { Spinner } from "@/components/ui/Spinner";
@@ -10,8 +10,12 @@ import { PromptEditor } from "@/components/wizard/PromptEditor";
 import { VariablesPanel } from "@/components/wizard/VariablesPanel";
 import { UploadDocumentDialog } from "@/components/knowledge/UploadDocumentDialog";
 import { useKnowledgeBase } from "@/hooks/useKnowledgeBase";
+import { rephraseSystemPrompt } from "@/lib/api/copilot";
 import { PROMPT_MODULES } from "@/lib/prompt-modules";
 import { TIPS, type AgentForm } from "@/lib/wizard-data";
+
+/** The longest prompt the API rephrases. */
+const REPHRASE_MAX_CHARS = 4000;
 
 interface PromptKnowledgeStepProps {
   form: AgentForm;
@@ -28,6 +32,46 @@ export function PromptKnowledgeStep({ form, onChange, onOpenLibrary, onNotify }:
   const [docQuery, setDocQuery] = useState("");
   const [uploadOpen, setUploadOpen] = useState(false);
 
+  const [rephrasing, setRephrasing] = useState(false);
+  // The prompt before each rephrase, latest last: undo steps back through them.
+  const [undoStack, setUndoStack] = useState<string[]>([]);
+  // The prompt on screen, or null once this step closes. A rewrite is dropped
+  // when this no longer matches its original, so it never replaces newer text.
+  const currentPrompt = useRef<string | null>(null);
+  useEffect(() => {
+    currentPrompt.current = form.prompt;
+    return () => {
+      currentPrompt.current = null;
+    };
+  }, [form.prompt]);
+
+  async function rephrase() {
+    const original = form.prompt;
+    if (original.length > REPHRASE_MAX_CHARS) {
+      onNotify("Prompt too long", `Only prompts up to ${REPHRASE_MAX_CHARS.toLocaleString()} characters can be rephrased.`);
+      return;
+    }
+    setRephrasing(true);
+    try {
+      const { improved } = await rephraseSystemPrompt(original);
+      if (currentPrompt.current !== original) {
+        onNotify("Prompt not rephrased", "You left this step or changed the prompt first, so your text was kept.");
+        return;
+      }
+      onChange("prompt", improved);
+      setUndoStack((stack) => [...stack, original]);
+    } catch (err) {
+      onNotify("Couldn't rephrase the prompt", err instanceof Error ? err.message : "Something went wrong.");
+    } finally {
+      setRephrasing(false);
+    }
+  }
+
+  function undoRephrase() {
+    onChange("prompt", undoStack[undoStack.length - 1]);
+    setUndoStack((stack) => stack.slice(0, -1));
+  }
+
   const filteredDocs = useMemo(() => {
     const q = docQuery.trim().toLowerCase();
     if (!q) return kb.documents;
@@ -42,11 +86,30 @@ export function PromptKnowledgeStep({ form, onChange, onOpenLibrary, onNotify }:
             System prompt
             <InfoTip text={TIPS.prompt} />
           </span>
-          <Button type="button" size="sm" variant="outline" onClick={onOpenLibrary}>
-            Browse prompt modules
-          </Button>
+          <span className="flex flex-wrap items-center gap-2">
+            {undoStack.length > 0 && !rephrasing ? (
+              // Last on phones, so it never lands under the tap that started the rewrite.
+              <Button type="button" size="sm" variant="ghost" className="max-sm:order-last" onClick={undoRephrase}>
+                <Undo2 className="size-3.5" strokeWidth={1.75} />
+                Undo rephrase
+              </Button>
+            ) : null}
+            <Button
+              type="button"
+              size="sm"
+              variant="pill-link"
+              disabled={rephrasing || !form.prompt.trim()}
+              onClick={() => void rephrase()}
+            >
+              {rephrasing ? <Spinner light={false} /> : <WandSparkles className="size-3.5" strokeWidth={1.75} />}
+              {rephrasing ? "Rephrasing…" : "Rephrase with AI"}
+            </Button>
+            <Button type="button" size="sm" variant="outline" disabled={rephrasing} onClick={onOpenLibrary}>
+              Browse prompt modules
+            </Button>
+          </span>
         </div>
-        <div data-tour="prompt-textarea">
+        <div data-tour="prompt-textarea" inert={rephrasing} className={rephrasing ? "opacity-60" : ""}>
           <PromptEditor
             value={form.prompt}
             onChange={(v) => onChange("prompt", v)}

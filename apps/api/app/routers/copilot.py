@@ -48,9 +48,11 @@ from app.services.campaign import campaign_repository
 from app.services.copilot import attachment_store, conversation_store, documents, draft_store, voice_session_store
 from app.services.copilot.engine import (
     CopilotConfigurationError,
+    PromptRewriteError,
     SYSTEM_PROMPT_TEMPLATE,
     _execute_tool,
     improve_prompt_text,
+    rephrase_system_prompt,
     run_copilot_turn,
 )
 from openai import APIError, RateLimitError
@@ -113,10 +115,16 @@ async def copilot_improve_prompt(
 ) -> CopilotImprovePromptResponse:
     """Fix spelling/grammar in a draft message before the user sends it —
     a real, tiny, non-streaming LLM call (its own dedicated micro-prompt,
-    no tool schemas), never a fabricated/local text transform."""
+    no tool schemas), never a fabricated/local text transform.
+
+    ``kind="system_prompt"`` rewrites an agent's instructions as a structured
+    system prompt instead."""
     org_id = _require_active_org(current_user)
+    improve = rephrase_system_prompt if body.kind == "system_prompt" else improve_prompt_text
     try:
-        improved = await improve_prompt_text(org_id, body.text)
+        improved = await improve(org_id, body.text)
+    except PromptRewriteError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
     except CopilotConfigurationError as exc:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
     except RateLimitError as exc:

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from contextlib import nullcontext
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, patch
@@ -19,6 +20,7 @@ from openai import APIError, APIStatusError, RateLimitError
 
 from app import database as database_module
 from app.auth import get_current_user
+from app.models.schemas import CopilotImprovePromptRequest
 from app.routers import copilot as copilot_router
 from app.services.copilot import conversation_store, engine, tools
 
@@ -2731,3 +2733,88 @@ def test_copilot_improve_prompt_endpoint_returns_corrected_text(monkeypatch):
 
     assert response.status_code == 200
     assert response.json() == {"improved": "Fixed text."}
+
+
+# ---------------------------------------------------------------------------
+# rephrase_system_prompt: "Rephrase with AI" on an agent's system prompt
+# ---------------------------------------------------------------------------
+
+
+def _rephrase(monkeypatch, text: str, reply: str, finish_reason: str = "stop", error: Exception | None = None):
+    """POST ``text`` as a system prompt with the model answering ``reply``; the response and the model call."""
+    calls: list[dict[str, Any]] = []
+
+    async def create(**kwargs: Any):
+        calls.append(kwargs)
+        if error:
+            raise error
+        choice = SimpleNamespace(message=SimpleNamespace(content=reply), finish_reason=finish_reason)
+        return SimpleNamespace(choices=[choice])
+
+    client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
+    monkeypatch.setattr(engine.settings, "COPILOT_LLM_API_KEY", "test-key")
+    monkeypatch.setattr(engine, "AsyncOpenAI", lambda **_: nullcontext(client))
+
+    app = FastAPI()
+    app.include_router(copilot_router.router, prefix="/api/v1")
+    app.dependency_overrides[get_current_user] = lambda: {
+        "email": "alice@example.com",
+        "org_id": "org-a",
+        "role": "admin",
+    }
+    response = TestClient(app).post("/api/v1/copilot/improve-prompt", json={"text": text, "kind": "system_prompt"})
+    return response, calls
+
+
+def test_rephrase_returns_the_structured_prompt(monkeypatch):
+    structured = "# Role\n- You are the EMI reminder agent for {{customer_name}}."
+    response, calls = _rephrase(monkeypatch, "remind {{customer_name}} abt emi", structured)
+
+    assert response.status_code == 200 and response.json() == {"improved": structured}
+    system, user = calls[0]["messages"]
+    assert "# Role" in system["content"]
+    assert user == {"role": "user", "content": "remind {{customer_name}} abt emi"}
+
+
+@pytest.mark.parametrize(
+    ("reply", "finish_reason", "reason"),
+    [
+        ("# Role\n- You remind", "length", "too long"),
+        ("# Role\n- You remind {{customer_name}}", "content_filter", "didn't finish"),
+        ("  ", "stop", "didn't finish"),
+        ("# Role\n- You remind {{ customer_name }}.", "stop", "variables"),
+        ("# Role\n- You remind customers.", "stop", "variables"),
+        ("# Role\n- You remind {{customer_name}} about {{due_date}}.", "stop", "variables"),
+    ],
+)
+def test_rephrase_refuses_a_rewrite_that_would_damage_the_prompt(monkeypatch, reply, finish_reason, reason):
+    response, _ = _rephrase(monkeypatch, "remind {{customer_name}}", reply, finish_reason)
+
+    assert response.status_code == 502 and reason in response.json()["detail"]
+
+
+@pytest.mark.parametrize(("status", "reason"), [(413, "too long"), (500, "unexpected error")])
+def test_rephrase_says_when_the_provider_finds_the_prompt_too_large(monkeypatch, status, reason):
+    provider_response = httpx.Response(status, request=httpx.Request("POST", "https://llm.example"))
+    error = APIStatusError("failed", response=provider_response, body=None)
+    response, _ = _rephrase(monkeypatch, "remind customers", "", error=error)
+
+    assert response.status_code == 502 and reason in response.json()["detail"]
+
+
+def test_a_missing_ai_key_is_explained_without_server_settings(monkeypatch, caplog):
+    monkeypatch.setattr(engine.settings, "COPILOT_LLM_PROVIDER", "openai")
+    monkeypatch.setattr(engine.settings, "COPILOT_LLM_API_KEY", "")
+    monkeypatch.setattr(engine.settings, "KB_EMBEDDING_API_KEY", "")
+
+    with pytest.raises(engine.CopilotConfigurationError) as exc:
+        engine._resolve_api_key("org-a", "openai")
+
+    assert str(exc.value) == "This needs your organisation's OpenAI key. An admin can add it under Integrations."
+    assert "COPILOT_LLM_API_KEY" in caplog.text  # for whoever runs the server
+
+
+@pytest.mark.parametrize("kind", ["message", "system_prompt"])
+def test_improve_prompt_refuses_text_longer_than_a_reply_can_hold(kind):
+    with pytest.raises(ValueError):
+        CopilotImprovePromptRequest(text="a" * 4001, kind=kind)

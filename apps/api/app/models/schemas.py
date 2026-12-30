@@ -1411,9 +1411,11 @@ class CopilotChatRequest(BaseModel):
 
 
 class CopilotImprovePromptRequest(BaseModel):
-    """Raw, possibly typo-ridden text the user wants cleaned up before sending."""
+    """Raw, possibly typo-ridden text the user wants cleaned up before sending,
+    or an agent's system prompt to rewrite in a clear structure."""
 
     text: str = Field(min_length=1, max_length=4000)
+    kind: Literal["message", "system_prompt"] = "message"
 
 
 class CopilotImprovePromptResponse(BaseModel):
