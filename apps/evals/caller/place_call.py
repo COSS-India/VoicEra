@@ -24,6 +24,7 @@ from apps.evals.caller.client import (
     ConnectFailed,
 )
 from apps.evals.caller.recorder import Recorder
+from apps.evals.caller.services import ServiceFailed
 from apps.evals.common.config import EvalConfig
 from apps.evals.common.safety import CallLimiter, InstanceSlots, TargetRefusedError
 from apps.evals.common.storage import EvalStore
@@ -109,7 +110,7 @@ def _error_text(exc: BaseException, call_id: str | None) -> str:
     """Build safe error text for a call failure (X-R19)."""
     if isinstance(exc, ConnectFailed):
         return "could not connect"
-    if isinstance(exc, CannotPlayLine):
+    if isinstance(exc, (CannotPlayLine, ServiceFailed)):
         return str(exc)
     if isinstance(exc, TargetApiError):
         text = str(exc)

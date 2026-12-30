@@ -17,6 +17,7 @@ from apps.evals.calibration.mock_target import MockBehaviour, MockTarget, tone
 from apps.evals.caller.client import CallConnection
 from apps.evals.caller.place_call import Caller, CallSetup, place_call
 from apps.evals.caller.recorder import Recorder
+from apps.evals.caller.services import ServiceFailed
 from apps.evals.common.safety import (
     InstanceSlots,
     LimitReached,
@@ -682,4 +683,16 @@ async def test_no_greeting_uses_shorter_call_length_limit() -> None:
         "error",
         "invalid",
         "no greeting within 0.2 s",
+    )
+
+
+async def test_service_failed_error_text_preserved() -> None:
+    msg = "OpenAI gave no usable reply"
+    async with MockTarget(behaviour=MockBehaviour(greeting=tone(0.1))) as mock:
+        target, setup, _ = make_setup(ws_base(mock))
+        result = await _place(target, setup, RaisingCaller(ServiceFailed(msg)))
+    assert (result.end_reason, result.status, result.error) == (
+        "error",
+        "invalid",
+        msg,
     )
