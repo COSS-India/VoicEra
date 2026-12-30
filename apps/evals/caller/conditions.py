@@ -119,12 +119,17 @@ def _prepend_silence(pcm: bytes, rate: int, seconds: float) -> bytes:
 def _mix_overlap(pcm: bytes, rate: int, offset_s: float, other: bytes) -> bytes:
     if offset_s < 0.0:
         raise ValueError("amount must be non-negative for 'overlap'")
-    first = _audible(pcm, "overlap")
-    second = _audible(other, "overlap")
+    first = _from_pcm16(pcm)
+    second = _from_pcm16(other)
+    first_spoken = _spoken_slice(first)
+    second_spoken = _spoken_slice(second)
     start = round(offset_s * rate)
     # Otherwise the call is tagged talk_over although nobody talks over anyone.
-    if start >= first.size:
-        raise ValueError("overlap must start before the clip ends")
+    if (
+        first_spoken.stop <= start + second_spoken.start
+        or start + second_spoken.stop <= first_spoken.start
+    ):
+        raise ValueError("overlap: the two voices are never heard at the same time")
     out = np.zeros(max(first.size, start + second.size), dtype=np.float64)
     out[: first.size] += first
     out[start : start + second.size] += second
