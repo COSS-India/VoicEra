@@ -41,6 +41,13 @@ def _from_pcm16(pcm: bytes) -> np.ndarray:
     return np.frombuffer(pcm, dtype="<i2").astype(np.float64)
 
 
+def _audible(pcm: bytes, name: str) -> np.ndarray:
+    samples = _from_pcm16(pcm)
+    if not np.any(samples):
+        raise ValueError(f"{name} audio is silent")
+    return samples
+
+
 def _to_pcm16(samples: np.ndarray) -> bytes:
     peak = float(np.max(np.abs(samples)))
     if peak > _PCM16_MAX:
@@ -57,8 +64,7 @@ def _validate_pcm(pcm: bytes, name: str) -> None:
 
 
 def _validate_common(pcm: bytes, rate: int, op: Op, amount: float) -> None:
-    if op not in _OP_TO_TAG:
-        raise ValueError(f"unknown op: {op!r}")
+    condition_of(op)
     _validate_pcm(pcm, "pcm")
     if rate <= 0:
         raise ValueError("rate must be positive")
@@ -80,9 +86,7 @@ def _forbid_other(op: Op, other: bytes | None) -> None:
 
 def _mix_noise(pcm: bytes, snr_db: float, other: bytes) -> bytes:
     clean = _from_pcm16(pcm)
-    noise = _from_pcm16(other)
-    if float(np.max(np.abs(noise))) == 0.0:
-        raise ValueError("noise audio is silent")
+    noise = _audible(other, "noise")
     repeats = (clean.size + noise.size - 1) // noise.size
     tiled = np.tile(noise, repeats)[: clean.size]
     spoken = _spoken_slice(clean)
@@ -90,15 +94,19 @@ def _mix_noise(pcm: bytes, snr_db: float, other: bytes) -> bytes:
     if noise_rms == 0.0:
         raise ValueError("noise is silent under the spoken part")
     gain = _rms(clean[spoken]) / (10.0 ** (snr_db / 20.0) * noise_rms)
-    return _to_pcm16(clean + tiled * gain)
+    mix = clean + tiled * gain
+    spoken_peak = float(np.max(np.abs(mix[spoken])))
+    if float(np.max(np.abs(mix))) > 2.0 * max(_PCM16_MAX, spoken_peak):
+        # The agent would hear a very quiet line that is tagged only background_noise.
+        raise ValueError("noise is much louder outside the spoken part than under it")
+    return _to_pcm16(mix)
 
 
 def _make_quieter(pcm: bytes, drop_db: float) -> bytes:
     if drop_db <= 0.0:
         raise ValueError("amount must be positive for 'quieter'")
     out = _to_pcm16(_from_pcm16(pcm) * (10.0 ** (-drop_db / 20.0)))
-    if not np.any(_from_pcm16(out)):
-        raise ValueError("quieter result is completely silent")
+    _audible(out, "quieter")
     return out
 
 
@@ -111,9 +119,12 @@ def _prepend_silence(pcm: bytes, rate: int, seconds: float) -> bytes:
 def _mix_overlap(pcm: bytes, rate: int, offset_s: float, other: bytes) -> bytes:
     if offset_s < 0.0:
         raise ValueError("amount must be non-negative for 'overlap'")
-    first = _from_pcm16(pcm)
-    second = _from_pcm16(other)
+    first = _audible(pcm, "overlap")
+    second = _audible(other, "overlap")
     start = round(offset_s * rate)
+    # Otherwise the call is tagged talk_over although nobody talks over anyone.
+    if start >= first.size:
+        raise ValueError("overlap must start before the clip ends")
     out = np.zeros(max(first.size, start + second.size), dtype=np.float64)
     out[: first.size] += first
     out[start : start + second.size] += second
@@ -123,7 +134,12 @@ def _mix_overlap(pcm: bytes, rate: int, offset_s: float, other: bytes) -> bytes:
 def make_variant(
     pcm: bytes, rate: int, op: Op, amount: float, other: bytes | None = None
 ) -> bytes:
-    """Return a condition variant of 16-bit mono PCM audio."""
+    """Return a condition variant of 16-bit mono PCM audio.
+
+    ``other`` must already be at ``rate``; nothing is resampled here.
+    ``amount`` is dB SNR for ``"noise"``, dB lower for ``"quieter"``,
+    seconds for ``"silence"``, and start second for ``"overlap"``.
+    """
     _validate_common(pcm, rate, op, amount)
     if op == "noise":
         return _mix_noise(pcm, amount, _require_other(op, other))

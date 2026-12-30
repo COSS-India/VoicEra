@@ -109,6 +109,28 @@ def test_noise_repeats_short_cuts_long_and_covers_ends() -> None:
     assert len(out_long) == len(clean) and abs(measured_snr_db(clean, out_long) - 10.0) <= SNR_TOL
 
 
+def _spiky_noise(rate: int) -> bytes:
+    return _white_noise(2.5, rate, peak=100.0) + _white_noise(0.5, rate, peak=15000.0, seed=43)
+
+
+@pytest.mark.parametrize("rate", [8000, 16000])
+def test_noise_refuses_spike_louder_than_spoken(rate: int) -> None:
+    edge = _silence(1.0, rate)
+    clean = edge + voice(1.0, rate) + edge
+    with pytest.raises(ValueError, match="(?i)louder"):
+        make_variant(clean, rate, "noise", 0.0, _spiky_noise(rate))
+
+
+def test_noise_allows_even_low_snr_and_quiet_spike() -> None:
+    rate = 16000
+    edge = _silence(1.0, rate)
+    clean = edge + voice(1.0, rate) + edge
+    out_even = make_variant(clean, rate, "noise", -5.0, _white_noise(3.0, rate))
+    assert abs(measured_snr_db(clean, out_even) + 5.0) <= SNR_TOL
+    out_spiky = make_variant(clean, rate, "noise", 40.0, _spiky_noise(rate))
+    assert abs(measured_snr_db(clean, out_spiky) - 40.0) <= SNR_TOL
+
+
 @pytest.mark.parametrize("drop_db", [3.0, 6.0, 12.0, 20.0])
 def test_quieter_drops_rms(drop_db: float) -> None:
     clean = voice(1.0, 16000)
@@ -137,7 +159,6 @@ def test_overlap_mid_gap_zero_and_headroom(rate: int) -> None:
 
     at_zero = make_variant(a, rate, "overlap", 0.0, b[:n0])
     assert len(at_zero) == len(a) and at_zero[n0:] == a[n0:]
-    assert make_variant(a, rate, "overlap", 1.5, b[:n0]) == a + _silence(0.5, rate) + b[:n0]
 
     loud = _scale(voice(0.5, rate), 1.9)
     over_loud = make_variant(loud, rate, "overlap", 0.0, loud)
@@ -180,6 +201,10 @@ BAD_VARIANT_CASES: list[tuple[str, bytes, int, Any, float, bytes | None, str]] =
     ("silence_zero", _V, 16000, "silence", 0.0, None, "(?i)amount"),
     ("silence_neg", _V, 16000, "silence", -0.5, None, "(?i)amount"),
     ("overlap_neg", _V, 16000, "overlap", -0.1, _N, "(?i)amount"),
+    ("overlap_at_end", _V, 16000, "overlap", 0.5, _N, "(?i)overlap"),
+    ("overlap_after_end", _V, 16000, "overlap", 1.5, _N, "(?i)overlap"),
+    ("overlap_silent_other", _V, 16000, "overlap", 0.1, _S, "(?i)silent"),
+    ("overlap_silent_clip", _S, 16000, "overlap", 0.1, _N, "(?i)silent"),
     ("noise_silent_clip", _S, 16000, "noise", 10.0, _N, "(?i)silent"),
     ("noise_silent_other", _V, 16000, "noise", 10.0, _S, "(?i)silent"),
     ("noise_silent_spoken", _S + _V + _S, 16000, "noise", 10.0, _N + _S + _N, "(?i)silent"),
