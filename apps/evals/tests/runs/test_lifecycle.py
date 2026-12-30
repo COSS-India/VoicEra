@@ -325,3 +325,10 @@ async def test_a_user_stop_worded_like_the_limit_still_cancels_queued_calls(
         await queued
     assert second_ran is False
     assert run.stop_reason == "stop requested: max_calls_per_run looks too high"
+
+
+def test_every_scenario_version_is_recorded(store: EvalStore) -> None:
+    run, _ = create(
+        store, scenarios=[scenario(id="a", version=1), scenario(id="b", version=7)]
+    )
+    assert store.get_run(run.run_id).scenario_versions == {"a": "1", "b": "7"}
