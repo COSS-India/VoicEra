@@ -83,14 +83,28 @@ class BotSpeech:
         # Set by an interruption; the next speech is a new utterance.
         self._split = False
         self._run_start: float | None = None
+        self._spoke_at = 0.0  # when our latest line started
         self.utterances: list[Utterance] = []
         """Detected agent utterances in play time."""
+
+    def _new_since_our_line(self) -> bool:
+        """Return whether the agent says it started again after the speech we talked over."""
+        kind, at = self._recorder.bot_said or ("", 0.0)
+        last = self.utterances[-1]
+        return (
+            self._settings.follow_bot_messages
+            and kind == BOT_STARTED
+            and last.start < self._spoke_at
+            # Speech is measured in whole detector windows.
+            and last.end <= at + self._window / self._recorder.rate
+        )
 
     def _continues(self, start: float) -> bool:
         return (
             not self._split
             and bool(self.utterances)
             and start - self.utterances[-1].end < self._settings.bot_stop_gap_s
+            and not self._new_since_our_line()
         )
 
     def _heard(self, start: float, end: float) -> None:
@@ -148,6 +162,7 @@ class BotSpeech:
 
     def we_spoke(self, t: float) -> None:
         """Note that our line started at ``t``; if the agent was quiet, its next speech is new."""
+        self._spoke_at = t
         if self.utterances and t - self.utterances[-1].end > _DETECTION_DELAY_S:
             self._split = True
 

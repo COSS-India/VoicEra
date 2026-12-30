@@ -63,6 +63,66 @@ def test_answer_after_an_ignored_interruption() -> None:
     assert speech.stopped(now=5.3, **LINE)
 
 
+# Below zero: "started" comes just before the old speech has finished playing.
+@pytest.mark.parametrize(
+    ("pause", "asked_in_pause"),
+    [(-0.04, False), (0.02, True), (0.1, True), (0.5, False)],
+)
+def test_answer_soon_after_an_ignored_interruption(
+    pause: float, asked_in_pause: bool
+) -> None:
+    rec, speech = _talked_over()
+    _say(rec, "stopped", 3.005)
+    if asked_in_pause:
+        assert not speech.stopped(now=3.0 + pause, **LINE)
+
+    _say(rec, "started", 3.0 + pause)
+    _feed(rec, voice(1.0), at=3.0 + pause)
+    speech.update()
+    _say(rec, "stopped", 4.05 + pause)
+    assert len(speech.utterances) == 2
+    assert speech.stopped(now=4.3 + pause, **LINE)
+
+
+def test_end_of_the_ignored_speech_read_after_stopped_is_not_an_answer() -> None:
+    rec = Recorder(rate=RATE, start=START)
+    speech = BotSpeech(rec, _settings(gap=3.0))
+    pcm = voice(3.0)
+    cut = round(2.6 * RATE) * 2
+    _feed(rec, pcm[:cut], at=0.0)
+    speech.update()
+    speech.we_spoke(0.5)
+    _feed(rec, pcm[cut:], at=2.6)
+    _say(rec, "stopped", 3.0)
+    speech.update()
+    assert len(speech.utterances) == 1
+    assert not speech.stopped(now=3.3, **LINE)
+
+
+def test_answer_in_two_parts_is_one_answer() -> None:
+    rec = Recorder(rate=RATE, start=START)
+    speech = BotSpeech(rec, _settings(gap=3.0))
+    speech.we_spoke(0.5)
+    for at in (2.0, 3.4):
+        _say(rec, "started", at)
+        _feed(rec, voice(1.0), at=at)
+        speech.update()
+        _say(rec, "stopped", at + 1.05)
+    assert len(speech.utterances) == 1
+
+
+def test_started_message_is_ignored_when_messages_are_off() -> None:
+    rec = Recorder(rate=RATE, start=START)
+    speech = BotSpeech(rec, _settings(gap=3.0, follow=False))
+    _feed(rec, voice(3.0), at=0.0)
+    speech.update()
+    speech.we_spoke(0.5)
+    _say(rec, "started", 3.5)
+    _feed(rec, voice(1.0), at=3.5)
+    speech.update()
+    assert len(speech.utterances) == 1
+
+
 @pytest.mark.asyncio
 async def test_answer_after_an_ignored_interruption_without_messages() -> None:
     model = _FakeModel([True, True])
@@ -230,6 +290,38 @@ async def test_call_sees_the_answer_after_an_ignored_interruption(
     spoken = mock_call.spoken
     assert len(spoken) >= 2
     assert _first_loud_after(mock_call, spoken[1].end) - spoken[1].end < 1.0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("greeting_s", "delay_s", "clip_silence_s"),
+    [(3.0, 0.5, 0.0), (1.3, 0.6, 1.0)],
+    ids=["no-pause", "silent-clip-end"],
+)
+async def test_call_sees_an_answer_soon_after_an_ignored_interruption(
+    tmp_path: Path, greeting_s: float, delay_s: float, clip_silence_s: float
+) -> None:
+    start = {"during_bot_speech_offset_s": 0.5}
+    turns = [_turn("line1.wav", start=start, behaviour="talk_over"), _turn("line2.wav")]
+    silence = b"\x00" * (round(clip_silence_s * RATE) * 2)
+    scenario, caller = await _prepare_clips(
+        tmp_path,
+        {"line1.wav": voice(0.6) + silence, "line2.wav": voice(0.6)},
+        turns=turns,
+        settings=load_config().thresholds.caller,
+    )
+    mock = MockTarget(
+        behaviour=MockBehaviour(
+            greeting=voice(greeting_s),
+            stop_delay_s=None,
+            reply=voice(0.8),
+            reply_delays_s=(delay_s,),
+            messages=MESSAGES,
+        )
+    )
+    result, spans = await _run_single(scenario, caller, mock)
+    assert (result.status, result.end_reason) == ("valid", "scenario_end")
+    assert len(spans) == 2
 
 
 @pytest.mark.asyncio
