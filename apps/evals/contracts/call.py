@@ -52,8 +52,9 @@ class TestCall(ContractModel):
     ``frames.jsonl``, ``server_transcript``, ``server_metrics``,
     ``server_recording`` and ``simulated_texts``."""
     simulated: dict | None = None
-    """LLM model id, prompt version and temperature of a simulated caller
-    (S1-R18)."""
+    """LLM model id, prompt version, temperature and ``goal_met`` of a
+    simulated caller (S1-R18); ``goal_met`` is the caller's own opinion, not a
+    pass, and None when the call broke before the caller decided to end."""
 
 
 class FrameLogLine(ContractModel):

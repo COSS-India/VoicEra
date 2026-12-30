@@ -126,7 +126,7 @@
         }
       ],
       "default": null,
-      "description": "LLM model id, prompt version and temperature of a simulated caller\n(S1-R18).",
+      "description": "LLM model id, prompt version, temperature and ``goal_met`` of a\nsimulated caller (S1-R18); ``goal_met`` is the caller's own opinion, not a\npass, and None when the call broke before the caller decided to end.",
       "title": "Simulated"
     }
   },

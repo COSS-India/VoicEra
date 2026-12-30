@@ -130,6 +130,7 @@ class SimulatedCaller:
     _turn_model: TurnModel | None
     _prompt_version: str
     _lines: list[dict[str, Any]] = field(default_factory=list)
+    _goal_met: bool | None = None
 
     @classmethod
     async def prepare(
@@ -226,6 +227,8 @@ class SimulatedCaller:
                 call, said, heard_to, final=turn == max_turns
             )
             said.append(Said("agent", agent_text))
+            if line is None or reply.end:
+                self._goal_met = reply.goal_met
             if line is None:
                 return "max_turns"
             said.append(Said("caller", reply.say))
@@ -246,13 +249,16 @@ class SimulatedCaller:
 
     @property
     def about(self) -> dict[str, Any]:
-        """LLM provider, model, prompt version and temperature for this caller."""
+        """LLM provider, model, prompt version, temperature and ``goal_met``
+        (the caller's own opinion, not a pass; None when the call broke before
+        the caller decided to end)."""
         sim = self._thresholds.simulated_caller
         return {
             "provider": sim.llm_provider,
             "model": sim.llm_model,
             "prompt_version": self._prompt_version,
             "temperature": sim.llm_temperature,
+            "goal_met": self._goal_met,
         }
 
     def texts(self) -> bytes:

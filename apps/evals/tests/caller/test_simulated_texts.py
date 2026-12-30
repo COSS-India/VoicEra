@@ -12,6 +12,7 @@ import pytest
 
 from apps.evals.calibration.mock_target import MockBehaviour, MockCall, MockTarget
 from apps.evals.caller.caller_llm import Reply, Said, load_prompt
+from apps.evals.caller.client import FRAME_SAMPLES
 from apps.evals.caller.place_call import CallSetup, place_call
 from apps.evals.caller.services import ServiceFailed
 from apps.evals.caller.simulated import CallerServices, SimulatedCaller
@@ -99,7 +100,13 @@ async def _run_with_mock(
 async def test_simulated_metadata_and_json_round_trip() -> None:
     beh, ver = MockBehaviour(greeting=voice(0.4), pace=2.0), load_prompt().version
     res, _ = await _run(load_sim_scenario(), beh, _Fakes())
-    assert res.simulated == {"provider": "openai", "model": "gpt-6-luna", "prompt_version": ver, "temperature": 0.7}
+    assert res.simulated == {
+        "provider": "openai",
+        "model": "gpt-6-luna",
+        "prompt_version": ver,
+        "temperature": 0.7,
+        "goal_met": True,
+    }
     assert TestCall.model_validate_json(res.model_dump_json()) == res
 
     base = make_thresholds()
@@ -107,7 +114,41 @@ async def test_simulated_metadata_and_json_round_trip() -> None:
         update={"llm_provider": "openrouter", "llm_model": "openai/gpt-5", "llm_temperature": 0.2}
     )
     res2, _ = await _run(load_sim_scenario(), beh, _Fakes(), thresholds=base.model_copy(update={"simulated_caller": sim}))
-    assert res2.simulated == {"provider": "openrouter", "model": "openai/gpt-5", "prompt_version": ver, "temperature": 0.2}
+    assert res2.simulated == {
+        "provider": "openrouter",
+        "model": "openai/gpt-5",
+        "prompt_version": ver,
+        "temperature": 0.2,
+        "goal_met": True,
+    }
+
+
+@pytest.mark.parametrize(
+    ("end", "goal", "expected_reason"),
+    [
+        (True, True, "caller_ended"),
+        (True, False, "caller_ended"),
+        (False, True, "max_turns"),
+        (False, False, "max_turns"),
+    ],
+)
+async def test_goal_met_when_caller_finishes(
+    end: bool, goal: bool, expected_reason: str
+) -> None:
+    replies = (
+        (Reply("धन्यवाद", end=True, goal_met=goal),)
+        if end
+        else (
+            Reply("प्रश्न", end=False, goal_met=False),
+            Reply("धन्यवाद", end=False, goal_met=goal),
+        )
+    )
+    beh = MockBehaviour(greeting=voice(0.4), reply=voice(0.4), reply_delays_s=(0.2,), pace=2.0)
+    thresholds = make_thresholds() if end else make_thresholds(max_turns=1)
+    res, _ = await _run(load_sim_scenario(), beh, _Fakes(replies=replies), thresholds=thresholds)
+    assert res.simulated is not None
+    assert (res.end_reason, res.simulated["goal_met"]) == (expected_reason, goal)
+    assert res.simulated["goal_met"] is goal
 
 
 async def test_texts_format_marathi_goodbye_and_times() -> None:
@@ -187,6 +228,7 @@ async def test_saved_when_agent_hangs_up_during_decide() -> None:
         beh, services, thresholds=make_thresholds(stop_gap_s=0.4)
     )
     assert (res.status, res.end_reason) == ("valid", "bot_ended")
+    assert res.simulated is not None and res.simulated["goal_met"] is None
     _, lines = _parse_texts(setup, res)
     assert _pairs(lines) == [("agent", "नमस्कार"), ("caller", "प्रश्न"), ("agent", "उत्तर")]
 
@@ -201,6 +243,7 @@ async def test_saved_on_call_timeout() -> None:
         load_sim_scenario(max_duration_s=2.5), beh, fakes, thresholds=make_thresholds(max_turns=10)
     )
     assert (res.status, res.end_reason) == ("valid", "timeout")
+    assert res.simulated is not None and res.simulated["goal_met"] is None
     _, lines = _parse_texts(setup, res)
     assert len(lines) >= 2 and _pairs(lines[:2]) == [("agent", "नमस्कार"), ("caller", "अजून सांगा")]
     assert [ln["who"] for ln in lines] == ["agent" if i % 2 == 0 else "caller" for i in range(len(lines))]
@@ -216,6 +259,7 @@ async def test_saved_when_decide_fails_on_second_turn() -> None:
     services = CallerServices(hear=fakes.hear, decide=_decide_on_second(_fail), speak=fakes.speak)
     res, setup, _ = await _run_with_mock(beh, services)
     assert (res.status, res.end_reason) == ("invalid", "error")
+    assert res.simulated is not None and res.simulated["goal_met"] is None
     _, lines = _parse_texts(setup, res)
     assert _pairs(lines) == [("agent", "नमस्कार"), ("caller", "प्रश्न"), ("agent", "फवारणी करा")]
     assert isinstance(lines[2]["start_s"], float) and isinstance(lines[2]["end_s"], float)
@@ -239,6 +283,30 @@ async def test_caller_line_cut_off_by_timeout_has_null_end() -> None:
     spans = _speech_spans(setup.store.get_file(res.files["frames.jsonl"]))
     assert len(spans) == 1 and isinstance(lines[1]["start_s"], float)
     assert abs(lines[1]["start_s"] - spans[0][0]) <= 0.1 and lines[1]["end_s"] is None
+
+
+async def test_goal_met_preserved_when_agent_hangs_up_during_goodbye() -> None:
+    fakes = _Fakes(
+        transcripts=("नमस्कार",),
+        replies=(Reply("धन्यवाद", end=True, goal_met=True),),
+        speak_pcm=voice(3.0),
+    )
+    scenario = load_sim_scenario()
+    caller = await SimulatedCaller.prepare(
+        scenario, thresholds=make_thresholds(stop_gap_s=0.3), services=fakes.services()
+    )
+    async with MockTarget(
+        behaviour=MockBehaviour(greeting=voice(0.4), pace=2.0),
+        hang_up_after=round(1.8 * RATE / FRAME_SAMPLES),
+    ) as mock:
+        target, setup, _ = make_setup(ws_base(mock), SetupOpts(greeting_timeout_s=3.0))
+        res = await place_call(scenario, target, RUN_ID, "clean", None, caller=caller, setup=setup)
+    assert res.simulated is not None
+    assert (res.status, res.end_reason, res.simulated["goal_met"]) == ("valid", "bot_ended", True)
+    assert res.simulated["goal_met"] is True
+    _, lines = _parse_texts(setup, res)
+    assert _pairs(lines) == [("agent", "नमस्कार"), ("caller", "धन्यवाद")]
+    assert lines[1]["end_s"] is None
 
 
 async def test_simulated_texts_upload_failure_marks_call_invalid() -> None:
