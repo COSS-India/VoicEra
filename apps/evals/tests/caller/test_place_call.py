@@ -5,11 +5,13 @@ from __future__ import annotations
 import asyncio
 import gc
 import itertools
+import re
 import time
 from typing import Any
 from urllib.parse import quote
 
 import pytest
+from loguru import logger
 
 from apps.evals.calibration.mock_target import MockBehaviour, MockTarget, tone
 from apps.evals.caller.client import CallConnection
@@ -19,16 +21,27 @@ from apps.evals.common.safety import TargetRefusedError
 from apps.evals.common.target_client import TargetAuthError
 from apps.evals.contracts import Target, TestCall
 from apps.evals.tests.caller.place_call_helpers import (
+    GREETING_TIMEOUT_S,
     RUN_ID,
+    FailingS3,
     FakeApi,
+    InvalidCase,
+    RaisingCaller,
     SetupOpts,
     SilentCaller,
+    ValidCase,
+    assert_three_files,
+    invalid_case_api,
+    invalid_case_caller,
+    invalid_case_server,
     load_scenario,
     make_setup,
     make_target,
+    unused_ws_base,
+    valid_case_server,
     ws_base,
 )
-from apps.evals.tests.common.test_target_client import CALL_ID
+from apps.evals.tests.common.test_target_client import CALL_ID, TOKEN
 
 pytestmark = pytest.mark.asyncio
 
@@ -36,6 +49,14 @@ pytestmark = pytest.mark.asyncio
 @pytest.fixture(autouse=True)
 def _eval_org(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("EVAL_ORG_ID", "eval_org")
+
+
+@pytest.fixture
+def logs() -> Any:
+    lines: list[str] = []
+    sink = logger.add(lines.append, level="DEBUG")
+    yield lines
+    logger.remove(sink)
 
 
 async def _place(
@@ -53,6 +74,149 @@ async def _place(
         options.get("concurrency_level"),
         caller=caller,
         setup=setup,
+    )
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        ValidCase("scenario_end", "scenario_end", frames=8),
+        ValidCase(
+            "farmer_gave_up", "farmer_gave_up", frames=8, caller_reason="farmer_gave_up"
+        ),
+        ValidCase("bot_ended", "bot_ended"),
+        ValidCase("close_1011", "error", want_error="connection closed, code 1011"),
+        ValidCase("drop_tcp", "error", want_error="connection closed, code 1006"),
+        ValidCase("timeout", "timeout", max_duration_s=0.25),
+    ],
+    ids=lambda c: c.kind,
+)
+async def test_valid_ends(case: ValidCase) -> None:
+    scenario = load_scenario(max_duration_s=case.max_duration_s)
+    async with valid_case_server(case.kind) as url:
+        target, setup, _ = make_setup(url)
+        result = await _place(
+            target,
+            setup,
+            SilentCaller(frames=case.frames, reason=case.caller_reason),
+            scenario=scenario,
+            condition="background_noise",
+            concurrency_level=4,
+        )
+    assert result == setup.store.get_call(result.call_ref)
+    assert setup.store.list_calls(RUN_ID) == [result]
+    assert (result.end_reason, result.status, result.error) == (
+        case.want_reason,
+        "valid",
+        case.want_error,
+    )
+    assert (result.call_id, result.run_id, result.target_id) == (
+        CALL_ID,
+        RUN_ID,
+        target.target_id,
+    )
+    assert (
+        result.scenario_id,
+        result.scenario_version,
+        result.caller_mode,
+        result.condition,
+        result.concurrency_level,
+    ) == (
+        scenario.id,
+        str(scenario.version),
+        scenario.caller_mode,
+        "background_noise",
+        4,
+    )
+    assert_three_files(setup.store, result)
+    assert len(setup.store.get_file(result.files["frames.jsonl"])) > 0
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        InvalidCase("silent_bot", True, f"no greeting within {GREETING_TIMEOUT_S:g} s"),
+        InvalidCase("close_1000_early", True, "closed before the greeting, code 1000"),
+        InvalidCase("close_1011_early", True, "closed before the greeting, code 1011"),
+        InvalidCase("all_zero", True, f"no greeting within {GREETING_TIMEOUT_S:g} s"),
+        InvalidCase("talk_early", True, "caller finished before the greeting"),
+        InvalidCase("nonsense_reason", True, "caller returned an unknown end reason"),
+        InvalidCase("connect_refused", False, "could not connect"),
+        InvalidCase(
+            "register_500", False, "POST /calls/web failed: 500", want_call_id=None
+        ),
+        InvalidCase("call_check_500", False, "GET /calls/{call_id} failed: 500"),
+        InvalidCase("call_check_404", False, "GET /calls/{call_id} failed: 404"),
+        InvalidCase(
+            "wrong_agent", False, "registered call agent_id does not match target"
+        ),
+        InvalidCase("not_web", False, "registered call is not a web call"),
+        InvalidCase(
+            "caller_raises",
+            True,
+            re.compile(r"^RuntimeError at place_call_helpers\.py:\d+$"),
+        ),
+        InvalidCase(
+            "wrong_rate", True, re.compile(r"^ValueError at recorder\.py:\d+$")
+        ),
+    ],
+    ids=lambda c: c.kind,
+)
+async def test_invalid_ends(case: InvalidCase) -> None:
+    scenario = load_scenario(max_duration_s=5.0)
+    async with invalid_case_server(case.kind) as (url, calls):
+        target, setup, _ = make_setup(url, SetupOpts(api=invalid_case_api(case.kind)))
+        result = await _place(
+            target, setup, invalid_case_caller(case.kind), scenario=scenario
+        )
+    assert result == setup.store.get_call(result.call_ref)
+    assert setup.store.list_calls(RUN_ID) == [result]
+    assert (result.end_reason, result.status, result.call_id) == (
+        "error",
+        "invalid",
+        case.want_call_id,
+    )
+    if isinstance(case.want_error, re.Pattern):
+        assert result.error is not None and re.fullmatch(case.want_error, result.error)
+    else:
+        assert result.error == case.want_error
+    if case.connected:
+        assert_three_files(setup.store, result)
+        return
+    assert result.files == {}
+    assert calls == []
+
+
+async def test_caller_cancelled_saves_invalid_error() -> None:
+    class SelfCancellingCaller:
+        async def talk(self, connection: Any, recorder: Any) -> str:
+            await asyncio.sleep(0.2)
+            inner = asyncio.create_task(asyncio.sleep(10))
+            inner.cancel()
+            await inner
+            return "scenario_end"
+
+    async with MockTarget(behaviour=MockBehaviour(greeting=tone(0.1))) as mock:
+        target, setup, _ = make_setup(ws_base(mock))
+        result = await _place(target, setup, SelfCancellingCaller())
+    assert result == setup.store.get_call(result.call_ref)
+    assert (result.end_reason, result.status, result.error) == (
+        "error",
+        "invalid",
+        "caller task was cancelled",
+    )
+
+
+@pytest.mark.parametrize("reason", ["error", "timeout", "bot_ended"])
+async def test_caller_non_caller_end_reason_saves_invalid_error(reason: str) -> None:
+    async with MockTarget(behaviour=MockBehaviour(greeting=tone(0.1))) as mock:
+        target, setup, _ = make_setup(ws_base(mock))
+        result = await _place(target, setup, SilentCaller(frames=12, reason=reason))
+    assert result == setup.store.get_call(result.call_ref)
+    assert (result.end_reason, result.status, result.error) == (
+        "error",
+        "invalid",
+        f"caller reported {reason}",
     )
 
 
@@ -218,3 +382,68 @@ async def test_org_and_agent_ids_quoted_in_ws_path() -> None:
         f"/agent/{quote(org_id, safe='')}/{quote(agent_id, safe='')}?call_id={CALL_ID}"
     )
     assert mock.calls[0].path == want
+
+
+@pytest.mark.parametrize(
+    ("fail_suffix", "want_files"),
+    [
+        (None, set()),
+        ("bot_track.wav", {"caller_track.wav", "frames.jsonl"}),
+    ],
+    ids=["all_fail", "bot_track_fails"],
+)
+async def test_upload_failure_keeps_end_reason_and_saves_invalid(
+    fail_suffix: str | None, want_files: set[str]
+) -> None:
+    async with MockTarget(behaviour=MockBehaviour(greeting=tone(0.1))) as mock:
+        target, setup, _ = make_setup(
+            ws_base(mock), SetupOpts(s3=FailingS3(fail_suffix))
+        )
+        result = await _place(
+            target, setup, SilentCaller(frames=6, reason="scenario_end")
+        )
+    assert (result.end_reason, result.status, result.error) == (
+        "scenario_end",
+        "invalid",
+        "recording not saved: OSError",
+    )
+    assert setup.store.get_call(result.call_ref) == result
+    assert set(result.files) == want_files
+    for uri in result.files.values():
+        assert len(setup.store.get_file(uri)) > 0
+
+
+@pytest.mark.parametrize("good", [True, False], ids=["good", "failed_connect"])
+async def test_token_never_leaks(good: bool, logs: list[str]) -> None:
+    async with MockTarget(behaviour=MockBehaviour(greeting=tone(0.1))) as mock:
+        url = ws_base(mock) if good else unused_ws_base()
+        target, setup, _ = make_setup(url)
+        result = await _place(target, setup, SilentCaller(frames=6))
+    assert TOKEN not in "\n".join(logs)
+    assert TOKEN not in result.model_dump_json()
+    for uri in result.files.values():
+        assert TOKEN.encode("utf-8") not in setup.store.get_file(uri)
+
+
+async def test_caller_error_logs_class_and_ref_without_token(logs: list[str]) -> None:
+    async with MockTarget(behaviour=MockBehaviour(greeting=tone(0.1))) as mock:
+        target, setup, _ = make_setup(ws_base(mock))
+        result = await _place(
+            target, setup, RaisingCaller(RuntimeError(f"boom {TOKEN}"))
+        )
+    assert (result.end_reason, result.status) == ("error", "invalid")
+    assert result.error is not None
+    assert TOKEN not in result.model_dump_json()
+    assert "boom" not in result.error
+    joined = "\n".join(logs)
+    assert TOKEN not in joined
+    assert "RuntimeError" in joined
+    assert result.call_ref in joined
+
+
+async def test_broken_call_with_upload_failure_joins_errors() -> None:
+    async with valid_case_server("close_1011") as url:
+        target, setup, _ = make_setup(url, SetupOpts(s3=FailingS3()))
+        result = await _place(target, setup, SilentCaller(frames=None))
+    assert (result.end_reason, result.status) == ("error", "invalid")
+    assert result.error == "connection closed, code 1011; recording not saved: OSError"
