@@ -31,6 +31,8 @@ def create(store: EvalStore, **updates):
         "kind": "suite",
         "started_by": "tester@example.com",
         "model_versions": {},
+        "seeds": {},
+        "target_snapshots": {},
         "config": cfg(),
         "store": store,
     }
@@ -95,3 +97,11 @@ def test_model_versions_cannot_overwrite_code_or_config(
         "code": "abc1234",
         "config": cfg().version,
     }
+
+
+def test_run_records_seeds_and_target_snapshots(store: EvalStore) -> None:
+    snapshots = {"staging-agent": {"llm": "model-x", "tts": "voice-y"}}
+    run, _ = create(store, seeds={"farmer": 42}, target_snapshots=snapshots)
+    saved = store.get_run(run.run_id)
+    assert saved.seeds == {"farmer": 42}
+    assert saved.target_snapshots == snapshots

@@ -20,6 +20,8 @@ def create_run(
     config: EvalConfig,
     store: EvalStore,
     model_versions: dict[str, str],
+    seeds: dict[str, int],
+    target_snapshots: dict[str, dict],
     allow_production: bool = False,
 ) -> tuple[Run, RunSummary]:
     """Save a run in ``awaiting_confirmation`` and return it with its pre-run summary (X-R10)."""
@@ -33,8 +35,8 @@ def create_run(
         started_by=started_by,
         status="awaiting_confirmation",
         versions=model_versions | run_versions(config),  # code and config win
-        seeds={},
-        target_snapshots={},
+        seeds=seeds,
+        target_snapshots=target_snapshots,
         calibration_passed_at=None,
     )
     store.save_run(run)
