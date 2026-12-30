@@ -61,10 +61,6 @@ def _build_line(pcm: bytes, vad: SileroVADAnalyzer, confidence: float) -> _Line:
     return _Line(frames, first, last, "after_bot_stops")
 
 
-def _end_reason(goal_met: bool) -> str:
-    return "scenario_end" if goal_met else "farmer_gave_up"
-
-
 async def _cancel_task(task: asyncio.Task[Any]) -> None:
     if not task.done():
         task.cancel()
@@ -168,18 +164,18 @@ class SimulatedCaller:
     async def _converse(self, call: _Call) -> str:
         said: list[Said] = []
         heard_to = 0.0
-        max_turns = self._thresholds.calls.farmer_max_turns
+        max_turns = self._thresholds.calls.simulated_max_turns
         for turn in itertools.count():
             (agent_text, reply, line), heard_to = await self._next_turn(
                 call, said, heard_to, final=turn == max_turns
             )
             said.append(Said("agent", agent_text))
             if line is None:
-                return _end_reason(reply.goal_met)
+                return "max_turns"
             said.append(Said("caller", reply.say))
             await call.play(line)
             if reply.end:
-                return _end_reason(reply.goal_met)
+                return "caller_ended"
 
     async def talk(self, connection: CallConnection, recorder: Recorder) -> str:
         """Converse over ``connection`` and record audio on ``recorder``."""

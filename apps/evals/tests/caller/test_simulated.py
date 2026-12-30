@@ -55,7 +55,7 @@ def make_thresholds(
     base = load_config().thresholds
     return base.model_copy(
         update={
-            "calls": base.calls.model_copy(update={"farmer_max_turns": max_turns}),
+            "calls": base.calls.model_copy(update={"simulated_max_turns": max_turns}),
             "caller": base.caller.model_copy(
                 update={"bot_stop_gap_s": stop_gap_s, "use_turn_model": False}
             ),
@@ -157,7 +157,7 @@ async def test_conversation_reaches_goal_and_speaks_goodbye(fixture: str) -> Non
     )
     beh = MockBehaviour(greeting=voice(0.5), reply=voice(0.5), reply_delays_s=(0.3,), pace=2.0)
     res, setup = await _run(load_sim_scenario(fixture), beh, fakes)
-    assert (res.status, res.end_reason) == ("valid", "scenario_end")
+    assert (res.status, res.end_reason) == ("valid", "caller_ended")
     assert_three_files(setup.store, res)
     assert fakes.histories == [
         [Said("agent", "नमस्कार")],
@@ -167,33 +167,33 @@ async def test_conversation_reaches_goal_and_speaks_goodbye(fixture: str) -> Non
     assert len(_speech_spans(setup.store.get_file(res.files["frames.jsonl"]))) == 2
 
 
-async def test_end_without_goal_met_speaks_goodbye_as_farmer_gave_up() -> None:
+async def test_caller_ends_without_goal_met() -> None:
     fakes = _Fakes(replies=(Reply("ठीक आहे, ठेवतो", end=True, goal_met=False),))
     res, setup = await _run(load_sim_scenario(), MockBehaviour(greeting=voice(0.4), pace=2.0), fakes)
-    assert (res.status, res.end_reason) == ("valid", "farmer_gave_up")
+    assert (res.status, res.end_reason) == ("valid", "caller_ended")
     assert fakes.spoken == ["ठीक आहे, ठेवतो"]
     assert len(_speech_spans(setup.store.get_file(res.files["frames.jsonl"]))) == 1
 
 
 @pytest.mark.parametrize(
-    ("last_goal_met", "want_reason"),
-    [(False, "farmer_gave_up"), (True, "scenario_end")],
-    ids=["gave_up", "goal_met"],
+    ("last_end", "last_goal_met"),
+    [(False, False), (False, True), (True, True)],
+    ids=["not_met", "goal_met", "last_end"],
 )
 async def test_max_turns_stops_speaking_after_limit(
-    last_goal_met: bool, want_reason: str
+    last_end: bool, last_goal_met: bool
 ) -> None:
     fakes = _Fakes(
         transcripts=("g", "a1", "a2"),
         replies=(
             Reply("q1", end=False, goal_met=False),
             Reply("q2", end=False, goal_met=False),
-            Reply("q3", end=False, goal_met=last_goal_met),
+            Reply("q3", end=last_end, goal_met=last_goal_met),
         ),
     )
     beh = MockBehaviour(greeting=voice(0.4), reply=voice(0.4), reply_delays_s=(0.2,), pace=2.0)
     res, setup = await _run(load_sim_scenario(), beh, fakes, thresholds=make_thresholds(max_turns=2))
-    assert (res.status, res.end_reason) == ("valid", want_reason)
+    assert (res.status, res.end_reason) == ("valid", "max_turns")
     assert len(fakes.histories) == 3
     assert fakes.spoken == ["q1", "q2"]
     assert len(_speech_spans(setup.store.get_file(res.files["frames.jsonl"]))) == 2
@@ -212,7 +212,7 @@ async def test_no_answer_passes_none_without_calling_hear() -> None:
         fakes,
         thresholds=make_thresholds(no_answer_s=3.0),
     )
-    assert (res.status, res.end_reason) == ("valid", "farmer_gave_up")
+    assert (res.status, res.end_reason) == ("valid", "caller_ended")
     assert len(fakes.heard) == 1
     assert len(fakes.histories) == 2 and fakes.histories[1][-1] == Said("agent", None)
     assert fakes.spoken == ["प्रश्न", "कोणी नाही का, ठेवतो"]
@@ -222,7 +222,7 @@ async def test_no_answer_passes_none_without_calling_hear() -> None:
 async def test_empty_transcript_passes_empty_string() -> None:
     fakes = _Fakes(transcripts=("",), replies=(Reply("ऐकू आलं नाही", end=True, goal_met=False),))
     res, _ = await _run(load_sim_scenario(), MockBehaviour(greeting=voice(0.4), pace=2.0), fakes)
-    assert (res.status, res.end_reason) == ("valid", "farmer_gave_up")
+    assert (res.status, res.end_reason) == ("valid", "caller_ended")
     assert fakes.histories == [[Said("agent", "")]]
 
 
@@ -237,7 +237,7 @@ async def test_agent_continues_while_decide_slow_merges_into_one_turn() -> None:
     )
     beh = MockBehaviour(greeting=voice(0.4), prompt=voice(0.4), prompt_after_s=0.7, pace=2.0)
     res, _ = await _run(load_sim_scenario(), beh, fakes)
-    assert (res.status, res.end_reason) == ("valid", "scenario_end")
+    assert (res.status, res.end_reason) == ("valid", "caller_ended")
     assert fakes.spoken == ["final reply"]
     assert len(fakes.heard) == 2
     assert len(fakes.heard[1]) > len(fakes.heard[0]) + round(0.4 * RATE) * 2
@@ -251,7 +251,7 @@ async def test_hear_receives_only_new_agent_audio_on_second_turn() -> None:
     )
     beh = MockBehaviour(greeting=voice(1.5), reply=voice(0.6), reply_delays_s=(0.3,), pace=2.0)
     res, _ = await _run(load_sim_scenario(), beh, fakes)
-    assert (res.status, res.end_reason) == ("valid", "scenario_end")
+    assert (res.status, res.end_reason) == ("valid", "caller_ended")
     assert len(fakes.heard) == 2
     second = fakes.heard[1]
     assert 0.4 <= len(second) / (2 * RATE) <= 0.6 + 1.5
@@ -261,7 +261,7 @@ async def test_hear_receives_only_new_agent_audio_on_second_turn() -> None:
 async def test_silence_keeps_real_time_pace_during_slow_hear_decide_speak() -> None:
     fakes = _Fakes(delays=(1.0, 1.0, 1.0))
     res, setup = await _run(load_sim_scenario(), MockBehaviour(greeting=voice(0.4), pace=2.0), fakes)
-    assert (res.status, res.end_reason) == ("valid", "scenario_end")
+    assert (res.status, res.end_reason) == ("valid", "caller_ended")
     frames = setup.store.get_file(res.files["frames.jsonl"])
     _assert_real_time_pace(frames)
     spans = _speech_spans(frames)
@@ -357,7 +357,7 @@ async def test_three_lines_do_not_reload_vad_after_prepare(
     monkeypatch.setattr(caller._line_vad._model, "reset_states", _count_reset)
     beh = MockBehaviour(greeting=voice(0.4), reply=voice(0.4), reply_delays_s=(0.2,), pace=2.0)
     res, setup = await _run_prepared(scenario, beh, caller)
-    assert (res.status, res.end_reason) == ("valid", "scenario_end")
+    assert (res.status, res.end_reason) == ("valid", "caller_ended")
     assert fakes.spoken == ["l1", "l2", "l3"]
     assert len(_speech_spans(setup.store.get_file(res.files["frames.jsonl"]))) == 3
     counts = [*at_speak, resets]

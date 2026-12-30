@@ -86,7 +86,7 @@ async def test_fifty_simulated_callers_keep_pace_and_isolation() -> None:
     assert len(mock.calls) == _COUNT
     assert all(turns[0] == 2 for _, turns in tagged)
     for res in results:
-        assert (res.status, res.end_reason) == ("valid", "scenario_end")
+        assert (res.status, res.end_reason) == ("valid", "caller_ended")
         assert_three_files(setup.store, res)
         frames = setup.store.get_file(res.files["frames.jsonl"])
         assert len(_speech_spans(frames)) == 2
