@@ -240,3 +240,34 @@ def test_an_unconfirmed_run_can_be_ended_but_not_finished(
     assert (run.status, run.stop_reason) == (status, "declined at the summary")
     with pytest.raises(StatusConflict):
         confirm_run(run_id, store, cfg())
+
+
+@pytest.mark.asyncio
+async def test_done_when_every_version_is_recorded_and_the_call_limit_stops(
+    store: EvalStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("GIT_SHA", "abc1234")
+    config = cfg(max_calls_per_run=2)
+    models = {"judge_model": "judge-1", "asr_model": "asr-1", "judge_prompts": "p2"}
+    snapshots = {"staging-agent": {"llm": "model-x"}}
+    created, summary = create(
+        store,
+        scenarios=[scenario(repeat=3)],
+        config=config,
+        model_versions=models,
+        seeds={"farmer": 42},
+        target_snapshots=snapshots,
+    )
+    assert summary.over_limit is True
+    confirm_run(created.run_id, store, config)
+
+    with pytest.raises(LimitReached):
+        await place_calls(store, created.run_id, config, summary.planned_calls)
+    finish_run(created.run_id, store)
+
+    run = store.get_run(created.run_id)
+    assert (run.status, run.stop_reason) == ("stopped", "max_calls_per_run (2) reached")
+    assert run.versions == {"code": "abc1234", "config": config.version, **models}
+    assert run.scenario_versions == {"cotton-pink-bollworm-01": "3"}
+    assert run.seeds == {"farmer": 42}
+    assert run.target_snapshots == snapshots
