@@ -332,3 +332,9 @@ def test_every_scenario_version_is_recorded(store: EvalStore) -> None:
         store, scenarios=[scenario(id="a", version=1), scenario(id="b", version=7)]
     )
     assert store.get_run(run.run_id).scenario_versions == {"a": "1", "b": "7"}
+
+
+def test_kind_and_started_by_are_the_callers(store: EvalStore) -> None:
+    run, _ = create(store, kind="load", started_by="other@example.com")
+    saved = store.get_run(run.run_id)
+    assert (saved.kind, saved.started_by) == ("load", "other@example.com")
