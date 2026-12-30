@@ -17,18 +17,27 @@ from apps.evals.calibration.mock_target import MockBehaviour, MockTarget, tone
 from apps.evals.caller.client import CallConnection
 from apps.evals.caller.place_call import Caller, CallSetup, place_call
 from apps.evals.caller.recorder import Recorder
-from apps.evals.common.safety import TargetRefusedError
+from apps.evals.common.safety import (
+    InstanceSlots,
+    LimitReached,
+    RunNotRunning,
+    TargetRefusedError,
+)
 from apps.evals.common.target_client import TargetAuthError
 from apps.evals.contracts import Target, TestCall
 from apps.evals.tests.caller.place_call_helpers import (
+    EXPECTED_FILES,
     GREETING_TIMEOUT_S,
     RUN_ID,
     FailingS3,
     FakeApi,
+    HangingCaller,
     InvalidCase,
     RaisingCaller,
     SetupOpts,
     SilentCaller,
+    SlowS3,
+    TrackingMockTarget,
     ValidCase,
     assert_three_files,
     invalid_case_api,
@@ -39,6 +48,7 @@ from apps.evals.tests.caller.place_call_helpers import (
     make_target,
     unused_ws_base,
     valid_case_server,
+    wait_until,
     ws_base,
 )
 from apps.evals.tests.common.test_target_client import CALL_ID, TOKEN
@@ -385,6 +395,109 @@ async def test_org_and_agent_ids_quoted_in_ws_path() -> None:
 
 
 @pytest.mark.parametrize(
+    ("kind", "exc_type"),
+    [("stopped", RunNotRunning), ("limit_reached", LimitReached)],
+)
+async def test_limiter_refusals_do_nothing(
+    kind: str, exc_type: type[Exception]
+) -> None:
+    async with MockTarget(behaviour=MockBehaviour(greeting=tone(0.1))) as mock:
+        target, setup, api = make_setup(ws_base(mock), SetupOpts(max_calls_per_run=1))
+        if kind == "stopped":
+            setup.store.set_run_status(RUN_ID, "running", "stopped", stop_reason="user")
+        else:
+            assert setup.store.claim_call(RUN_ID, 1) is True
+        with pytest.raises(exc_type):
+            await _place(target, setup, SilentCaller())
+    assert api.requests == []
+    assert mock.calls == []
+    assert setup.store.list_calls(RUN_ID) == []
+
+
+async def test_bot_hangup_while_sending_is_bot_ended_repeated() -> None:
+    scenario = load_scenario(max_duration_s=5.0)
+    async with MockTarget(
+        hang_up_after=5, behaviour=MockBehaviour(greeting=tone(0.1))
+    ) as mock:
+        target, setup, _ = make_setup(
+            ws_base(mock), SetupOpts(api=FakeApi(call_id=None))
+        )
+        results = await asyncio.gather(
+            *(
+                _place(
+                    target,
+                    setup,
+                    SilentCaller(frames=None),
+                    scenario=scenario,
+                    concurrency_level=10,
+                )
+                for _ in range(10)
+            )
+        )
+    assert [(r.end_reason, r.status) for r in results] == [("bot_ended", "valid")] * 10
+
+
+async def test_bot_hangup_cancels_silent_caller() -> None:
+    caller = HangingCaller()
+    behaviour = MockBehaviour(greeting=tone(0.1), hang_up_after_s=0.1)
+    async with MockTarget(behaviour=behaviour) as mock:
+        target, setup, _ = make_setup(ws_base(mock))
+        result = await _place(
+            target, setup, caller, scenario=load_scenario(max_duration_s=5.0)
+        )
+    assert (result.end_reason, result.status) == ("bot_ended", "valid")
+    assert caller.cancelled is True
+
+
+@pytest.mark.parametrize(
+    ("delay_s", "want", "limit_elapsed_s"),
+    [
+        (0.2, ("scenario_end", "valid"), None),
+        (0.6, ("error", "invalid"), 0.6),
+    ],
+    ids=["within_limit", "past_limit"],
+)
+async def test_late_greeting(
+    delay_s: float,
+    want: tuple[str, str],
+    limit_elapsed_s: float | None,
+) -> None:
+    behaviour = MockBehaviour(greeting=tone(0.1), greeting_delay_s=delay_s)
+    caller: Any = (
+        SilentCaller(frames=20) if limit_elapsed_s is None else HangingCaller()
+    )
+    async with MockTarget(behaviour=behaviour) as mock:
+        target, setup, _ = make_setup(
+            ws_base(mock), SetupOpts(greeting_timeout_s=GREETING_TIMEOUT_S)
+        )
+        t0 = time.monotonic()
+        result = await _place(
+            target, setup, caller, scenario=load_scenario(max_duration_s=5.0)
+        )
+        elapsed = time.monotonic() - t0
+    assert (result.end_reason, result.status) == want
+    if limit_elapsed_s is not None:
+        assert elapsed < limit_elapsed_s
+
+
+async def test_slow_upload_does_not_disturb_other_call_pace() -> None:
+    scenario = load_scenario(max_duration_s=5.0)
+    fast_caller = SilentCaller(frames=4, reason="scenario_end")
+    paced_caller = SilentCaller(frames=35, reason="scenario_end")
+    async with MockTarget(behaviour=MockBehaviour(greeting=tone(0.1))) as mock:
+        target, setup, _ = make_setup(
+            ws_base(mock), SetupOpts(api=FakeApi(call_id=None), s3=SlowS3(0.4))
+        )
+        res_a, res_b = await asyncio.gather(
+            _place(target, setup, fast_caller, scenario=scenario, concurrency_level=2),
+            _place(target, setup, paced_caller, scenario=scenario, concurrency_level=2),
+        )
+    assert (res_a.status, res_b.status) == ("valid", "valid")
+    gaps = [b - a for a, b in itertools.pairwise(paced_caller.sent_times)]
+    assert max(gaps) < 0.15
+
+
+@pytest.mark.parametrize(
     ("fail_suffix", "want_files"),
     [
         (None, set()),
@@ -411,6 +524,97 @@ async def test_upload_failure_keeps_end_reason_and_saves_invalid(
     assert set(result.files) == want_files
     for uri in result.files.values():
         assert len(setup.store.get_file(uri)) > 0
+
+
+async def test_slot_held_until_call_is_saved() -> None:
+    saved_on_connect: list[int] = []
+    setup_ref: list[Any] = []
+    mock = TrackingMockTarget(
+        behaviour=MockBehaviour(greeting=tone(0.1)),
+        on_connect_hook=lambda: saved_on_connect.append(
+            len(setup_ref[0].store.list_calls(RUN_ID))
+        ),
+    )
+    async with mock:
+        target, setup, _ = make_setup(
+            ws_base(mock),
+            SetupOpts(
+                api=FakeApi(call_id=None),
+                s3=SlowS3(0.1),
+                slots=InstanceSlots(1),
+                max_parallel_calls=1,
+            ),
+        )
+        setup_ref.append(setup)
+        res_a, res_b = await asyncio.gather(
+            _place(target, setup, SilentCaller(frames=4), concurrency_level=1),
+            _place(target, setup, SilentCaller(frames=4), concurrency_level=1),
+        )
+    assert mock.max_active == 1
+    assert saved_on_connect == [0, 1]
+    assert (res_a.status, res_b.status) == ("valid", "valid")
+
+
+async def test_cancelling_place_call_closes_frees_slot_and_leaves_no_tasks() -> None:
+    started = asyncio.Event()
+    async with MockTarget(behaviour=MockBehaviour(greeting=tone(0.1))) as mock:
+        before = asyncio.all_tasks()
+        target, setup, _ = make_setup(
+            ws_base(mock),
+            SetupOpts(
+                api=FakeApi(call_id=None),
+                slots=InstanceSlots(1),
+                max_parallel_calls=1,
+            ),
+        )
+        task = asyncio.create_task(
+            _place(
+                target,
+                setup,
+                SilentCaller(frames=None, started=started),
+                concurrency_level=1,
+            )
+        )
+        await asyncio.wait_for(started.wait(), timeout=2.0)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert mock._server is not None
+        assert await wait_until(lambda: not mock._server.connections)
+        second = await asyncio.wait_for(
+            _place(target, setup, SilentCaller(frames=4), concurrency_level=1),
+            timeout=2.0,
+        )
+        assert second.status == "valid"
+        assert await wait_until(lambda: asyncio.all_tasks() == before)
+
+
+async def test_fifty_calls_at_once() -> None:
+    scenario = load_scenario(max_duration_s=10.0)
+    async with MockTarget(behaviour=MockBehaviour(greeting=tone(0.1))) as mock:
+        target, setup, _ = make_setup(
+            ws_base(mock),
+            SetupOpts(
+                api=FakeApi(call_id=None),
+                max_calls_per_run=50,
+                max_parallel_calls=50,
+            ),
+        )
+        results = await asyncio.gather(
+            *(
+                _place(
+                    target,
+                    setup,
+                    SilentCaller(frames=4),
+                    scenario=scenario,
+                    concurrency_level=50,
+                )
+                for _ in range(50)
+            )
+        )
+    assert len({r.call_ref for r in results}) == 50
+    assert all(r.status == "valid" and set(r.files) == EXPECTED_FILES for r in results)
+    assert len(setup.store.list_calls(RUN_ID)) == 50
 
 
 @pytest.mark.parametrize("good", [True, False], ids=["good", "failed_connect"])
@@ -441,9 +645,39 @@ async def test_caller_error_logs_class_and_ref_without_token(logs: list[str]) ->
     assert result.call_ref in joined
 
 
+async def test_call_length_timeout_and_cancels_hanging_talk() -> None:
+    limit_s = 0.4
+    caller = HangingCaller()
+    async with MockTarget(behaviour=MockBehaviour(greeting=tone(0.1))) as mock:
+        target, setup, _ = make_setup(ws_base(mock))
+        t0 = time.monotonic()
+        result = await _place(
+            target, setup, caller, scenario=load_scenario(max_duration_s=limit_s)
+        )
+        elapsed = time.monotonic() - t0
+    assert (result.end_reason, result.status) == ("timeout", "valid")
+    assert abs(elapsed - limit_s) < 0.3
+    assert caller.cancelled is True
+
+
 async def test_broken_call_with_upload_failure_joins_errors() -> None:
     async with valid_case_server("close_1011") as url:
         target, setup, _ = make_setup(url, SetupOpts(s3=FailingS3()))
         result = await _place(target, setup, SilentCaller(frames=None))
     assert (result.end_reason, result.status) == ("error", "invalid")
     assert result.error == "connection closed, code 1011; recording not saved: OSError"
+
+
+async def test_no_greeting_uses_shorter_call_length_limit() -> None:
+    async with MockTarget(behaviour=MockBehaviour()) as mock:
+        target, setup, _ = make_setup(
+            ws_base(mock), SetupOpts(greeting_timeout_s=GREETING_TIMEOUT_S)
+        )
+        result = await _place(
+            target, setup, HangingCaller(), scenario=load_scenario(max_duration_s=0.2)
+        )
+    assert (result.end_reason, result.status, result.error) == (
+        "error",
+        "invalid",
+        "no greeting within 0.2 s",
+    )
