@@ -21,6 +21,7 @@ from websockets.exceptions import WebSocketException
 FRAME_SAMPLES = 512  # S1-R4
 _FRAME_BYTES = FRAME_SAMPLES * 2
 RESTART_AFTER_S = 0.2
+CLOSE_TIMEOUT_S = 2
 
 
 class ConnectFailed(Exception):
@@ -57,7 +58,9 @@ class CallConnection:
         self._on_frame = on_frame
         self._serializer = ProtobufFrameSerializer()
         self._session: WebsocketClientSession | None = None
+        self._ws: Any = None
         self._connected = False
+        self._leaving = False
         self._next_due: float | None = None
         self.closed = asyncio.Event()
         self.close_code: int | None = None
@@ -92,22 +95,39 @@ class CallConnection:
         tb: object,
     ) -> None:
         try:
-            if self._session is not None:
-                await self._session.disconnect()
+            await self._leave()
         finally:
             self.closed.set()
         if exc_type is None and self._callback_error is not None:
             raise self._callback_error
 
+    async def _leave(self) -> None:
+        self._leaving = True
+        # Close while Pipecat's receive task still reads so the close handshake can finish.
+        if self._ws is not None:
+            closed = False
+            try:
+                await asyncio.wait_for(self._ws.close(), timeout=CLOSE_TIMEOUT_S)
+                closed = True
+            except TimeoutError:
+                pass
+            finally:
+                if not closed and self._ws.transport is not None:
+                    self._ws.transport.abort()
+        if self._session is not None:
+            await self._session.disconnect()
+
     async def _on_connected(self, ws: Any) -> None:
+        self._ws = ws
         self._connected = True
 
     async def _on_disconnected(self, ws: Any) -> None:
-        self.close_code = ws.close_code
+        if not self._leaving:
+            self.close_code = ws.close_code
         self.closed.set()
 
     async def _on_message(self, ws: Any, message: bytes | str) -> None:
-        if self._callback_error is not None:
+        if self._leaving or self._callback_error is not None:
             return
         t = time.monotonic()
         try:
