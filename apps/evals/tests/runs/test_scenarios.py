@@ -338,3 +338,24 @@ def test_an_invalid_file_with_an_upper_case_suffix_fails(tmp_path: Path) -> None
     _scenario_file(tmp_path / "a.yaml", "first")
     invalid = _write(tmp_path / "b.YML", {**_sample(), "version": 0})
     assert _folder_error(tmp_path).startswith(f"{invalid}: version: ")
+
+
+def test_symlinked_subfolder_is_not_followed(tmp_path: Path) -> None:
+    folder = tmp_path / "scenarios"
+    _scenario_file(folder / "a.yaml", "real")
+    outside = _scenario_file(tmp_path / "outside" / "b.yaml", "linked").parent
+    (folder / "link").symlink_to(outside, target_is_directory=True)
+    assert list(load_scenarios(folder)) == ["real"]
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can read any folder")
+def test_folder_holding_only_an_unreadable_subfolder_reports_that(
+    tmp_path: Path,
+) -> None:
+    locked = _scenario_file(tmp_path / "locked" / "a.yaml", "hidden").parent
+    locked.chmod(0)
+    try:
+        # Not "no .yaml or .yml files": there may be some, they cannot be listed.
+        assert _folder_error(tmp_path) == f"{locked}: Permission denied"
+    finally:
+        locked.chmod(0o755)
