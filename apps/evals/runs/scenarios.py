@@ -1,4 +1,4 @@
-"""Scenario loader: one versioned YAML file per scenario (PRD S5-R1), checked against the contract."""
+"""Scenario loader: one versioned YAML file per scenario (PRD S5-R1), validated."""
 
 from __future__ import annotations
 
@@ -26,13 +26,15 @@ class ScenarioError(ValueError):
 def _field(error: ErrorDetails, data: Any) -> str:
     """The field of one error as it is written in the file, e.g. ``turns.1.start``.
 
-    Pydantic also puts the name of each union member it tried into the location. Those
-    are not in the file, so a part is kept only if it is there, or is the missing field.
+    Pydantic's location can hold parts that are not in the file, such as ``[key]`` for a
+    bad mapping key, so a part is kept only if it is there, or is the missing field.
     """
     loc = error["loc"]
     parts = []
     for i, key in enumerate(loc):
-        if isinstance(data, dict) and key in data or isinstance(data, list):
+        if isinstance(data, dict) and key in data:
+            data = data[key]
+        elif isinstance(data, list) and isinstance(key, int):
             data = data[key]
         elif not (error["type"] == "missing" and i == len(loc) - 1):
             continue

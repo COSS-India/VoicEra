@@ -371,3 +371,11 @@ def test_every_later_duplicate_is_reported_against_the_first(tmp_path: Path) -> 
         f"{second}: {reason}",
         f"{third}: {reason}",
     ]
+
+
+def test_a_bad_mapping_key_is_named_without_pydantic_markers(tmp_path: Path) -> None:
+    data = _sample()
+    data["turns"][1]["expect"] = {1: 2}
+    path = _write(tmp_path / "bad.yaml", data)
+    # Pydantic locates this at ``...expect.1.[key]``; ``[key]`` is not in the file.
+    assert _error(path) == f"{path}: turns.1.expect.1: Input should be a valid string"
