@@ -14,6 +14,9 @@ from apps.evals.common.config import _UniqueKeyLoader
 from apps.evals.contracts import Scenario
 
 _SUFFIXES = (".yaml", ".yml")
+_START_FORMS = (
+    "must be after_bot_stops, {at_s: N} or {during_bot_speech_offset_s: N}, with N >= 0"
+)
 
 
 class ScenarioError(ValueError):
@@ -29,14 +32,22 @@ def _field(error: ErrorDetails, data: Any) -> str:
     loc = error["loc"]
     parts = []
     for i, key in enumerate(loc):
-        if isinstance(data, dict) and key in data or (
-            isinstance(data, list) and isinstance(key, int)
-        ):
+        if isinstance(data, dict) and key in data or isinstance(data, list):
             data = data[key]
         elif not (error["type"] == "missing" and i == len(loc) - 1):
             continue
         parts.append(str(key))
     return ".".join(parts)
+
+
+def _problem(error: ErrorDetails, data: Any) -> tuple[str, str]:
+    """The field and reason of one error."""
+    loc = error["loc"]
+    # ``start`` takes one of three forms, and Pydantic says why each one failed. Which
+    # one the author meant is unknown, so all of that becomes one line naming the forms.
+    if loc[:1] == ("turns",) and loc[2:3] == ("start",) and len(loc) > 3:
+        return ".".join(map(str, loc[:3])), _START_FORMS
+    return _field(error, data), error["msg"]
 
 
 def load_scenario(path: Path) -> Scenario:
@@ -52,10 +63,10 @@ def load_scenario(path: Path) -> Scenario:
         return Scenario.model_validate(data)
     except ValidationError as exc:
         lines = (
-            ": ".join(filter(None, (str(path), _field(e, data), e["msg"])))
+            ": ".join(filter(None, (str(path), *_problem(e, data))))
             for e in exc.errors()
         )
-        raise ScenarioError("\n".join(lines)) from exc
+        raise ScenarioError("\n".join(dict.fromkeys(lines))) from exc
 
 
 def _scenario_paths(folder: Path) -> tuple[list[Path], list[str]]:

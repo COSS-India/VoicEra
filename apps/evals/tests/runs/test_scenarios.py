@@ -51,32 +51,60 @@ def test_schema_error_names_file_and_field(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    ("turn", "fields"),
+    ("turn", "field"),
     [
-        ({"text": "हो"}, {"start"}),
-        ({"text": "हो", "start": "soon"}, {"start"}),
-        ({"text": "हो", "start": [12]}, {"start"}),
-        (
-            {"text": "हो", "start": {"at_s": -1}},
-            # Each form ``start`` can take reports what is wrong with it.
-            {"start", "start.at_s", "start.during_bot_speech_offset_s"},
-        ),
+        ({"text": "हो"}, "start: Field required"),
         (
             {"text": "हो", "start": "after_bot_stops", "expect": {"x_s": "soon"}},
-            {"expect.x_s"},
+            "expect.x_s: Input should be a valid number, "
+            "unable to parse string as a number",
         ),
     ],
 )
 def test_nested_field_is_named_as_written_in_the_file(
-    tmp_path: Path, turn: dict[str, Any], fields: set[str]
+    tmp_path: Path, turn: dict[str, Any], field: str
 ) -> None:
     data = _sample()
     data["turns"][1] = turn
     path = _write(tmp_path / "bad.yaml", data)
-    lines = _error(path).splitlines()
-    assert all(line.startswith(f"{path}: ") for line in lines)
-    named = {line.removeprefix(f"{path}: ").split(": ")[0] for line in lines}
-    assert named == {f"turns.1.{field}" for field in fields}
+    assert _error(path) == f"{path}: turns.1.{field}"
+
+
+START_FORMS = (
+    "must be after_bot_stops, {at_s: N} or {during_bot_speech_offset_s: N}, "
+    "with N >= 0"
+)
+
+
+@pytest.mark.parametrize(
+    "start",
+    [
+        "soon",
+        None,
+        [12],
+        {"at_s": -1},
+        {"during_bot_speech_offset_s": "soon"},
+        {"at_s": 1, "during_bot_speech_offset_s": 1},
+    ],
+)
+def test_bad_start_gives_one_line_saying_what_is_allowed(
+    tmp_path: Path, start: object
+) -> None:
+    data = _sample()
+    data["turns"][1]["start"] = start
+    path = _write(tmp_path / "bad.yaml", data)
+    assert _error(path) == f"{path}: turns.1.start: {START_FORMS}"
+
+
+def test_bad_starts_in_two_turns_give_a_line_each(tmp_path: Path) -> None:
+    data = _sample()
+    data["turns"][0]["start"] = "soon"
+    data["turns"][1]["start"] = "soon"
+    path = _write(tmp_path / "bad.yaml", data)
+    assert _error(path).splitlines() == [
+        f"{path}: turns.0.start: {START_FORMS}",
+        f"{path}: turns.1.start: {START_FORMS}",
+    ]
 
 
 def test_every_schema_error_is_listed(tmp_path: Path) -> None:
