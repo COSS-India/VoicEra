@@ -102,4 +102,7 @@ def _end(run_id: str, store: EvalStore, status: str, reason: str | None = None) 
         if run is None or run.status != "stopped":
             raise conflict
         return run
-    return store.get_run(run_id)
+    ended = store.get_run(run_id)
+    if ended is None:
+        raise StatusConflict(f"run {run_id!r} not found")
+    return ended
