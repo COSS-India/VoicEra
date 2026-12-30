@@ -203,3 +203,14 @@ export function displayFromNumber(c: Pick<CallLogItem, "call_type" | "from_numbe
   if (c.call_type === "inbound") return maskPhoneNumber(c.from_number);
   return c.from_number || "–";
 }
+
+/** A call's status as people read it: a finished call nobody answered shows why
+ * ("no_answer", "voicemail", "busy") instead of "completed". */
+export function callStatus(call: Pick<CallLogItem, "status" | "call_response">): string {
+  const { status, call_response: response } = call;
+  return status === "completed" && response && response !== "answered" && response !== "pending" ? response : status;
+}
+
+export function callStatusLabel(call: Pick<CallLogItem, "status" | "call_response">): string {
+  return callStatus(call).replace("_", " ");
+}

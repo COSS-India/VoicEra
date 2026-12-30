@@ -266,6 +266,39 @@ def test_patch_call_answered_after_the_hangup_gets_its_duration(_calls_db: Magic
     assert answered["end_time_utc"] == "2026-01-01T00:01:00+00:00" and answered["duration"] == 60.0
 
 
+@pytest.mark.parametrize("hangup_first", [True, False])
+@_patch_db("app.services.call_log_service.get_database")
+def test_patch_call_that_voicemail_picked_up_has_no_duration(_calls_db: MagicMock, hangup_first: bool) -> None:
+    """The carrier stamps a pick-up for voicemail too, and either report can land first."""
+    _CALL_STORE["call-abc-123"] = _sample_call_doc(
+        call_response="pending", answered_at_utc="2026-01-01T00:00:09+00:00"
+    )
+    ended = {"end_time_utc": "2026-01-01T00:01:00+00:00", "status": "completed"}
+    reports = [ended, {**ended, "call_response": "voicemail"}]
+    client = _make_client()
+
+    for report in reports if hangup_first else reversed(reports):
+        response = client.patch("/api/v1/calls/call-abc-123", json=report)
+        assert response.status_code == 200
+
+    assert response.json()["call_response"] == "voicemail" and response.json()["duration"] is None
+
+
+@_patch_db("app.services.call_log_service.get_database")
+def test_patch_call_voicemail_survives_a_late_carrier_report(_calls_db: MagicMock) -> None:
+    """Voicemail is saved while the call is still open; the reports that follow only end it."""
+    _CALL_STORE["call-abc-123"] = _sample_call_doc(
+        call_response="voicemail", answered_at_utc="2026-01-01T00:00:09+00:00"
+    )
+
+    body = _make_client().patch(
+        "/api/v1/calls/call-abc-123",
+        json={"end_time_utc": "2026-01-01T00:01:00+00:00", "status": "completed", "call_response": "no_answer"},
+    ).json()
+
+    assert (body["status"], body["call_response"], body["duration"]) == ("completed", "voicemail", None)
+
+
 @_patch_db("app.services.call_log_service.get_database")
 def test_patch_call_keeps_the_carriers_duration(_calls_db: MagicMock) -> None:
     """The Secure gateway passes the carrier's talk time for an answered call."""

@@ -306,7 +306,7 @@ Every enumeration is a `Literal` in `apps/api/app/models/schemas.py` unless note
 | `KnowledgeBaseMode` | `tool`, `context` | `Agents.config.knowledge_base.mode` |
 | `CallLogStatus` | `initiated`, `ringing`, `failed`, `in_progress`, `completed` | `CallLogs.status` |
 | `CallType` | `inbound`, `outbound`, `web` | `CallLogs.call_type` |
-| `CallResponse` | `pending`, `answered`, `busy`, `no_answer`, `failed`, `cancelled` | `CallLogs.call_response` |
+| `CallResponse` | `pending`, `answered`, `busy`, `no_answer`, `voicemail`, `failed`, `cancelled` | `CallLogs.call_response` |
 | `CampaignState` | `created`, `syncing`, `running`, `paused`, `completed`, `failed` | `Campaigns.state` |
 | `KnowledgeDocumentStatus` | `processing`, `ready`, `failed` | `KnowledgeDocuments.status` |
 

@@ -29,7 +29,7 @@ Two independent enums track a call. `status` is where the call is in its lifecyc
 
 `CallLogStatus` is `Literal["initiated", "ringing", "failed", "in_progress", "completed"]`.
 
-`CallResponse` is `Literal["pending", "answered", "busy", "no_answer", "failed", "cancelled"]`.
+`CallResponse` is `Literal["pending", "answered", "busy", "no_answer", "voicemail", "failed", "cancelled"]`. Carriers report a voicemail pick-up as an answer, so the runtime recognises the recorded greeting on outbound calls (`services/pipecat/voicemail.py`), hangs up and records `voicemail`. Such a call has no `duration`.
 
 ```mermaid
 stateDiagram-v2

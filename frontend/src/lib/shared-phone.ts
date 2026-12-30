@@ -155,6 +155,7 @@ export function talkSeconds(
   call: { answered_at_utc?: string | null; end_time_utc?: string | null; duration?: number | null; call_response?: string | null },
   nowMs: number = Date.now(),
 ): number {
+  if (call.call_response === "voicemail") return 0;
   const answered = parseTime(call.answered_at_utc);
   if (answered === null) {
     return call.call_response === "answered" && call.duration ? Math.max(0, Math.round(call.duration)) : 0;
@@ -173,6 +174,8 @@ export function formatClock(seconds: number): string {
 export function endedOutcome(
   call: Pick<CallLogItem, "call_response" | "answered_at_utc" | "end_reason" | "status">,
 ): { title: string; answered: boolean } {
+  // The carrier reports voicemail as a pick-up, so check it first.
+  if (call.call_response === "voicemail") return { title: "Went to voicemail", answered: false };
   if (call.answered_at_utc || call.call_response === "answered") return { title: "Call ended", answered: true };
   if (call.end_reason === "LINES_BUSY") return { title: "All sandbox lines are busy", answered: false };
   switch (call.call_response) {
@@ -244,6 +247,7 @@ export function runStatus(run: CampaignRunItem): { label: string; tone: "neutral
     if (run.status === "ringing") return { label: "Ringing", tone: "accent" };
     return { label: "Starting", tone: "neutral" };
   }
+  if (run.call_response === "voicemail") return { label: "Voicemail", tone: "warn" };
   if (run.answered_at_utc || run.call_response === "answered") return { label: "Completed", tone: "neutral" };
   if (run.end_reason === "LINES_BUSY") return { label: "Lines busy", tone: "warn" };
   switch (run.call_response) {

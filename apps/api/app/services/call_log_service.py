@@ -105,8 +105,10 @@ def patch_call_log(org_id: str, call_id: str, patch: dict[str, Any]) -> dict[str
         raise CallLogNotFoundError(call_id)
 
     # Answered is sticky: later telephony updates must not overwrite disposition/status.
-    if doc.get("call_response") == "answered":
+    # So is voicemail, but it is saved before the call ends, so status still changes.
+    if doc.get("call_response") in ("answered", "voicemail"):
         patch.pop("call_response", None)
+    if doc.get("call_response") == "answered":
         patch.pop("status", None)
 
     if patch.get("end_time_utc") is not None and _has_end_time(doc):
@@ -116,9 +118,12 @@ def patch_call_log(org_id: str, call_id: str, patch: dict[str, Any]) -> dict[str
 
     # Duration is talk time, from pick-up to hang-up: a call that only rang has
     # none. "Answered" can arrive after the hangup, so check the merged state.
+    # Voicemail has none either, even if the hangup came first and set one.
     call = {**doc, **patch}
     answered = call.get("call_response") == "answered" or bool(call.get("answered_at_utc"))
-    if call.get("duration") is None and answered and _has_end_time(call):
+    if call.get("call_response") == "voicemail":
+        patch["duration"] = None
+    elif call.get("duration") is None and answered and _has_end_time(call):
         computed = _compute_duration_seconds(
             call.get("answered_at_utc") or call.get("start_time_utc"), str(call["end_time_utc"])
         )

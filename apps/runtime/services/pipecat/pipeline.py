@@ -23,6 +23,7 @@ from apps.runtime.services.pipecat.call_context import (
     wire_llm_call_session,
 )
 from apps.runtime.services.pipecat.metrics import CallMetricsWriter, register_call_metrics
+from apps.runtime.services.pipecat.voicemail import register_voicemail_handler
 
 
 async def run_pipeline(
@@ -132,4 +133,6 @@ async def run_pipeline(
         closing_message=sandbox_closing_message() if platform_call else None,
         call_recording=components.call_recording,
     )
+    if (session_call_log or {}).get("call_type") == "outbound":
+        register_voicemail_handler(components.user_aggregator, components.worker, ctx)
     await run_with_lifecycle(components.worker, ctx)

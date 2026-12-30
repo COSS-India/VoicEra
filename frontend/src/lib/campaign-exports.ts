@@ -18,6 +18,7 @@ const CALL_RESPONSE_STATUSES: readonly CallResponseStatus[] = [
   "answered",
   "busy",
   "no_answer",
+  "voicemail",
   "failed",
   "cancelled",
 ];

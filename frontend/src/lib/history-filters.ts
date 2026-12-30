@@ -1,5 +1,6 @@
 import type { CallLogItem, CallType } from "@/lib/api-types";
 import type { CallListQuery } from "@/lib/api/calls";
+import { callStatus } from "@/lib/format";
 
 export type DatePreset = "all" | "today" | "7d" | "30d" | "custom";
 
@@ -94,7 +95,10 @@ export function buildHistoryListQuery(opts: {
     ...dates,
   };
   if (opts.type !== "all") query.call_type = opts.type;
-  if (opts.status !== "all") query.status = opts.status;
+  // The API query for each status `callStatus` can return.
+  if (["no_answer", "voicemail", "busy", "cancelled", "failed"].includes(opts.status)) query.call_response = opts.status;
+  else if (opts.status !== "all") query.status = opts.status;
+  if (opts.status === "completed") query.call_response = "answered";
   if (opts.agentId) query.agent_id = opts.agentId;
   if (opts.campaignScope.mode === "one_off") {
     query.exclude_campaign = true;
@@ -150,7 +154,7 @@ export function filterAndSortCalls(
 
   const rows = calls.filter((c) => {
     if (opts.type !== "all" && c.call_type !== opts.type) return false;
-    if (opts.status !== "all" && c.status !== opts.status) return false;
+    if (opts.status !== "all" && callStatus(c) !== opts.status) return false;
     if (opts.agentId && c.agent_id !== opts.agentId) return false;
     if (scope.mode === "one_off" && c.campaign_id) return false;
     if (scope.mode === "campaign" && c.campaign_id !== scope.campaignId) return false;

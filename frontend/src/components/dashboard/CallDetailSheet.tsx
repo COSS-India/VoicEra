@@ -20,7 +20,7 @@ import {
   type CallRecordingSource,
 } from "@/lib/call-recordings";
 import { formatClockLabel, parseTranscript, translationTargetLang, type TranscriptLine } from "@/lib/transcript";
-import { displayFromNumber, displayToNumber, formatDateTime, formatDuration } from "@/lib/format";
+import { callStatus, callStatusLabel, displayFromNumber, displayToNumber, formatDateTime, formatDuration } from "@/lib/format";
 import { downloadCallRecording, downloadCallTranscript } from "@/lib/campaign-exports";
 import type { AuditEvent, CallAnalysis, CallLogItem, SchemeIntent } from "@/lib/api-types";
 import { isOrgAdmin } from "@/lib/auth-storage";
@@ -37,7 +37,7 @@ function fmtClock(t: number): string {
 
 function statusTone(call: CallLogItem) {
   if (call.status === "failed" || call.call_response === "failed") return "danger" as const;
-  if (call.status === "completed") return "live" as const;
+  if (callStatus(call) === "completed") return "live" as const;
   if (call.status === "in_progress" || call.status === "ringing") return "accent" as const;
   return "neutral" as const;
 }
@@ -894,7 +894,7 @@ export function CallDetailSheet({
               {formatDateTime(call.start_time_utc ?? call.created_at)}
             </span>
             <CallTypeBadge type={call.call_type} />
-            <Badge tone={statusTone(call)}>{call.status}</Badge>
+            <Badge tone={statusTone(call)}>{callStatusLabel(call)}</Badge>
             {call.campaign_id ? (
               <Link
                 href={`/batches?campaign=${encodeURIComponent(call.campaign_id)}`}

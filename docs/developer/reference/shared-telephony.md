@@ -38,7 +38,7 @@ Only Indian mobiles (`+91` then 6–9 and nine more digits) can be called, and o
 3. **Answer.** The runtime records `answered_at_utc` from the carrier's answer webhook, which it requests only once the callee picks up. No carrier recording is made. Thirty seconds before the limit the agent says a closing line (`SANDBOX_CLOSING_WARNING_SECONDS`, `SANDBOX_CLOSING_MESSAGE`). If the agent pipeline fails, the runtime asks the API to have the carrier say a short apology and hang up (the runtime never holds the shared account's credentials).
 4. **End.** The first update that ends the call releases its line and phone (safe to repeat). A carrier concurrency refusal (Plivo hangup cause 5030) is recorded as `end_reason: LINES_BUSY`.
 
-Phone minutes come from call logs (`sandbox_limits.phone_seconds_today`). A shared-number call counts from `answered_at_utc` to its end, so a call that only rang costs nothing; without the stamp, a call the runtime reported answered counts its whole length. Minutes are checked when a call starts, not reserved, so an organisation can run over its day by the calls it already has going.
+Phone minutes come from call logs (`sandbox_limits.phone_seconds_today`). A shared-number call counts from `answered_at_utc` to its end, so a call that only rang costs nothing, and neither does one that voicemail picked up; without the stamp, a call the runtime reported answered counts its whole length. Minutes are checked when a call starts, not reserved, so an organisation can run over its day by the calls it already has going.
 
 ## Endpoints
 

@@ -198,7 +198,7 @@ export interface AgentUseCase {
   survey_id?: string | null;
 }
 
-export type CallResponseStatus = "pending" | "answered" | "busy" | "no_answer" | "failed" | "cancelled";
+export type CallResponseStatus = "pending" | "answered" | "busy" | "no_answer" | "voicemail" | "failed" | "cancelled";
 
 export interface OutboundCallRequest {
   agent_id: string;

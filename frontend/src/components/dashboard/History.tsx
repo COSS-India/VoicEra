@@ -21,7 +21,7 @@ import {
 } from "@/lib/api/calls";
 import { listCampaigns } from "@/lib/api/campaigns";
 import { parseTranscript } from "@/lib/transcript";
-import { displayFromNumber, displayToNumber, formatDateTime, formatDuration } from "@/lib/format";
+import { callStatus, callStatusLabel, displayFromNumber, displayToNumber, formatDateTime, formatDuration } from "@/lib/format";
 import { buildCsvReport, downloadBlob, type ReportMeta } from "@/lib/report";
 import { CallDetailSheet } from "@/components/dashboard/CallDetailSheet";
 import { HistoryDateFilter } from "@/components/dashboard/HistoryDateFilter";
@@ -43,7 +43,7 @@ import { useDateRangeFilter } from "@/lib/use-date-range-filter";
 const PAGE_SIZE = 20;
 
 type TypeFilter = "all" | CallType;
-type StatusFilter = "all" | "completed" | "failed" | "in_progress" | "ringing" | "initiated";
+type StatusFilter = "all" | "completed" | "no_answer" | "voicemail" | "busy" | "cancelled" | "failed" | "in_progress" | "ringing" | "initiated";
 
 function relativeTime(from: Date, now: Date): string {
   const seconds = Math.max(0, Math.round((now.getTime() - from.getTime()) / 1000));
@@ -57,7 +57,7 @@ function relativeTime(from: Date, now: Date): string {
 
 function statusTone(call: CallLogItem) {
   if (call.status === "failed" || call.call_response === "failed") return "danger" as const;
-  if (call.status === "completed") return "live" as const;
+  if (callStatus(call) === "completed") return "live" as const;
   if (call.status === "in_progress" || call.status === "ringing") return "accent" as const;
   return "neutral" as const;
 }
@@ -80,7 +80,7 @@ function callsToCsv(rows: CallLogItem[], meta: ReportMeta): string {
     r.campaign_name ?? r.campaign_id ?? "",
     displayToNumber(r),
     displayFromNumber(r),
-    r.status,
+    callStatusLabel(r),
     r.analysis?.outcome_label ?? "",
     r.start_time_utc ?? r.created_at ?? "",
     r.duration ?? "",
@@ -692,6 +692,10 @@ export function History({ onNotify }: { onNotify: (title: string, note: string) 
           >
             <option value="all">All</option>
             <option value="completed">Completed</option>
+            <option value="no_answer">No answer</option>
+            <option value="voicemail">Voicemail</option>
+            <option value="busy">Busy</option>
+            <option value="cancelled">Cancelled</option>
             <option value="failed">Failed</option>
             <option value="in_progress">In progress</option>
             <option value="ringing">Ringing</option>
@@ -839,7 +843,7 @@ export function History({ onNotify }: { onNotify: (title: string, note: string) 
                 <span className="flex min-w-0 flex-1 flex-col gap-2">
                 <span className="flex flex-wrap items-center gap-1.5">
                   <CallTypeBadge type={c.call_type} />
-                  <Badge tone={statusTone(c)}>{c.status.replace("_", " ")}</Badge>
+                  <Badge tone={statusTone(c)}>{callStatusLabel(c)}</Badge>
                   <CallOutcomeBadge analysis={c.analysis} />
                 </span>
                 <span className="flex items-baseline justify-between gap-3">
@@ -909,7 +913,7 @@ export function History({ onNotify }: { onNotify: (title: string, note: string) 
                       )}
                     </td>
                     <td className="px-2.5 py-3">
-                      <Badge tone={statusTone(c)}>{c.status.replace("_", " ")}</Badge>
+                      <Badge tone={statusTone(c)}>{callStatusLabel(c)}</Badge>
                     </td>
                     <td className="px-2.5 py-3">
                       <CallOutcomeBadge analysis={c.analysis} />
@@ -996,7 +1000,7 @@ function PrintableReport({ calls, meta }: { calls: CallLogItem[]; meta: ReportMe
               <td className="border border-v-line px-2 py-1.5">{c.campaign_name ?? c.campaign_id ?? "—"}</td>
               <td className="whitespace-nowrap border border-v-line px-2 py-1.5">{displayToNumber(c)}</td>
               <td className="whitespace-nowrap border border-v-line px-2 py-1.5">{displayFromNumber(c)}</td>
-              <td className="border border-v-line px-2 py-1.5">{c.status}</td>
+              <td className="border border-v-line px-2 py-1.5">{callStatusLabel(c)}</td>
               <td className="border border-v-line px-2 py-1.5">{formatDateTime(c.start_time_utc ?? c.created_at)}</td>
               <td className="border border-v-line px-2 py-1.5">{formatDuration(c.duration)}</td>
             </tr>

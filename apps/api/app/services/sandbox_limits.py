@@ -176,7 +176,10 @@ def _seconds_today(org_id: str, call_type: dict[str, Any], now: datetime | None 
 
 def _answered_seconds(doc: dict[str, Any], now: datetime) -> float:
     """A shared-number call is billed from when the callee picked up (the
-    carrier bills from answer): a call that only rang costs nothing."""
+    carrier bills from answer): a call that only rang, or that voicemail
+    picked up, costs nothing."""
+    if doc.get("call_response") == "voicemail":
+        return 0.0
     answered = _parse(doc.get("answered_at_utc"))
     if answered is None:
         # No answer stamp (its update failed): fall back to the whole call if

@@ -108,7 +108,8 @@ def clean_turns(turns: list[dict[str, Any]]) -> list[dict[str, str]]:
 
 
 def not_answered(call_response: str | None) -> dict[str, Any]:
-    reason = {"busy": "Line was busy.", "no_answer": "Nobody picked up.", "failed": "The call didn't connect.",
+    reason = {"busy": "Line was busy.", "no_answer": "Nobody picked up.",
+              "voicemail": "The call went to voicemail.", "failed": "The call didn't connect.",
               "cancelled": "The call was cancelled."}.get(str(call_response or ""), "The call wasn't answered.")
     return {
         "outcome": "no_answer",

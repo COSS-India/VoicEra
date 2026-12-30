@@ -258,6 +258,11 @@ def test_shared_calls_bill_from_answer_not_from_dial(client, secure_db):
     assert sandbox_limits.phone_seconds_today("bm1") == pytest.approx(100)
 
 
+def test_shared_calls_that_voicemail_picked_up_cost_nothing(client, secure_db):
+    _shared_log(secure_db, "bm4", answered_after=9, length=60, call_response="voicemail")
+    assert sandbox_limits.phone_seconds_today("bm4") == 0
+
+
 def test_shared_call_without_an_answer_stamp_falls_back_to_its_length(client, secure_db):
     _shared_log(secure_db, "bm2", length=90, call_response="answered")
     assert sandbox_limits.phone_seconds_today("bm2") == pytest.approx(90)

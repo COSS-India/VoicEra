@@ -37,9 +37,11 @@ class SessionContext:
     closing_warning_seconds: float | None = None
     closing_message: str | None = None
     call_recording: CallRecording | None = None
+    # Voicemail picked up, not the person (see voicemail.py).
+    voicemail: bool = False
 
 
-async def finalize_call(org_id: str, call_id: str) -> None:
+async def finalize_call(org_id: str, call_id: str, call_response: str = "answered") -> None:
     try:
         await backend_client.update_call(
             call_id,
@@ -47,10 +49,10 @@ async def finalize_call(org_id: str, call_id: str) -> None:
             {
                 "end_time_utc": datetime.now(timezone.utc).isoformat(),
                 "status": "completed",
-                "call_response": "answered",
+                "call_response": call_response,
             },
         )
-        await backend_client.notify_campaign_call_status(org_id, call_id, "answered")
+        await backend_client.notify_campaign_call_status(org_id, call_id, call_response)
     except Exception:
         logger.warning(
             "Failed to finalize call call_id={}",
@@ -89,7 +91,7 @@ async def _call_end_steps(ctx: SessionContext) -> None:
         call_id = ctx.call_id
 
         async def finalize() -> None:
-            await finalize_call(ctx.org_id, call_id)
+            await finalize_call(ctx.org_id, call_id, "voicemail" if ctx.voicemail else "answered")
 
         steps.append(("finalize_call", finalize))
     # Last, so waiting for the audio never delays the call's status. After the
