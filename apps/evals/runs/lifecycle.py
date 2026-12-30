@@ -1,4 +1,4 @@
-"""Run lifecycle (RN-1): create a run with what it records; ``common.safety`` confirms and limits it."""
+"""Run lifecycle (RN-1): create a run and end it; ``common.safety`` confirms and limits it."""
 
 from __future__ import annotations
 
