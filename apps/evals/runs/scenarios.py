@@ -41,6 +41,8 @@ def load_scenario(path: Path) -> Scenario:
     try:
         return Scenario.model_validate(data)
     except ValidationError as exc:
-        raise ScenarioError(
-            "\n".join(f"{path}: {_field(e, data)}: {e['msg']}" for e in exc.errors())
-        ) from exc
+        lines = (
+            ": ".join(filter(None, (str(path), _field(e, data), e["msg"])))
+            for e in exc.errors()
+        )
+        raise ScenarioError("\n".join(lines)) from exc

@@ -87,3 +87,18 @@ def test_every_schema_error_is_listed(tmp_path: Path) -> None:
         f"{path}: language: Input should be 'mr'",
         f"{path}: brief.crop: Field required",
     ]
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [{"turns": []}, {"caller_mode": "simulated_farmer"}],
+)
+def test_whole_scenario_error_names_file_and_reason(
+    tmp_path: Path, changes: dict[str, Any]
+) -> None:
+    path = _write(tmp_path / "bad.yaml", {**_sample(), **changes})
+    # No single field is at fault, so the message has no empty field slot.
+    assert _error(path) == (
+        f"{path}: Value error, a scripted scenario needs at least one turn and no brief; "
+        "a simulated_farmer scenario needs a brief and no turns"
+    )
