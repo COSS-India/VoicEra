@@ -48,14 +48,14 @@ export function PromptKnowledgeStep({ form, onChange, onOpenLibrary, onNotify }:
   async function rephrase() {
     const original = form.prompt;
     if (original.length > REPHRASE_MAX_CHARS) {
-      onNotify("Prompt too long", `Only prompts up to ${REPHRASE_MAX_CHARS.toLocaleString()} characters can be rephrased.`);
+      onNotify("Prompt too long", `Prompts of up to ${REPHRASE_MAX_CHARS.toLocaleString()} characters can be rephrased.`);
       return;
     }
     setRephrasing(true);
     try {
       const { improved } = await rephraseSystemPrompt(original);
       if (currentPrompt.current !== original) {
-        onNotify("Prompt not rephrased", "You left this step or changed the prompt first, so your text was kept.");
+        onNotify("Rephrase not applied", "The prompt or step changed before the result was ready.");
         return;
       }
       onChange("prompt", improved);

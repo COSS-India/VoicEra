@@ -158,6 +158,7 @@ function AgentCreation() {
             <AgentBasicsStep
               form={form}
               onChange={onChange}
+              languages={catalogs.languages}
               onOpenLibrary={() => setLibraryOpen(true)}
               onNotify={notify}
             />
@@ -172,7 +173,7 @@ function AgentCreation() {
           ) : null}
 
           {currentId === "call-details" && !catalogs.loading ? (
-            <CallDetailsStep form={form} onChange={onChange} />
+            <CallDetailsStep form={form} onChange={onChange} languages={catalogs.languages} onNotify={notify} />
           ) : null}
 
           {currentId === "review" && !catalogs.loading ? (

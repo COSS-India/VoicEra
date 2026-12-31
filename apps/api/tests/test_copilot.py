@@ -16,7 +16,7 @@ import mongomock
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from openai import APIError, APIStatusError, RateLimitError
+from openai import APIError, APIStatusError, APITimeoutError, RateLimitError
 
 from app import database as database_module
 from app.auth import get_current_user
@@ -2740,8 +2740,10 @@ def test_copilot_improve_prompt_endpoint_returns_corrected_text(monkeypatch):
 # ---------------------------------------------------------------------------
 
 
-def _rephrase(monkeypatch, text: str, reply: str, finish_reason: str = "stop", error: Exception | None = None):
-    """POST ``text`` as a system prompt with the model answering ``reply``; the response and the model call."""
+def _post_with_model_reply(
+    monkeypatch, path: str, body: dict[str, Any], reply: str, finish_reason: str = "stop", error: Exception | None = None
+):
+    """POST ``body`` with the model answering ``reply``; the response and the model calls."""
     calls: list[dict[str, Any]] = []
 
     async def create(**kwargs: Any):
@@ -2762,8 +2764,17 @@ def _rephrase(monkeypatch, text: str, reply: str, finish_reason: str = "stop", e
         "org_id": "org-a",
         "role": "admin",
     }
-    response = TestClient(app).post("/api/v1/copilot/improve-prompt", json={"text": text, "kind": "system_prompt"})
-    return response, calls
+    return TestClient(app).post(f"/api/v1/copilot/{path}", json=body), calls
+
+
+def _rephrase(monkeypatch, text: str, *args: Any, **kwargs: Any):
+    body = {"text": text, "kind": "system_prompt"}
+    return _post_with_model_reply(monkeypatch, "improve-prompt", body, *args, **kwargs)
+
+
+def _translate(monkeypatch, texts: list[str], *args: Any, language: str = "hi", **kwargs: Any):
+    body = {"texts": texts, "language": language}
+    return _post_with_model_reply(monkeypatch, "translate-messages", body, *args, **kwargs)
 
 
 def test_rephrase_returns_the_structured_prompt(monkeypatch):
@@ -2780,8 +2791,8 @@ def test_rephrase_returns_the_structured_prompt(monkeypatch):
     ("reply", "finish_reason", "reason"),
     [
         ("# Role\n- You remind", "length", "too long"),
-        ("# Role\n- You remind {{customer_name}}", "content_filter", "didn't finish"),
-        ("  ", "stop", "didn't finish"),
+        ("# Role\n- You remind {{customer_name}}", "content_filter", "incomplete"),
+        ("  ", "stop", "incomplete"),
         ("# Role\n- You remind {{ customer_name }}.", "stop", "variables"),
         ("# Role\n- You remind customers.", "stop", "variables"),
         ("# Role\n- You remind {{customer_name}} about {{due_date}}.", "stop", "variables"),
@@ -2793,13 +2804,103 @@ def test_rephrase_refuses_a_rewrite_that_would_damage_the_prompt(monkeypatch, re
     assert response.status_code == 502 and reason in response.json()["detail"]
 
 
-@pytest.mark.parametrize(("status", "reason"), [(413, "too long"), (500, "unexpected error")])
-def test_rephrase_says_when_the_provider_finds_the_prompt_too_large(monkeypatch, status, reason):
-    provider_response = httpx.Response(status, request=httpx.Request("POST", "https://llm.example"))
-    error = APIStatusError("failed", response=provider_response, body=None)
-    response, _ = _rephrase(monkeypatch, "remind customers", "", error=error)
+_LLM_REQUEST = httpx.Request("POST", "https://llm.example")
+
+
+def _provider_error(status: int, code: str | None = None) -> APIStatusError:
+    error = RateLimitError if status == 429 else APIStatusError
+    return error("failed", response=httpx.Response(status, request=_LLM_REQUEST), body={"code": code})
+
+
+@pytest.mark.parametrize("post", [_rephrase, _translate])
+@pytest.mark.parametrize(
+    ("error", "status", "reason"),
+    [
+        (_provider_error(401, "invalid_api_key"), 502, "rejected the API key"),
+        (_provider_error(429, "insufficient_quota"), 502, "no credit left"),
+        (_provider_error(429, "rate_limit_exceeded"), 429, "again"),
+        (_provider_error(404, "model_not_found"), 502, "access to the required model"),
+        (_provider_error(413), 502, "too long"),
+        (_provider_error(503), 502, "again"),
+        (APITimeoutError(_LLM_REQUEST), 502, "timed out"),
+        (json.JSONDecodeError("bad", "<html>", 0), 502, "invalid response"),
+    ],
+)
+def test_ai_rewrites_say_what_went_wrong_at_the_provider(monkeypatch, post, error, status, reason):
+    text = "remind customers" if post is _rephrase else ["One moment"]
+    response, _ = post(monkeypatch, text, "", error=error)
+
+    assert response.status_code == status and reason in response.json()["detail"]
+
+
+def test_translate_messages_one_for_one(monkeypatch):
+    response, calls = _translate(
+        monkeypatch, ["Hello {{name}},\n how are you?", "One moment"], "नमस्ते {{name}}, आप कैसे हैं?\n\nएक मिनट\n"
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {"translated": ["नमस्ते {{name}}, आप कैसे हैं?", "एक मिनट"]}
+    system, user = calls[0]["messages"]
+    assert "into Hindi" in system["content"] and "{{customer_name}}" in system["content"]
+    assert user["content"] == "Hello {{name}}, how are you?\nOne moment"
+
+
+@pytest.mark.parametrize(
+    ("reply", "finish_reason", "reason"),
+    [
+        ("नमस्ते {{name}}", "stop", "Some messages"),
+        ("नमस्ते\nएक मिनट {{name}}", "stop", "variables"),  # the variable moved to the other message
+        ("ನಮಸ್ಕಾರ {{name}}\n클ಿನಿಕ್", "stop", "not valid"),  # a Korean letter in a Kannada word, as gpt-4o-mini wrote
+        ("नमस्ते {{name}}\nOne moment", "stop", "not valid"),  # one line not translated
+        ("नमस्ते {{name}}\nएक", "length", "too long"),
+    ],
+)
+def test_translate_messages_refuses_a_reply_that_would_lose_something(monkeypatch, reply, finish_reason, reason):
+    response, _ = _translate(monkeypatch, ["Hello {{name}}", "One moment"], reply, finish_reason)
 
     assert response.status_code == 502 and reason in response.json()["detail"]
+
+
+@pytest.mark.parametrize(
+    ("language", "text", "reply", "status"),
+    [
+        ("hi", "Your EMI is due", "आपकी EMI बाकी है", 200),
+        ("hi", "One moment", "ಒಂದು ನಿಮಿಷ", 502),  # another language
+        ("hi", "{{greeting}}", "{{greeting}}", 200),  # nothing to translate
+        ("en", "{{नाम}}, ek minute", "{{नाम}}, one moment", 200),
+        ("en-US", "Ek minute", "एक मिनट", 502),
+        ("brx", "One moment", "बरʼ थाखाय", 200),
+        ("ur", "One moment", "ایک منٹ", 200),
+        ("mni", "One moment", "মিনিট অমা", 200),  # Manipuri has two scripts
+        ("kn", "One moment", "클ಿನಿಕ್", 502),
+    ],
+)
+def test_translate_messages_checks_the_script_of_the_language(monkeypatch, language, text, reply, status):
+    response, _ = _translate(monkeypatch, [text], reply, language=language)
+
+    assert response.status_code == status
+
+
+@pytest.mark.parametrize(
+    ("texts", "language"), [(["Hello"], "multi"), (["Hello"], "xx"), (["  "], "hi"), ([], "hi"), (["a" * 1001], "hi")]
+)
+def test_translate_messages_rejects_bad_input_without_calling_the_model(monkeypatch, texts, language):
+    response, calls = _translate(monkeypatch, texts, "नमस्ते", language=language)
+
+    assert response.status_code == 422 and calls == []
+
+
+def test_a_reply_without_choices_is_not_a_crash(monkeypatch):
+    """OpenRouter answers some errors this way."""
+    async def create(**_: Any):
+        return SimpleNamespace(choices=None)
+
+    client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
+    monkeypatch.setattr(engine, "_resolve_api_key", lambda *_: "test-key")
+    monkeypatch.setattr(engine, "AsyncOpenAI", lambda **_: nullcontext(client))
+
+    with pytest.raises(engine.PromptRewriteError, match="incomplete"):
+        asyncio.run(engine.translate_messages("org-a", ["Hello"], "Hindi"))
 
 
 def test_a_missing_ai_key_is_explained_without_server_settings(monkeypatch, caplog):
@@ -2810,7 +2911,7 @@ def test_a_missing_ai_key_is_explained_without_server_settings(monkeypatch, capl
     with pytest.raises(engine.CopilotConfigurationError) as exc:
         engine._resolve_api_key("org-a", "openai")
 
-    assert str(exc.value) == "This needs your organisation's OpenAI key. An admin can add it under Integrations."
+    assert str(exc.value) == "No OpenAI API key is connected. An admin can add one under Integrations."
     assert "COPILOT_LLM_API_KEY" in caplog.text  # for whoever runs the server
 
 

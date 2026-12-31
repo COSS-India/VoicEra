@@ -43,6 +43,15 @@ export function rephraseSystemPrompt(text: string): Promise<{ improved: string }
   });
 }
 
+/** Translates what an agent says on calls (its greeting or hold phrases) into
+ * `language`, one for one. */
+export function translateMessages(texts: string[], language: string): Promise<{ translated: string[] }> {
+  return apiFetch("/copilot/translate-messages", {
+    method: "POST",
+    body: JSON.stringify({ texts, language }),
+  });
+}
+
 /** Drops stored messages from keepCount onward — called right before
  * resending an edited past message, so the old (now-stale) reply and
  * anything after it don't linger in history or get replayed as context. */

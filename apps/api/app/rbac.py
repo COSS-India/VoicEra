@@ -384,6 +384,7 @@ ROUTE_POLICY: dict[tuple[str, str], str] = {
         (m, f"{_P}/copilot/{path}"): "copilot:use"
         for m, path in (
             ("POST", "chat"), ("POST", "improve-prompt"), ("POST", "attachments"),
+            ("POST", "translate-messages"),
             ("GET", "attachments/{attachment_id}"), ("GET", "conversations"),
             ("GET", "conversations/{conversation_id}"), ("DELETE", "conversations/{conversation_id}"),
             ("POST", "conversations/{conversation_id}/truncate"), ("POST", "agent-drafts/{draft_id}/dismiss"),

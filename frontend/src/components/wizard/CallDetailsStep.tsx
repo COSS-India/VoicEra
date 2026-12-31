@@ -4,11 +4,15 @@ import { Plus, X } from "lucide-react";
 import { Input } from "@/components/ui/Field";
 import { Switch } from "@/components/ui/Switch";
 import { InfoTip } from "@/components/ui/Tooltip";
+import { TranslateButton } from "@/components/wizard/TranslateButton";
+import type { LanguagesMap } from "@/lib/catalog-types";
 import { TIPS, type AgentForm } from "@/lib/wizard-data";
 
 interface CallDetailsStepProps {
   form: AgentForm;
   onChange: <K extends keyof AgentForm>(key: K, value: AgentForm[K]) => void;
+  languages: LanguagesMap;
+  onNotify: (title: string, note: string) => void;
 }
 
 function SectionHeader({ title, subtitle, tip }: { title: string; subtitle: string; tip: string }) {
@@ -84,7 +88,7 @@ function NumberField({
   );
 }
 
-export function CallDetailsStep({ form, onChange }: CallDetailsStepProps) {
+export function CallDetailsStep({ form, onChange, languages, onNotify }: CallDetailsStepProps) {
   function updateHold(index: number, value: string) {
     const next = [...form.holdPhrases];
     next[index] = value;
@@ -154,11 +158,20 @@ export function CallDetailsStep({ form, onChange }: CallDetailsStepProps) {
       </div>
 
       <div className="flex flex-col gap-3 rounded-v-md border border-v-line bg-white p-5">
-        <SectionHeader
-          title="Hold phrases"
-          subtitle="Played back if the agent takes a moment to respond, so the line doesn't feel dead."
-          tip={TIPS.holds}
-        />
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <SectionHeader
+            title="Hold phrases"
+            subtitle="Played back if the agent takes a moment to respond, so the line doesn't feel dead."
+            tip={TIPS.holds}
+          />
+          <TranslateButton
+            texts={form.holdPhrases}
+            primaryLang={form.primaryLang}
+            languages={languages}
+            onChange={(phrases) => onChange("holdPhrases", phrases)}
+            onNotify={onNotify}
+          />
+        </div>
         <div className="flex flex-col gap-2.5">
           {form.holdPhrases.map((phrase, i) => (
             <div key={i} className="flex items-center gap-2">

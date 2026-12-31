@@ -104,6 +104,7 @@ function EditForm({
                 <AgentBasicsStep
                   form={form}
                   onChange={onChange}
+                  languages={catalogs.languages}
                   onOpenLibrary={() => setLibraryOpen(true)}
                   onNotify={onNotify}
                 />
@@ -115,7 +116,9 @@ function EditForm({
 
               {currentId === "delivery" ? <DeliveryStep form={form} catalogs={catalogs} onChange={onChange} /> : null}
 
-              {currentId === "call-details" ? <CallDetailsStep form={form} onChange={onChange} /> : null}
+              {currentId === "call-details" ? (
+                <CallDetailsStep form={form} onChange={onChange} languages={catalogs.languages} onNotify={onNotify} />
+              ) : null}
 
               {currentId === "review" ? (
                 <ReviewStep

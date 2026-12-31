@@ -96,7 +96,7 @@ describe("Rephrase with AI", () => {
     edit("a newer prompt");
     await finish("# Role");
     expect(promptField()).toHaveValue("a newer prompt");
-    expect(onNotify).toHaveBeenCalledWith("Prompt not rephrased", expect.any(String));
+    expect(onNotify).toHaveBeenCalledWith("Rephrase not applied", expect.any(String));
   });
 
   it("leaves the prompt alone and says so when the step closes first", async () => {
@@ -114,7 +114,7 @@ describe("Rephrase with AI", () => {
     unmount();
     await finish("# Role");
     expect(onChange).not.toHaveBeenCalled();
-    expect(onNotify).toHaveBeenCalledWith("Prompt not rephrased", expect.any(String));
+    expect(onNotify).toHaveBeenCalledWith("Rephrase not applied", expect.any(String));
   });
 
   it("needs a prompt, and one that isn't too long", async () => {

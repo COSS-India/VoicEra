@@ -1424,6 +1424,19 @@ class CopilotImprovePromptResponse(BaseModel):
     improved: str
 
 
+class CopilotTranslateMessagesRequest(BaseModel):
+    """Messages an agent says on calls, to translate into its primary language."""
+
+    texts: list[Annotated[str, Field(max_length=1000, pattern=r"\S")]] = Field(min_length=1, max_length=20)
+    language: str = Field(description="A language id from apps/providers/languages.py, e.g. 'hi'.")
+
+
+class CopilotTranslateMessagesResponse(BaseModel):
+    """The translations, in the order the messages were sent."""
+
+    translated: list[str]
+
+
 class CopilotToolCallRecord(BaseModel):
     """Record of one tool invocation made while answering a turn."""
 

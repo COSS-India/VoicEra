@@ -32,6 +32,8 @@ from app.models.schemas import (
     CopilotConversationTruncateResponse,
     CopilotImprovePromptRequest,
     CopilotImprovePromptResponse,
+    CopilotTranslateMessagesRequest,
+    CopilotTranslateMessagesResponse,
     CopilotVoiceSessionBundle,
     CopilotVoiceSessionCreateResponse,
     CopilotVoiceToolExecuteRequest,
@@ -54,10 +56,12 @@ from app.services.copilot.engine import (
     improve_prompt_text,
     rephrase_system_prompt,
     run_copilot_turn,
+    translate_messages,
 )
 from openai import APIError, RateLimitError
 from app.services.copilot.voice import build_copilot_voice_agent, copilot_voice_tool_names
 from app.storage.object_storage import ObjectStorage
+from apps.providers.languages import LANGUAGES
 
 _ALLOWED_IMAGE_TYPES = {"image/png", "image/jpeg", "image/webp", "image/gif"}
 # Browsers report a CSV's type inconsistently (text/csv, application/vnd.ms-excel,
@@ -130,14 +134,46 @@ async def copilot_improve_prompt(
     except RateLimitError as exc:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="The model provider is rate-limiting requests — try again shortly.",
+            detail="The AI service is receiving too many requests. Please try again in a minute.",
         ) from exc
     except APIError as exc:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail="The model provider had an unexpected error — try again.",
+            detail="The AI service is currently unavailable. Please try again.",
         ) from exc
     return CopilotImprovePromptResponse(improved=improved)
+
+
+@router.post("/translate-messages", response_model=CopilotTranslateMessagesResponse)
+async def copilot_translate_messages(
+    body: CopilotTranslateMessagesRequest,
+    current_user: dict[str, Any] = Depends(get_current_user),
+) -> CopilotTranslateMessagesResponse:
+    """Translate an agent's greeting or hold messages into its primary language."""
+    org_id = _require_active_org(current_user)
+    language = LANGUAGES.get(body.language)
+    if language is None or body.language == "multi":
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Select a primary language first.",
+        )
+    try:
+        translated = await translate_messages(org_id, body.texts, language)
+    except CopilotConfigurationError as exc:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
+    except PromptRewriteError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+    except RateLimitError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="The AI service is receiving too many requests. Please try again in a minute.",
+        ) from exc
+    except APIError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="The AI service is currently unavailable. Please try again.",
+        ) from exc
+    return CopilotTranslateMessagesResponse(translated=translated)
 
 
 @router.post("/attachments", response_model=CopilotAttachmentUploadResponse, status_code=status.HTTP_201_CREATED)

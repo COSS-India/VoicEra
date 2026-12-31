@@ -4,14 +4,18 @@ import { Input } from "@/components/ui/Field";
 import { Switch } from "@/components/ui/Switch";
 import { InfoTip } from "@/components/ui/Tooltip";
 import { PromptEditor } from "@/components/wizard/PromptEditor";
+import { TranslateButton } from "@/components/wizard/TranslateButton";
+import type { LanguagesMap } from "@/lib/catalog-types";
 import { AGENT_NAME_MAX_LENGTH, TIPS, type AgentForm } from "@/lib/wizard-data";
 
 interface NameStepProps {
   form: AgentForm;
   onChange: <K extends keyof AgentForm>(key: K, value: AgentForm[K]) => void;
+  languages: LanguagesMap;
+  onNotify: (title: string, note: string) => void;
 }
 
-export function NameStep({ form, onChange }: NameStepProps) {
+export function NameStep({ form, onChange, languages, onNotify }: NameStepProps) {
   const hasGreeting = Boolean(form.welcome.trim());
 
   return (
@@ -36,10 +40,20 @@ export function NameStep({ form, onChange }: NameStepProps) {
           />
         </label>
 
-        <label className="flex flex-col gap-1.5 text-[13px] font-semibold">
-          <span className="flex items-center gap-1.5">
-            Greeting message
-            <InfoTip text={TIPS.welcome} />
+        {/* Not a <label>: a click on its text would press the Translate button. */}
+        <div className="flex flex-col gap-1.5 text-[13px] font-semibold">
+          <span className="flex flex-wrap items-center justify-between gap-2">
+            <span className="flex items-center gap-1.5">
+              Greeting message
+              <InfoTip text={TIPS.welcome} />
+            </span>
+            <TranslateButton
+              texts={[form.welcome]}
+              primaryLang={form.primaryLang}
+              languages={languages}
+              onChange={([welcome]) => onChange("welcome", welcome)}
+              onNotify={onNotify}
+            />
           </span>
           <div data-tour="greeting-input">
             <PromptEditor
@@ -51,7 +65,7 @@ export function NameStep({ form, onChange }: NameStepProps) {
               singleLine
             />
           </div>
-        </label>
+        </div>
       </div>
 
       <label className={`flex items-center gap-3 rounded-v-md border border-v-line bg-white p-4 ${hasGreeting ? "cursor-pointer" : ""}`}>

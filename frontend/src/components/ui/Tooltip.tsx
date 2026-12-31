@@ -9,6 +9,7 @@ export function Tooltip({
   className = "",
   side = "bottom",
   openOnTap = false,
+  delayed = false,
 }: {
   text: string;
   children: React.ReactNode;
@@ -23,6 +24,9 @@ export function Tooltip({
   /** A tap or click on the trigger toggles the tooltip, for touch screens
    * where there is no hover. A tap elsewhere or Escape closes it. */
   openOnTap?: boolean;
+  /** Fades in after a short rest on the trigger and closes on a click, for a
+   * button that is clear without it. */
+  delayed?: boolean;
 }) {
   const [hover, setHover] = useState(false);
   const [focused, setFocused] = useState(false);
@@ -81,7 +85,12 @@ export function Tooltip({
               e.preventDefault();
               setPinned((v) => !v);
             }
-          : undefined
+          : delayed
+            ? () => {
+                setHover(false);
+                setFocused(false);
+              }
+            : undefined
       }
     >
       {children}
@@ -91,7 +100,7 @@ export function Tooltip({
           role="tooltip"
           className={`animate-v-rise absolute left-1/2 z-50 w-max max-w-[min(16rem,calc(100vw-16px))] -translate-x-1/2 rounded-v-sm border border-v-line bg-white px-3 py-2 font-sans text-xs font-normal normal-case leading-relaxed tracking-normal text-v-fg shadow-[0_12px_34px_rgba(11,11,12,.16)] ${
             side === "top" ? "bottom-[calc(100%+8px)]" : "top-[calc(100%+8px)]"
-          }`}
+          } ${delayed ? "[animation-delay:600ms]" : ""}`}
         >
           {text}
         </span>
