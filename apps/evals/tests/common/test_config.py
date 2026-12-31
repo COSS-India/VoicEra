@@ -104,6 +104,22 @@ def test_committed_files_load() -> None:
         ),
         (
             "thresholds.yaml",
+            "  give_up_interrupting_s: 10.0",
+            "  give_up_interrupting_s: 0.5",
+        ),
+        (
+            "thresholds.yaml",
+            "  give_up_interrupting_s: 10.0",
+            "  give_up_interrupting_s: 61",
+        ),
+        (
+            "thresholds.yaml",
+            "  give_up_interrupting_s: 10.0",
+            "  give_up_interrupting_s: maybe",
+        ),
+        ("thresholds.yaml", "  give_up_interrupting_s: 10.0", ""),
+        (
+            "thresholds.yaml",
             "  bot_speech_confidence: 0.7",
             "  bot_speech_confidence: 0.09",
         ),
@@ -177,6 +193,10 @@ def test_committed_files_load() -> None:
         "missing-turn-model",
         "caller-turn-check-too-low",
         "caller-turn-check-too-high",
+        "caller-give-up-too-low",
+        "caller-give-up-too-high",
+        "caller-give-up-not-float",
+        "missing-give-up",
         "caller-confidence-too-low",
         "caller-confidence-too-high",
         "caller-min-speech-too-low",
@@ -377,6 +397,7 @@ def test_committed_caller_settings() -> None:
     assert caller.follow_bot_messages is True
     assert caller.use_turn_model is True
     assert caller.turn_check_after_s == 0.4
+    assert caller.give_up_interrupting_s == 10.0
     assert caller.bot_speech_confidence == 0.7
     assert caller.bot_min_speech_s == 0.1
     assert caller.wait_for_last_answer is True
@@ -388,18 +409,19 @@ def test_committed_caller_settings() -> None:
 
 @pytest.mark.parametrize(
     "bounds",
-    [(0.2, 0.2, 0.1, 0.0, 0.5), (5.0, 2.0, 1.0, 1.0, 60.0)],
+    [(0.2, 0.2, 1.0, 0.1, 0.0, 0.5), (5.0, 2.0, 60.0, 1.0, 1.0, 60.0)],
     ids=["min", "max"],
 )
 def test_caller_settings_accepts_limits(
-    bounds: tuple[float, float, float, float, float],
+    bounds: tuple[float, float, float, float, float, float],
 ) -> None:
-    gap, turn_check, confidence, min_speech, hello_silence = bounds
+    gap, turn_check, give_up, confidence, min_speech, hello_silence = bounds
     settings = CallerSettings(
         bot_stop_gap_s=gap,
         follow_bot_messages=True,
         use_turn_model=True,
         turn_check_after_s=turn_check,
+        give_up_interrupting_s=give_up,
         bot_speech_confidence=confidence,
         bot_min_speech_s=min_speech,
         wait_for_last_answer=True,
@@ -412,6 +434,7 @@ def test_caller_settings_accepts_limits(
     assert settings.follow_bot_messages is True
     assert settings.use_turn_model is True
     assert settings.turn_check_after_s == turn_check
+    assert settings.give_up_interrupting_s == give_up
     assert settings.bot_speech_confidence == confidence
     assert settings.bot_min_speech_s == min_speech
     assert settings.wait_for_last_answer is True
@@ -426,6 +449,7 @@ def test_caller_settings_schema_has_form_metadata() -> None:
     bounds = {
         "bot_stop_gap_s": (0.2, 5.0),
         "turn_check_after_s": (0.2, 2.0),
+        "give_up_interrupting_s": (1.0, 60.0),
         "bot_speech_confidence": (0.1, 1.0),
         "bot_min_speech_s": (0.0, 1.0),
         "hello_after_silence_s": (0.5, 60.0),

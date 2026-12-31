@@ -35,6 +35,7 @@ def _settings(
         follow_bot_messages=follow,
         use_turn_model=True,
         turn_check_after_s=0.4,
+        give_up_interrupting_s=10.0,
         bot_speech_confidence=confidence,
         bot_min_speech_s=min_speech,
         wait_for_last_answer=True,
@@ -441,7 +442,7 @@ def test_interruption_trims_buffered_speech(update_before: bool) -> None:
     speech.update()
     assert len(speech.utterances) == 1
     assert speech.utterances[0].end == pytest.approx(4.0, abs=TOL)
-    assert speech.stopped(now=4.9, asked_from=0.0, asked_to=0.0)
+    assert not speech.stopped(now=4.9, asked_from=0.0, asked_to=0.0)
 
 
 def test_reply_after_interruption_starts_new_utterance() -> None:

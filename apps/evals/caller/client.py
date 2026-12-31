@@ -32,6 +32,10 @@ class CallClosed(Exception):
     """Audio was sent after the connection closed."""
 
 
+class CannotPlayLine(Exception):
+    """A scripted line can no longer start when the script asks for it."""
+
+
 def split_frames(pcm: bytes) -> list[bytes]:
     """PCM16 mono cut into 512-sample frames; the last one is padded with silence."""
     return [

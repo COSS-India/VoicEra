@@ -9,6 +9,7 @@ caller: # TC-4: how the scripted caller listens; starting values, check on stagi
   follow_bot_messages: true # use the agent's own "started/stopped speaking" messages, as VoicEra does
   use_turn_model: true # no messages: ask the same model VoicEra uses for callers; it often mistakes an agent's pause for the end
   turn_check_after_s: 0.4 # quiet time before asking it, as in VoicEra
+  give_up_interrupting_s: 10.0 # quiet time after a too-short answer before a planned interruption is given up; the slowest agent reply seen took 7.3 s
   bot_speech_confidence: 0.7 # Pipecat's default for its speech detector
   bot_min_speech_s: 0.1 # shorter voice-like sounds are ignored
   wait_for_last_answer: true # after the last line, hear the answer before hanging up

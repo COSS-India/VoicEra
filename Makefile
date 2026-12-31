@@ -19,7 +19,7 @@ MS_COMPOSE = $(COMPOSE) $$(sh $(MS_DIR)/compose-files.sh) --project-directory $(
         ms-setup ms-up ms-down ms-logs ms-ps \
         down-all \
         test test-providers test-api test-runtime test-model-server lint \
-        evals-setup evals-test evals-smoke evals-target-local evals-target-staging
+        evals-setup evals-test evals-smoke evals-demo evals-target-local evals-target-staging
 
 # ---------------------------------------------------------------- application
 # Object storage is selected via STORAGE_PROVIDER (s3|minio|rustfs|seaweedfs|ceph):
@@ -73,6 +73,7 @@ PYTHON          ?= $(HOME)/.venvs/evals/bin/python
 API_PYTHON      ?= $(HOME)/.venvs/api/bin/python
 STAGING_URL     ?= https://staging.voicera.world
 CALL_ID         ?=
+CASE            ?=
 AGENT_ID        ?=
 EVALS_RUN        = PYTHONPATH=. $(PYTHON)
 EVALS_CHECK      = @command -v $(PYTHON) >/dev/null || { echo "No Python at $(PYTHON). Run: make evals-setup (or pass PYTHON=...)"; exit 1; }
@@ -94,6 +95,10 @@ evals-test:  ## Evals + API tests and schema check (PYTHON=, API_PYTHON=)
 evals-smoke:  ## Evals smoke checks: contracts, config, target client (no network)
 	$(EVALS_CHECK)
 	$(EVALS_RUN) apps/evals/tools/smoke.py
+
+evals-demo:  ## Demo calls with a fake agent: free, offline (CASE=normal|talk-over|ignored|too-short)
+	$(EVALS_CHECK)
+	LOGURU_LEVEL=ERROR $(EVALS_RUN) apps/evals/tools/demo.py "$(CASE)"
 
 evals-target-local:  ## TargetClient against the local stack (CALL_ID=, AGENT_ID= optional)
 	$(EVALS_CHECK)

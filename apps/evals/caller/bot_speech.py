@@ -24,6 +24,7 @@ class Utterance:
 
     start: float
     end: float
+    cut: bool = False  # interrupted, so never a full answer
 
 
 def load_vad(rate: int) -> SileroVADAnalyzer:
@@ -82,14 +83,28 @@ class BotSpeech:
         # Set by an interruption; the next speech is a new utterance.
         self._split = False
         self._run_start: float | None = None
+        self._spoke_at = 0.0  # when our latest line started
         self.utterances: list[Utterance] = []
         """Detected agent utterances in play time."""
+
+    def _new_since_our_line(self) -> bool:
+        """Return whether the agent says it started again after the speech we talked over."""
+        kind, at = self._recorder.bot_said or ("", 0.0)
+        last = self.utterances[-1]
+        return (
+            self._settings.follow_bot_messages
+            and kind == BOT_STARTED
+            and last.start < self._spoke_at
+            # Speech is measured in whole detector windows.
+            and last.end <= at + self._window / self._recorder.rate
+        )
 
     def _continues(self, start: float) -> bool:
         return (
             not self._split
             and bool(self.utterances)
             and start - self.utterances[-1].end < self._settings.bot_stop_gap_s
+            and not self._new_since_our_line()
         )
 
     def _heard(self, start: float, end: float) -> None:
@@ -130,6 +145,8 @@ class BotSpeech:
             self.utterances.pop()
         if self.utterances and self.utterances[-1].end > cut_s:
             self.utterances[-1].end = cut_s
+        if self.utterances:
+            self.utterances[-1].cut = True
         self._read = byte_pos
         self._run_start = None
         self._split = True
@@ -145,6 +162,7 @@ class BotSpeech:
 
     def we_spoke(self, t: float) -> None:
         """Note that our line started at ``t``; if the agent was quiet, its next speech is new."""
+        self._spoke_at = t
         if self.utterances and t - self.utterances[-1].end > _DETECTION_DELAY_S:
             self._split = True
 
@@ -197,19 +215,36 @@ class BotSpeech:
         # An agent may send nothing while it pauses.
         return self._recorder.bot_audio(first)[:size].ljust(size, b"\x00")
 
+    def _answer(
+        self, now: float, asked_from: float, asked_to: float
+    ) -> Utterance | None:
+        u = self.current(now)
+        if u is None or u.cut:
+            return None
+        return u if u.start >= asked_from and u.end > asked_to else None
+
     def stopped(self, now: float, *, asked_from: float, asked_to: float) -> bool:
         """Return whether an answer to our line has finished.
 
-        ``asked_from`` and ``asked_to`` are when our line started and ended;
-        speech begun before our line is not an answer to it, and a reply cut
-        short by our line is not either. The messages only decide when we
-        speak, never a result.
+        ``asked_from`` and ``asked_to`` are when our line started and ended.
+        Speech begun before our line, speech that ended during it, and a reply
+        the agent broke off are not answers to it. The messages only decide when
+        we speak, never a result.
         """
         u = self.current(now)
+        if u is None or not self._finished(u, now):
+            return False
+        # Finished speech that is no answer to our line must not join the answer
+        # that follows.
+        self._split = True
+        return self._answer(now, asked_from, asked_to) is not None
+
+    def answer_over(self, now: float, *, asked_from: float, asked_to: float) -> bool:
+        """Return whether an answer to our line is over, too late to interrupt it."""
+        u = self._answer(now, asked_from, asked_to)
         return (
             u is not None
-            and u.start >= asked_from
-            and u.end > asked_to
+            and now - u.end >= self._settings.give_up_interrupting_s
             and self._finished(u, now)
         )
 
