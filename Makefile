@@ -19,7 +19,7 @@ MS_COMPOSE = $(COMPOSE) $$(sh $(MS_DIR)/compose-files.sh) --project-directory $(
         ms-setup ms-up ms-down ms-logs ms-ps \
         down-all \
         test test-providers test-api test-runtime test-model-server lint \
-        evals-setup evals-test evals-smoke evals-demo evals-target-local evals-target-staging
+        evals-setup evals-test evals-smoke evals-demo evals-noise evals-target-local evals-target-staging
 
 # ---------------------------------------------------------------- application
 # Object storage is selected via STORAGE_PROVIDER (s3|minio|rustfs|seaweedfs|ceph):
@@ -99,6 +99,10 @@ evals-smoke:  ## Evals smoke checks: contracts, config, target client (no networ
 evals-demo:  ## Demo calls with a fake agent: free, offline (CASE=normal|talk-over|ignored|too-short)
 	$(EVALS_CHECK)
 	LOGURU_LEVEL=ERROR $(EVALS_RUN) apps/evals/tools/demo.py "$(CASE)"
+
+evals-noise:  ## Download the field-noise clips and check them (about 25 MB)
+	$(EVALS_CHECK)
+	$(EVALS_RUN) apps/evals/tools/fetch_noise.py
 
 evals-target-local:  ## TargetClient against the local stack (CALL_ID=, AGENT_ID= optional)
 	$(EVALS_CHECK)

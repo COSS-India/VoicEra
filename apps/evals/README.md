@@ -50,6 +50,7 @@ From the repo root:
 - `make evals-test` runs the evals and API tests and the schema check.
 - `make evals-smoke` runs smoke checks for contracts, config and the target client (no network).
 - `make evals-demo` runs offline demo calls against the mock agent (optional `CASE=normal|talk-over|ignored|too-short`).
+- `make evals-noise` downloads the field-noise clips from `assets/manifest.yaml` and checks their checksums.
 - `make evals-target-local` runs `TargetClient` against the local stack.
 - `make evals-target-staging` runs `TargetClient` against staging.
 

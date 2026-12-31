@@ -1,3 +1,6 @@
 # The root .gitignore ignores every fixtures/ folder. Evals' fixtures are
 # synthetic test data that the workstreams code against, so they are committed.
 !fixtures/
+
+# Downloaded field-noise clips (fetched by `make evals-noise`, never committed).
+assets/noise/
