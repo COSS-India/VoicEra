@@ -9,7 +9,7 @@ import pytest
 from pipecat.frames.frames import InputAudioRawFrame, InterruptionFrame
 
 from apps.evals.calibration.mock_target import MockBehaviour, MockTarget, tone
-from apps.evals.caller.bot_speech import BotSpeech, Utterance
+from apps.evals.caller.bot_speech import BotSpeech, Utterance, load_vad
 from apps.evals.caller.client import CallConnection, split_frames
 from apps.evals.caller.recorder import Recorder
 from apps.evals.common.config import CallerSettings, load_config
@@ -550,3 +550,45 @@ def test_quiet_for_non_positive_while_burst_still_playing() -> None:
     _feed(rec, voice(4.0), at=0.0, step=0.0)
     speech.update()
     assert speech.quiet_for(1.0, since=0.0) <= 0.0
+
+
+def test_short_reply_after_long_silence_is_heard() -> None:
+    # Long digital silence used to dull Silero, so a one-word reply could be missed.
+    missed: list[float] = []
+    for step in range(4, 33):
+        gap = step / 4
+        rec = Recorder(rate=RATE, start=START)
+        speech = BotSpeech(rec, _settings())
+        _feed(rec, voice(0.6), at=0.0)
+        speech.update()
+        _feed(rec, voice(0.6), at=0.6 + gap)
+        speech.update()
+        if (
+            len(speech.utterances) != 2
+            or abs(speech.utterances[1].start - (0.6 + gap)) > TOL
+        ):
+            missed.append(gap)
+    assert missed == []
+
+
+def test_digital_silence_is_not_sent_to_the_detector(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    vad = load_vad(RATE)
+    original = vad.voice_confidence
+    seen: list[bytes] = []
+
+    def record(window: bytes) -> float:
+        seen.append(window)
+        return original(window)
+
+    monkeypatch.setattr(vad, "voice_confidence", record)
+    rec = Recorder(rate=RATE, start=START)
+    speech = BotSpeech(rec, _settings(), vad=vad)
+    _feed(rec, voice(0.4), at=0.0)
+    _feed(rec, voice(0.4), at=5.0)
+    speech.update()
+
+    assert seen
+    assert all(any(window) for window in seen)
+    assert len(speech.utterances) == 2

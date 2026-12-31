@@ -30,6 +30,11 @@ def load_vad(rate: int) -> SileroVADAnalyzer:
 
 def is_speech(vad: SileroVADAnalyzer, window: bytes, confidence: float) -> bool:
     """Return whether ``window`` has speech at or above ``confidence``."""
+    # The bot track is padded with digital silence while the agent says nothing;
+    # feeding it all through Silero when the agent speaks again stalls parallel
+    # calls and dulls Silero, causing one-word replies to be missed.
+    if not any(window):
+        return False
     raw = vad.voice_confidence(window)
     # Pipecat returns plain 0 (not a numpy value) after swallowing an exception;
     # raise so the call is marked as our fault rather than the agent's silence.

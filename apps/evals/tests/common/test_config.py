@@ -78,8 +78,8 @@ def test_committed_files_load() -> None:
         ("limits.yaml", "target_api:", "target_api_x:"),
         ("limits.yaml", "  timeout_s: 10", "  timeout_s: 10\n  bogus: 1"),
         ("limits.yaml", "[0.5, 1, 2]", "[0.5, 0, 2]"),
-        ("thresholds.yaml", "  bot_stop_gap_s: 1.5", "  bot_stop_gap_s: 0.19"),
-        ("thresholds.yaml", "  bot_stop_gap_s: 1.5", "  bot_stop_gap_s: 2.1"),
+        ("thresholds.yaml", "  bot_stop_gap_s: 2.0", "  bot_stop_gap_s: 0.19"),
+        ("thresholds.yaml", "  bot_stop_gap_s: 2.0", "  bot_stop_gap_s: 2.1"),
         (
             "thresholds.yaml",
             "  bot_speech_confidence: 0.7",
@@ -102,10 +102,10 @@ def test_committed_files_load() -> None:
         ),
         (
             "thresholds.yaml",
-            "  bot_stop_gap_s: 1.5",
-            "  bot_stop_gap_s: 1.5\n  bogus: 1",
+            "  bot_stop_gap_s: 2.0",
+            "  bot_stop_gap_s: 2.0\n  bogus: 1",
         ),
-        ("thresholds.yaml", "  bot_stop_gap_s: 1.5", ""),
+        ("thresholds.yaml", "  bot_stop_gap_s: 2.0", ""),
         (
             "thresholds.yaml",
             "  wait_for_last_answer: true",
@@ -345,7 +345,7 @@ def test_run_versions_fit_in_a_run(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_committed_caller_settings() -> None:
     caller = load_config().thresholds.caller
-    assert caller.bot_stop_gap_s == 1.5
+    assert caller.bot_stop_gap_s == 2.0
     assert caller.bot_speech_confidence == 0.7
     assert caller.bot_min_speech_s == 0.1
     assert caller.wait_for_last_answer is True
