@@ -90,6 +90,8 @@ export interface DemoSources {
     preview: DemoCardRow[];
     /** Every card for the sector, in sheet order. */
     items?: DemoCardRow[];
+    /** The cards that suit the use case, best first; empty when all of them do. */
+    suggested?: string[];
   };
   flows: { flow_id: string; name: string }[];
   record: { record_id: string; person: string; details: string; date_or_ref: string } | null;

@@ -297,35 +297,49 @@ function DocGlyph({ kind, label, muted = false }: { kind: string; label?: string
   );
 }
 
+/** The tab of documents that suit the use case; the others are named after a type. */
+const SUGGESTED = "suggested";
+
 /** The sector's built-in knowledge as a grid of documents: all in by default,
- * tap one to leave it out. Tabs filter by kind (Benefit, FAQ, Service…), a search box
- * narrows them, and Select all / Deselect all act on what's showing. */
+ * tap one to leave it out. It opens on the ones suggested for the use case. Tabs
+ * filter by kind (Benefit, FAQ, Service…), a search box narrows them, and
+ * Select all / Deselect all act on what's showing. */
 function TopicChips({
   cards,
+  suggestedIds,
   excluded,
   collapsed,
   onExcluded,
 }: {
   cards: DemoCardRow[];
+  suggestedIds: string[];
   excluded: string[];
   collapsed: boolean;
   onExcluded: (ids: string[]) => void;
 }) {
   const [open, setOpen] = useState(!collapsed);
   const [all, setAll] = useState(false);
-  const [kind, setKind] = useState<string>("all");
+  const suggested = suggestedIds.flatMap((id) => cards.find((c) => c.card_id === id) ?? []);
+  const hasSuggested = suggested.length > 0 && suggested.length < cards.length;
+  const [kind, setKind] = useState<string>(hasSuggested ? SUGGESTED : "all");
   const [query, setQuery] = useState("");
+  const search = (text: string) => {
+    if (!query && kind === SUGGESTED) setKind("all"); // a search starts from every document
+    setQuery(text);
+  };
   const toggle = (id: string) => onExcluded(excluded.includes(id) ? excluded.filter((x) => x !== id) : [...excluded, id]);
   const kinds = Array.from(new Set(cards.map((c) => c.type))).map((t) => ({ type: t, count: cards.filter((c) => c.type === t).length }));
   const q = query.trim().toLowerCase();
-  const visible = cards.filter((c) => (kind === "all" || c.type === kind) && (!q || c.title.toLowerCase().includes(q)));
-  const narrowed = kind !== "all" || Boolean(q);
+  const inTab = kind === SUGGESTED ? suggested : cards.filter((c) => kind === "all" || c.type === kind);
+  const visible = inTab.filter((c) => !q || c.title.toLowerCase().includes(q));
+  const narrowed = (kind !== "all" && kind !== SUGGESTED) || Boolean(q);
   const shown = all || narrowed ? visible : visible.slice(0, FIRST_TOPICS);
   const visibleIds = visible.map((c) => c.card_id);
   const allOn = visibleIds.every((id) => !excluded.includes(id));
   const allOff = visibleIds.every((id) => excluded.includes(id));
   const selected = cards.filter((c) => !excluded.includes(c.card_id)).length;
-  const scope = narrowed ? (kind !== "all" && !q ? plural(kind).toLowerCase() : "shown") : "";
+  const scope = q ? "shown" : kind === SUGGESTED ? SUGGESTED : narrowed ? plural(kind).toLowerCase() : "";
+  const othersUsed = selected - suggested.filter((c) => !excluded.includes(c.card_id)).length;
 
   if (!open) {
     return (
@@ -355,18 +369,19 @@ function TopicChips({
   return (
     <div className="flex flex-col gap-3.5">
       <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
-        <div role="tablist" aria-label="Filter documents by kind" className="scrollbar-hide -mx-1 flex gap-1 overflow-x-auto px-1">
+        <div role="tablist" aria-label="Filter documents by kind" className="scrollbar-hide -mx-1 flex gap-1 overflow-x-auto px-1 sm:flex-wrap">
+          {hasSuggested ? tab(SUGGESTED, "Suggested", suggested.length) : null}
           {tab("all", "All", cards.length)}
           {kinds.length > 1 ? kinds.map((k) => tab(k.type, plural(k.type), k.count)) : null}
         </div>
         {cards.length > FIRST_TOPICS ? (
-          <label className="relative block sm:w-[200px]">
+          <label className="relative block sm:w-[200px] sm:shrink-0">
             <span className="sr-only">Search documents</span>
             <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-v-muted" strokeWidth={2} />
             <input
               type="search"
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={(e) => search(e.target.value)}
               placeholder="Search documents"
               className="h-8 w-full rounded-full border border-v-line bg-white pl-8 pr-3 text-[13px] outline-none transition-colors placeholder:text-v-dim focus:border-v-accent"
             />
@@ -449,21 +464,24 @@ function TopicChips({
       )}
 
       <div className="flex flex-wrap items-center justify-between gap-3 text-[12.5px] text-v-muted">
-        {!narrowed && cards.length > FIRST_TOPICS ? (
+        {!narrowed && visible.length > FIRST_TOPICS ? (
           <button type="button" onClick={() => setAll((v) => !v)} className="font-semibold text-v-accent hover:text-v-accent-deep">
-            {all ? "Show fewer" : `Show all ${cards.length} documents`}
+            {all ? "Show fewer" : `Show all ${visible.length} ${kind === SUGGESTED ? "suggested " : ""}documents`}
           </button>
-        ) : (
-          <span />
-        )}
+        ) : null}
+        {kind === SUGGESTED && !q && othersUsed > 0 ? (
+          <span>
+            Suggested for this use case. The agent also uses {othersUsed} other {othersUsed === 1 ? "document" : "documents"}, listed under All.
+          </span>
+        ) : null}
       </div>
     </div>
   );
 }
 
-/** What the agent answers from: the sector's built-in knowledge base (on by
- * default, shown as documents) and, optionally, the visitor's own document or
- * website link (kept for the session only). */
+/** What the agent answers from: the visitor's own documents or website links
+ * (optional, kept for the session only), then the sector's built-in knowledge
+ * base (on by default, shown as documents). */
 function KnowledgePanel({
   sector,
   sources,
@@ -511,29 +529,6 @@ function KnowledgePanel({
 
   return (
     <div className="flex flex-col gap-6">
-      {/* Built-in knowledge base */}
-      <section aria-label="Built-in knowledge base" className={`rounded-v-xl border bg-white transition-colors ${setup.sampleKnowledge ? "border-v-line" : "border-dashed border-v-line-strong"}`}>
-        <div className="flex items-start gap-3.5 px-5 py-4">
-          <span className={`flex size-10 shrink-0 items-center justify-center rounded-[11px] ${setup.sampleKnowledge ? "bg-v-accent text-white" : "bg-v-soft text-v-muted"}`}>
-            <Library className="size-[18px]" strokeWidth={1.9} />
-          </span>
-          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span className="text-[16px] font-semibold">Built-in knowledge base</span>
-            <span className="text-[13.5px] text-v-muted-2">
-              {setup.sampleKnowledge
-                ? `${kept} of ${sources.cards.count} ${sources.cards.count === 1 ? "document" : "documents"} for ${sector.name}${flows ? ` · ${flows} question ${flows === 1 ? "flow" : "flows"}` : ""}`
-                : `Off · the agent answers only from what you add below`}
-            </span>
-          </span>
-          <Switch on={setup.sampleKnowledge} onChange={(on) => onSetup({ sampleKnowledge: on })} label="Use the built-in knowledge base" />
-        </div>
-        {setup.sampleKnowledge && rows.length ? (
-          <div className="border-t border-v-line px-5 py-4">
-            <TopicChips cards={rows} excluded={setup.excludedCards} collapsed={Boolean(compact)} onExcluded={(excludedCards) => onSetup({ excludedCards })} />
-          </div>
-        ) : null}
-      </section>
-
       {/* The visitor's own knowledge */}
       <section aria-label="Add your own knowledge" className="flex flex-col gap-3">
         <div className="flex items-baseline justify-between gap-3">
@@ -640,11 +635,35 @@ function KnowledgePanel({
             })}
           </ul>
         ) : null}
-        <p className="m-0 text-[12.5px] text-v-muted">Used for this test only, then deleted. Only verified and partly verified documents are loaded.</p>
+        <p className="m-0 text-[12.5px] text-v-muted">Used for this test only, then deleted.</p>
+      </section>
+
+      {/* Built-in knowledge base */}
+      <section aria-label="Built-in knowledge base" className={`rounded-v-xl border bg-white transition-colors ${setup.sampleKnowledge ? "border-v-line" : "border-dashed border-v-line-strong"}`}>
+        <div className="flex items-start gap-3.5 px-5 py-4">
+          <span className={`flex size-10 shrink-0 items-center justify-center rounded-[11px] ${setup.sampleKnowledge ? "bg-v-accent text-white" : "bg-v-soft text-v-muted"}`}>
+            <Library className="size-[18px]" strokeWidth={1.9} />
+          </span>
+          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span className="text-[16px] font-semibold">Built-in knowledge base</span>
+            <span className="text-[13.5px] text-v-muted-2">
+              {setup.sampleKnowledge
+                ? `${kept} of ${sources.cards.count} ${sources.cards.count === 1 ? "document" : "documents"} for ${sector.name}${flows ? ` · ${flows} question ${flows === 1 ? "flow" : "flows"}` : ""}`
+                : `Off · the agent answers only from what you add above`}
+            </span>
+          </span>
+          <Switch on={setup.sampleKnowledge} onChange={(on) => onSetup({ sampleKnowledge: on })} label="Use the built-in knowledge base" />
+        </div>
+        {setup.sampleKnowledge && rows.length ? (
+          <div className="border-t border-v-line px-5 py-4">
+            <TopicChips cards={rows} suggestedIds={sources.cards.suggested ?? []} excluded={setup.excludedCards} collapsed={Boolean(compact)} onExcluded={(excludedCards) => onSetup({ excludedCards })} />
+            <p className="m-0 mt-3 text-[12.5px] text-v-muted">Only verified and partly verified documents are included.</p>
+          </div>
+        ) : null}
       </section>
 
       {!hasKnowledge(setup, sources) ? (
-        <p className="m-0 text-[13.5px] text-v-warn-ink">Turn on the built-in knowledge base, or add a document or link, so the agent has something to answer from.</p>
+        <p className="m-0 text-[13.5px] text-v-warn-ink">Add a document or link, or turn on the built-in knowledge base, so the agent has something to answer from.</p>
       ) : null}
     </div>
   );
@@ -815,8 +834,8 @@ export function KnowledgeQuestion({
   );
   let ready = false;
   if (sources) {
-    // Every template answers from knowledge: the sector's built-in knowledge
-    // base (on by default) plus any document or link the visitor adds. It is
+    // Every template answers from knowledge: any document or link the visitor
+    // adds, plus the sector's built-in knowledge base (on by default). It is
     // the whole question for a helpline, and comes first for the others.
     const knowledge = <KnowledgePanel sector={sector} sources={sources} setup={setup} onSetup={onSetup} compact={job !== "ANSWER"} />;
     const known = hasKnowledge(setup, sources);

@@ -229,6 +229,33 @@ def test_the_topic_picks_the_matching_sample_case(v12):
     assert "Polio" in config["options"]["reminder"]
 
 
+# --- Suggested documents ------------------------------------------------------------------------
+
+
+def _suggested(snap, template_id, sector_id, topic=""):
+    return builder.sources(snap, template_id, sector_id, topic)["cards"]["suggested"]
+
+
+def test_suggested_cards_are_led_by_the_ones_the_call_needs(v12):
+    assert _suggested(v12, "T-RESOLVE", "S-POLICE")[0] == "K-POLI-02"  # cyber fraud, in its own flow
+    polio = _suggested(v12, "T-INFORM", "S-HEALTH", "polio drops")
+    assert "Polio" in v12["cards"][polio[0]]["title"]
+    titles = [v12["cards"][c]["title"] for c in _suggested(v12, "T-RESOLVE", "S-HEALTH")]
+    assert "Complain about a Delhi government health facility" in titles  # a Service, but about complaints
+
+
+def test_every_use_case_but_the_helpline_suggests_some_of_a_sectors_cards(v12):
+    types = {c["type"] for c in v12["cards"].values()}
+    assert {t for ts in builder.SUGGESTED_TYPES.values() for t in ts} <= types
+    for template_id in v12["templates"]:
+        for sector_id in v12["sectors"]:
+            suggested, cards = _suggested(v12, template_id, sector_id), builder.cards_for(v12, sector_id)
+            if template_id == "T-ANSWER":
+                assert suggested == []
+            else:
+                assert len(suggested) == len(set(suggested)) and set(suggested) < set(cards) and suggested, (template_id, sector_id)
+
+
 # --- Guides: several services -------------------------------------------------------------------
 
 

@@ -290,6 +290,42 @@ def best_card(snap: dict[str, Any], card_ids: list[str], text: str) -> str | Non
     return scored[0][1] if scored and scored[0][0] > 0 else None
 
 
+# The types of card each kind of call mostly uses, in the order shown. Not
+# listed: T-ANSWER, where any card may be asked about.
+SUGGESTED_TYPES = {
+    "T-INFORM": ("Advisory", "FAQ", "Benefit"),
+    "T-GUIDE": ("Service", "FAQ"),
+    "T-REMIND": ("Service", "FAQ"),
+    "T-COLLECT": ("Benefit", "FAQ"),
+    "T-RESOLVE": ("FAQ", "Rule", "Advisory"),
+    "T-CONNECT": ("Service",),
+}
+
+
+def suggested_cards(snap: dict[str, Any], template_id: str, sector_id: str, about: str) -> list[str]:
+    """The sector's cards that suit this kind of call, best first: those its own
+    flows point to, those about the call's subject, then those of a fitting type.
+    Empty when every card suits it. Only what Q2 shows first: the agent uses the rest too."""
+    types = SUGGESTED_TYPES.get(template_id)
+    if not types:
+        return []
+    own = [fid for fid, f in snap["flows"].items() if f["template_id"] == template_id and f["sector_id"] == sector_id]
+    in_flows = set(flow_cards(snap, own))
+    subject = _words(about)
+
+    def rank(card_id: str) -> int | None:
+        card = snap["cards"][card_id]
+        words = _words(f"{card['title']} {card.get('keywords', '')}")
+        if card_id in in_flows:
+            return 0
+        if len(subject & words) >= 2 or (template_id == "T-RESOLVE" and words & _words("complaint")):
+            return 1
+        return 2 + types.index(card["type"]) if card["type"] in types else None
+
+    ranks = {c: rank(c) for c in cards_for(snap, sector_id)}
+    return sorted((c for c, r in ranks.items() if r is not None), key=lambda c: ranks[c])
+
+
 def survey_questions(snap: dict[str, Any], sector_id: str) -> tuple[str | None, list[str]]:
     """The sector's survey flow (if any) and its questions, else a suggested set."""
     for fid, f in snap["flows"].items():
@@ -321,6 +357,7 @@ def sources(snap: dict[str, Any], template_id: str, sector_id: str, topic: str =
             "partly_verified": sum(1 for c in cards if c["status"] == "Partly verified"),
             "preview": [{"card_id": c["card_id"], "title": c["title"], "type": c["type"], "status": c["status"]} for c in cards[:4]],
             "items": [{"card_id": c["card_id"], "title": c["title"], "type": c["type"], "status": c["status"]} for c in cards],
+            "suggested": suggested_cards(snap, template_id, sector_id, f"{topic} {record['details'] if record else ''}"),
         },
         "flows": [{"flow_id": f, "name": snap["flows"][f]["name"]} for f in flow_ids],
         "record": {k: record[k] for k in ("record_id", "person", "details", "date_or_ref")} if record else None,
