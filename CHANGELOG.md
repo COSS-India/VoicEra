@@ -18,6 +18,11 @@ several subsystems are new.
 
 ### Added
 
+- **Evals run lifecycle (RN-1)** (`apps/evals/runs/lifecycle.py`) — `create_run`
+  saves a run awaiting confirmation, with its code, config, scenario, model and
+  prompt versions, seeds and target snapshots, and returns the pre-run summary.
+  `finish_run`, `stop_run` and `fail_run` end it; a run already stopped, for
+  example by the call limit, keeps its reason. No CLI or route yet.
 - **Evals external-call log (FN-8, X-R17)** (`apps/evals/common/extcall_log.py`,
   `apps/evals/common/storage.py`, `apps/evals/common/target_client.py`) — logs
   every external call's service, data type, byte sizes, start time, duration and

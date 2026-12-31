@@ -121,3 +121,11 @@ uv pip compile requirements.txt --python-version 3.11 --universal -o requirement
 ```
 
 If two pull requests change the lock at once, the second to merge rebases and regenerates it.
+
+## Run lifecycle
+
+`runs/lifecycle.py` (RN-1) is the Python entry point for one run. It has no CLI or route yet.
+
+1. `create_run` saves a run in `awaiting_confirmation` and returns it with the pre-run summary (targets, planned calls, limits). Planned calls are the sum of each scenario's `repeat`, times the number of targets. The run records the targets, scenario versions, code and config versions, model and prompt versions, seeds and target snapshots. The caller supplies the model and prompt versions, seeds and target snapshots; they are saved as given and not checked. Passed-in versions cannot replace `code` or `config`. It saves nothing if there are no scenarios or targets, a scenario id is repeated, a target is unknown, or a production target lacks `allow_production`.
+2. `common.safety.confirm_run` moves it to `running`. `CallLimiter` then stops it at `max_calls_per_run` and saves the reason.
+3. `finish_run`, `stop_run` or `fail_run` ends it. Stop and fail need a reason; a stop reason that starts with `max_calls_per_run` is saved as `stop requested: …`, so it is not read as a limit stop. A run that is already `stopped` is returned unchanged, so the first reason stays. A run not yet confirmed can be stopped or failed, not finished.
