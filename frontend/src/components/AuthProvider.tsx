@@ -3,7 +3,7 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { SessionTimeoutGuard } from "@/components/auth/SessionTimeoutGuard";
-import { getMe } from "@/lib/api-client";
+import { ApiError, getMe } from "@/lib/api-client";
 import { clearSession, getSession, saveSession, type AuthSession } from "@/lib/auth-storage";
 import { getLastActivityAt, markSessionExpiredForLogin, shouldExpire } from "@/lib/session-timeout";
 
@@ -32,6 +32,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return;
     }
 
+    if (stored.mustChangePassword) {
+      router.replace("/set-password");
+      return;
+    }
+
     // Reopening after the inactivity + grace window must not revive the session.
     const last = getLastActivityAt();
     if (last && shouldExpire(last)) {
@@ -56,7 +61,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         saveSession(merged);
         setSession(merged);
       })
-      .catch(() => {
+      .catch((err) => {
+        // The API client is already opening /set-password; keep the session for it.
+        if (err instanceof ApiError && err.code === "password_change_required") return;
         clearSession();
         router.replace("/");
       })

@@ -15,6 +15,14 @@ export async function login(email: string, password: string): Promise<LoginRespo
   );
 }
 
+/** Replace a temporary password; returns a new session. */
+export async function setOwnPassword(newPassword: string): Promise<LoginResponse> {
+  return apiFetch<LoginResponse>("/users/set-password", {
+    method: "POST",
+    body: JSON.stringify({ new_password: newPassword }),
+  });
+}
+
 export async function signup(
   email: string,
   password: string,

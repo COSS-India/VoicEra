@@ -4,12 +4,13 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 
 from app.auth import (
     BOT_SERVICE_EMAIL,
     create_access_token,
     get_current_user,
+    get_signed_in_user,
     verify_api_key,
 )
 from app.database_init import ROLE_ADMIN
@@ -19,13 +20,15 @@ from app.models.schemas import (
     CheckEmailResponse,
     ForgotPasswordRequest,
     ResetPasswordRequest,
+    SetPasswordRequest,
     SwitchOrganisationRequest,
     UserCreate,
     UserLogin,
     UserLoginResponse,
     UserResponse,
 )
-from app.services import org_service, user_service
+from app.services import login_guard, org_service, user_service
+from app.services.password_service import PasswordError
 
 router = APIRouter(prefix="/users", tags=["users"])
 
@@ -43,18 +46,50 @@ async def sign_up(user_data: UserCreate) -> dict[str, Any]:
 
 
 @router.post("/login", response_model=UserLoginResponse)
-async def login(credentials: UserLogin) -> dict[str, Any]:
-    """Authenticate and return a JWT for the user's default organisation."""
+async def login(credentials: UserLogin, request: Request) -> dict[str, Any]:
+    """Authenticate and return a JWT for the user's default organisation.
+
+    When ``must_change_password`` is true, the token only works for
+    ``/users/set-password`` until the user has chosen their own password.
+    """
     result = user_service.validate_user_and_get_token(
         credentials.email,
         credentials.password,
+        login_guard.client_ip(
+            request.headers.get("x-forwarded-for"),
+            request.client.host if request.client else None,
+        ),
     )
     if result["status"] == "fail":
+        code = result.get("code", "error")
         raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail=result["message"],
+            status_code=(
+                status.HTTP_429_TOO_MANY_REQUESTS
+                if code == "too_many_attempts"
+                else status.HTTP_401_UNAUTHORIZED
+            ),
+            detail={"code": code, "message": result["message"]},
         )
     return result
+
+
+@router.post("/set-password", response_model=UserLoginResponse)
+async def set_password(
+    body: SetPasswordRequest,
+    current_user: dict[str, Any] = Depends(get_signed_in_user),
+) -> dict[str, Any]:
+    """Replace a temporary password with the user's own and return a new token."""
+    try:
+        return user_service.choose_own_password(current_user, body.new_password)
+    except PasswordError as exc:
+        raise HTTPException(
+            status_code=(
+                status.HTTP_401_UNAUTHORIZED
+                if exc.code == "password_reset"
+                else status.HTTP_400_BAD_REQUEST
+            ),
+            detail={"code": exc.code, "message": exc.message},
+        ) from exc
 
 
 @router.post("/bot/token", response_model=BotTokenResponse)

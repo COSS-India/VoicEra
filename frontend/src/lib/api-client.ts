@@ -14,7 +14,7 @@ import type {
 export { ApiError } from "@/lib/api/http";
 // User-domain functions now live in lib/api/users.ts; re-exported here so existing
 // call sites (AuthProvider, login/signup pages) don't need to change their import path.
-export { login, signup, getMe } from "@/lib/api/users";
+export { login, signup, getMe, setOwnPassword } from "@/lib/api/users";
 
 // --- Agents ---
 

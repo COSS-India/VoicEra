@@ -7,15 +7,21 @@ what it needs and prints the login details once::
     docker exec -it voicera_launchpad_api python scripts/create_org.py
     docker exec -it voicera_launchpad_api python scripts/create_org.py --reset-password
 
-Only the password's hash is stored, so it cannot be shown again.
+The password is temporary: the user must choose their own when they sign in, and
+it stops working after 7 days. Only its hash is stored, so it cannot be shown again.
+A reset signs the user out everywhere and changes nothing else in the account.
+
+Run once after introducing temporary passwords, for the accounts made before::
+
+    docker exec -it voicera_launchpad_api python scripts/create_org.py --require-new-passwords
 """
 
 from __future__ import annotations
 
 import argparse
 import re
-import secrets
 import sys
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -25,23 +31,15 @@ if str(_API_ROOT) not in sys.path:
 
 from pydantic import ValidationError  # noqa: E402
 
-from app.auth import get_password_hash  # noqa: E402
 from app.config import settings  # noqa: E402
 from app.database import get_database  # noqa: E402
 from app.models.schemas import UserCreate  # noqa: E402
+from app.services import login_guard, password_service  # noqa: E402
 from app.services.user_service import sign_up_user  # noqa: E402
-
-# No characters that are easy to misread when a password is typed from a message.
-_ALPHABET = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
 
 class ScriptError(Exception):
     """A problem to show the operator; nothing was changed."""
-
-
-def new_password() -> str:
-    """16 random characters in four groups, ~92 bits."""
-    return "-".join("".join(secrets.choice(_ALPHABET) for _ in range(4)) for _ in range(4))
 
 
 def _exact(value: str) -> dict[str, Any]:
@@ -56,7 +54,7 @@ def create_org(org_name: str, email: str, name: str, call_limit: int | None) -> 
         raise ScriptError("Organisation name is required.")
     if call_limit is not None and call_limit < 1:
         raise ScriptError("The call limit must be 1 or more.")
-    password = new_password()
+    password = password_service.new_temporary_password()
     try:
         user = UserCreate(email=email, password=password, organisation_name=org_name, name=name)
     except ValidationError as exc:
@@ -75,7 +73,10 @@ def create_org(org_name: str, email: str, name: str, call_limit: int | None) -> 
         raise ScriptError(f"{result['message']}.")
     org_id = result["org_id"]
     # Sign-up counts as a login; clear it so the admin still gets the first-login tour.
-    db["Users"].update_one({"email": user.email}, {"$set": {"last_logged_in_at": None}})
+    db["Users"].update_one(
+        {"email": user.email},
+        {"$set": {**password_service.temporary_fields(password), "last_logged_in_at": None}},
+    )
     if call_limit is not None:
         db["Organizations"].update_one(
             {"org_id": org_id}, {"$set": {"concurrent_call_limit": call_limit}}
@@ -84,32 +85,44 @@ def create_org(org_name: str, email: str, name: str, call_limit: int | None) -> 
 
 
 def reset_password(email: str) -> dict[str, str]:
-    """Give an existing user a new password."""
-    users = get_database()["Users"]
-    user = users.find_one({"email": _exact(email.strip())})
+    """Give an existing user a new temporary password."""
+    user = get_database()["Users"].find_one({"email": _exact(email.strip())})
     if not user:
         raise ScriptError(f"No account for {email.strip()!r}.")
-    password = new_password()
-    users.update_one({"email": user["email"]}, {"$set": {"password": get_password_hash(password)}})
+    password = password_service.reset_to_temporary(user["email"])
+    login_guard.clear(user["email"])
     return {"email": user["email"], "password": password}
 
 
 def _show(details: dict[str, str]) -> None:
     print("\nDone. Copy these now; the password can't be shown again.\n")
     if "org_id" in details:
-        print(f"  Organisation id: {details['org_id']}  (for your records)")
-    print(f"  Login page:      {settings.FRONTEND_URL}")
-    print(f"  Email:           {details['email']}")
-    print(f"  Password:        {details['password']}\n")
+        print(f"  Organisation id:    {details['org_id']}  (for your records)")
+    print(f"  Login page:         {settings.FRONTEND_URL}")
+    print(f"  Email:              {details['email']}")
+    until = datetime.now(timezone.utc) + timedelta(days=password_service.TEMP_PASSWORD_DAYS)
+    print(f"  Temporary password: {details['password']}")
+    print(f"\nThey choose their own password when they sign in. This one works until {until:%d %b %Y}.\n")
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
-        "--reset-password", action="store_true", help="set a new password for an existing user"
+        "--reset-password", action="store_true", help="give an existing user a new temporary password"
+    )
+    parser.add_argument(
+        "--require-new-passwords",
+        action="store_true",
+        help="ask accounts made before temporary passwords existed for a new one",
     )
     args = parser.parse_args()
     try:
+        if args.require_new_passwords:
+            print("Every older account will have to choose a new password at its next use.")
+            if input("Continue? [y/N] ").strip().lower() != "y":
+                raise ScriptError("Cancelled.")
+            print(f"Done. Accounts affected: {password_service.require_new_passwords()}")
+            return 0
         if args.reset_password:
             email = input("User's email: ")
             if input(f"Set a new password for {email.strip()}? [y/N] ").strip().lower() != "y":

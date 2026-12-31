@@ -16,6 +16,7 @@ export interface LoginResponse {
   name?: string | null;
   organisations: OrganisationSummary[];
   is_first_login?: boolean;
+  must_change_password?: boolean;
 }
 
 export interface UserProfile {
