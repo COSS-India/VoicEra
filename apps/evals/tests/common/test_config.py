@@ -111,6 +111,18 @@ def test_committed_files_load() -> None:
             "  wait_for_last_answer: true",
             "  wait_for_last_answer: maybe",
         ),
+        (
+            "thresholds.yaml",
+            "  hello_after_silence_s: 4.0",
+            "  hello_after_silence_s: 0.4",
+        ),
+        (
+            "thresholds.yaml",
+            "  hello_after_silence_s: 4.0",
+            "  hello_after_silence_s: 61",
+        ),
+        ("thresholds.yaml", '  hello_text: "हॅलो?"', '  hello_text: ""'),
+        ("thresholds.yaml", '  hello_text: "हॅलो?"', '  hello_text: "  "'),
     ],
     ids=[
         "unknown-top",
@@ -136,6 +148,10 @@ def test_committed_files_load() -> None:
         "unknown-caller-key",
         "missing-caller-key",
         "caller-wait-not-bool",
+        "caller-hello-silence-too-low",
+        "caller-hello-silence-too-high",
+        "caller-hello-text-empty",
+        "caller-hello-text-blank",
     ],
 )
 def test_bad_file_is_rejected_with_its_name(
@@ -321,26 +337,32 @@ def test_committed_caller_settings() -> None:
     assert caller.bot_speech_confidence == 0.7
     assert caller.bot_min_speech_s == 0.1
     assert caller.wait_for_last_answer is True
+    assert caller.hello_after_silence_s == 4.0
+    assert caller.hello_text == "हॅलो?"
 
 
 @pytest.mark.parametrize(
-    ("gap", "confidence", "min_speech"),
-    [(0.2, 0.1, 0.0), (2.0, 1.0, 1.0)],
+    ("gap", "confidence", "min_speech", "hello_silence"),
+    [(0.2, 0.1, 0.0, 0.5), (2.0, 1.0, 1.0, 60.0)],
     ids=["min", "max"],
 )
 def test_caller_settings_accepts_limits(
-    gap: float, confidence: float, min_speech: float
+    gap: float, confidence: float, min_speech: float, hello_silence: float
 ) -> None:
     settings = CallerSettings(
         bot_stop_gap_s=gap,
         bot_speech_confidence=confidence,
         bot_min_speech_s=min_speech,
         wait_for_last_answer=True,
+        hello_after_silence_s=hello_silence,
+        hello_text="हॅलो?",
     )
     assert settings.bot_stop_gap_s == gap
     assert settings.bot_speech_confidence == confidence
     assert settings.bot_min_speech_s == min_speech
     assert settings.wait_for_last_answer is True
+    assert settings.hello_after_silence_s == hello_silence
+    assert settings.hello_text == "हॅलो?"
 
 
 def test_caller_settings_schema_has_form_metadata() -> None:
@@ -349,8 +371,9 @@ def test_caller_settings_schema_has_form_metadata() -> None:
         "bot_stop_gap_s": (0.2, 2.0),
         "bot_speech_confidence": (0.1, 1.0),
         "bot_min_speech_s": (0.0, 1.0),
+        "hello_after_silence_s": (0.5, 60.0),
     }
-    for name in (*bounds, "wait_for_last_answer"):
+    for name in (*bounds, "wait_for_last_answer", "hello_text"):
         field = props[name]
         assert isinstance(field.get("title"), str) and field["title"]
         assert isinstance(field.get("description"), str) and field["description"]

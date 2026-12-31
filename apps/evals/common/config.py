@@ -137,6 +137,14 @@ class CallerSettings(ContractModel):
     wait_for_last_answer: bool = Field(title="Wait for the answer to the last line")
     """Whether to wait for the agent to finish answering the final scripted line."""
 
+    hello_after_silence_s: float = Field(
+        ge=0.5, le=60.0, title="Silence before saying hello (s)"
+    )
+    """Quiet time before a hello-after-silence turn speaks."""
+
+    hello_text: str = Field(min_length=1, pattern=r"\S", title="Default hello text")
+    """Default line spoken for a hello-after-silence turn without audio or text."""
+
 
 class Thresholds(ContractModel):
     """Every threshold (thresholds.yaml)."""
