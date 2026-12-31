@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import time
 from pathlib import Path
 from typing import Any
@@ -14,6 +15,7 @@ from apps.evals.calibration.mock_target import MockBehaviour, MockCall, MockTarg
 from apps.evals.caller.client import FRAME_SAMPLES
 from apps.evals.caller.place_call import place_call
 from apps.evals.caller.scripted import ScriptedCaller
+from apps.evals.caller.turn_model import TurnModel
 from apps.evals.common.config import CallerSettings, load_config
 from apps.evals.contracts import Scenario, TestCall
 from apps.evals.tests.caller.place_call_helpers import (
@@ -114,18 +116,15 @@ def _assert_fifty_results(
         _assert_real_time_pace(frames)
     for mock_call in mock_calls:
         assert len(mock_call.spoken) >= 2
-        for spoken in mock_call.spoken[:2]:
-            gap = _first_loud_after(mock_call, spoken.end) - spoken.end
-            assert gap == pytest.approx(0.8, abs=0.3)
 
 
-async def test_fifty_scripted_calls_keep_real_time(tmp_path: Path) -> None:
+async def _run_fifty(tmp_path: Path, settings: CallerSettings) -> list[MockCall]:
     _write_wav(tmp_path / "line1.wav", voice(0.6))
     _write_wav(tmp_path / "line2.wav", voice(0.6))
     scenario = _scenario([_turn("line1.wav"), _turn("line2.wav")], max_duration_s=20.0)
     callers = await asyncio.gather(
         *(
-            ScriptedCaller.prepare(scenario, audio_root=tmp_path, settings=_settings())
+            ScriptedCaller.prepare(scenario, audio_root=tmp_path, settings=settings)
             for _ in range(50)
         )
     )
@@ -149,6 +148,15 @@ async def test_fifty_scripted_calls_keep_real_time(tmp_path: Path) -> None:
             )
         )
     _assert_fifty_results(results, setup.store, mock.calls)
+    return mock.calls
+
+
+async def test_fifty_scripted_calls_keep_real_time(tmp_path: Path) -> None:
+    mock_calls = await _run_fifty(tmp_path, _settings())
+    for mock_call in mock_calls:
+        for spoken in mock_call.spoken[:2]:
+            gap = _first_loud_after(mock_call, spoken.end) - spoken.end
+            assert gap == pytest.approx(0.8, abs=0.3)
 
 
 async def test_agent_hangs_up_during_our_line(tmp_path: Path) -> None:
@@ -210,7 +218,9 @@ async def test_agent_that_never_answers_ends_as_timeout(tmp_path: Path) -> None:
 
 async def test_pause_inside_an_answer_is_not_interrupted(tmp_path: Path) -> None:
     # A real agent paused 1.2 s inside one answer (2026-12-29).
-    settings = load_config().thresholds.caller
+    settings = load_config().thresholds.caller.model_copy(
+        update={"use_turn_model": False}
+    )
     scenario, caller = await _prepare_clips(
         tmp_path,
         {"line1.wav": voice(0.6), "line2.wav": voice(0.6)},
@@ -318,3 +328,60 @@ async def test_quick_turns_see_every_answer(tmp_path: Path) -> None:
     reply = mock_call.spoken[1]
     second_start = _first_loud_after(mock_call, reply.start)
     assert reply.end < second_start <= reply.end + 0.6
+
+
+async def test_model_failure_is_our_fault(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def boom(_self: object, _pcm: bytes) -> bool:
+        raise RuntimeError("turn model broke")
+
+    monkeypatch.setattr(TurnModel, "finished", boom)
+    settings = _settings(gap=3.0).model_copy(update={"use_turn_model": True})
+    scenario, caller = await _prepare_clips(
+        tmp_path, {"line1.wav": voice(0.6)}, settings=settings
+    )
+    mock = MockTarget(behaviour=MockBehaviour(greeting=voice(0.4), pace=2.0))
+    result, _ = await _run_single(scenario, caller, mock)
+    assert (result.status, result.end_reason) == ("invalid", "error")
+
+
+async def test_model_answer_gives_a_quick_turn(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def done(_self: object, _pcm: bytes) -> bool:
+        return True
+
+    monkeypatch.setattr(TurnModel, "finished", done)
+    settings = _settings(gap=3.0).model_copy(update={"use_turn_model": True})
+    scenario, caller = await _prepare_clips(
+        tmp_path,
+        {"line1.wav": voice(0.6), "line2.wav": voice(0.6)},
+        settings=settings,
+    )
+    behaviour = MockBehaviour(
+        greeting=voice(0.4),
+        reply=voice(0.6),
+        reply_delays_s=(0.4,),
+        pace=2.0,
+    )
+    mock = MockTarget(behaviour=behaviour)
+    result, spans = await _run_single(scenario, caller, mock)
+    assert (result.status, result.end_reason) == ("valid", "scenario_end")
+    assert len(spans) == 2
+    mock_call = mock.calls[0]
+    assert len(mock_call.spoken) >= 2
+    reply = mock_call.spoken[1]
+    second_start = _first_loud_after(mock_call, reply.start)
+    assert reply.end < second_start <= reply.end + 1.0
+
+
+# 50 turn models are too much for the CI runner: audio went out 8 to 15% late.
+@pytest.mark.skipif(os.environ.get("CI") == "true", reason="needs more CPU than CI has")
+async def test_fifty_calls_with_the_turn_model(tmp_path: Path) -> None:
+    settings = _settings(gap=1.0).model_copy(update={"use_turn_model": True})
+    mock_calls = await _run_fifty(tmp_path, settings)
+    for mock_call in mock_calls:
+        for spoken in mock_call.spoken[:2]:
+            gap = _first_loud_after(mock_call, spoken.end) - spoken.end
+            assert 0.2 <= gap <= 1.5

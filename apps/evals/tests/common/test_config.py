@@ -88,6 +88,22 @@ def test_committed_files_load() -> None:
         ("thresholds.yaml", "  follow_bot_messages: true", ""),
         (
             "thresholds.yaml",
+            "  use_turn_model: true",
+            "  use_turn_model: maybe",
+        ),
+        ("thresholds.yaml", "  use_turn_model: true", ""),
+        (
+            "thresholds.yaml",
+            "  turn_check_after_s: 0.4",
+            "  turn_check_after_s: 0.1",
+        ),
+        (
+            "thresholds.yaml",
+            "  turn_check_after_s: 0.4",
+            "  turn_check_after_s: 2.1",
+        ),
+        (
+            "thresholds.yaml",
             "  bot_speech_confidence: 0.7",
             "  bot_speech_confidence: 0.09",
         ),
@@ -157,6 +173,10 @@ def test_committed_files_load() -> None:
         "caller-gap-too-high",
         "caller-follow-not-bool",
         "missing-follow",
+        "caller-turn-model-not-bool",
+        "missing-turn-model",
+        "caller-turn-check-too-low",
+        "caller-turn-check-too-high",
         "caller-confidence-too-low",
         "caller-confidence-too-high",
         "caller-min-speech-too-low",
@@ -355,6 +375,8 @@ def test_committed_caller_settings() -> None:
     caller = load_config().thresholds.caller
     assert caller.bot_stop_gap_s == 3.0
     assert caller.follow_bot_messages is True
+    assert caller.use_turn_model is True
+    assert caller.turn_check_after_s == 0.4
     assert caller.bot_speech_confidence == 0.7
     assert caller.bot_min_speech_s == 0.1
     assert caller.wait_for_last_answer is True
@@ -365,16 +387,19 @@ def test_committed_caller_settings() -> None:
 
 
 @pytest.mark.parametrize(
-    ("gap", "confidence", "min_speech", "hello_silence"),
-    [(0.2, 0.1, 0.0, 0.5), (5.0, 1.0, 1.0, 60.0)],
+    "bounds",
+    [(0.2, 0.2, 0.1, 0.0, 0.5), (5.0, 2.0, 1.0, 1.0, 60.0)],
     ids=["min", "max"],
 )
 def test_caller_settings_accepts_limits(
-    gap: float, confidence: float, min_speech: float, hello_silence: float
+    bounds: tuple[float, float, float, float, float],
 ) -> None:
+    gap, turn_check, confidence, min_speech, hello_silence = bounds
     settings = CallerSettings(
         bot_stop_gap_s=gap,
         follow_bot_messages=True,
+        use_turn_model=True,
+        turn_check_after_s=turn_check,
         bot_speech_confidence=confidence,
         bot_min_speech_s=min_speech,
         wait_for_last_answer=True,
@@ -385,6 +410,8 @@ def test_caller_settings_accepts_limits(
     )
     assert settings.bot_stop_gap_s == gap
     assert settings.follow_bot_messages is True
+    assert settings.use_turn_model is True
+    assert settings.turn_check_after_s == turn_check
     assert settings.bot_speech_confidence == confidence
     assert settings.bot_min_speech_s == min_speech
     assert settings.wait_for_last_answer is True
@@ -398,6 +425,7 @@ def test_caller_settings_schema_has_form_metadata() -> None:
     props = CallerSettings.model_json_schema()["properties"]
     bounds = {
         "bot_stop_gap_s": (0.2, 5.0),
+        "turn_check_after_s": (0.2, 2.0),
         "bot_speech_confidence": (0.1, 1.0),
         "bot_min_speech_s": (0.0, 1.0),
         "hello_after_silence_s": (0.5, 60.0),
@@ -405,6 +433,7 @@ def test_caller_settings_schema_has_form_metadata() -> None:
     for name in (
         *bounds,
         "follow_bot_messages",
+        "use_turn_model",
         "wait_for_last_answer",
         "hello_text",
         "tts_model",

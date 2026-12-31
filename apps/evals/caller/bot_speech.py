@@ -2,15 +2,20 @@
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
 
 from pipecat.audio.vad.silero import SileroVADAnalyzer
 
 from apps.evals.caller.recorder import BOT_STARTED, BOT_STOPPED, Recorder
+from apps.evals.caller.turn_model import TurnModel
 from apps.evals.common.config import CallerSettings
 
 # Received audio is noticed at most this late.
 _DETECTION_DELAY_S = 0.15
+# Lead-in as Pipecat gives the model, and the most audio it hears.
+_MODEL_LEAD_S = 0.5
+_MODEL_AUDIO_S = 8.0
 
 
 @dataclass
@@ -56,6 +61,7 @@ class BotSpeech:
         recorder: Recorder,
         settings: CallerSettings,
         vad: SileroVADAnalyzer | None = None,
+        turn_model: TurnModel | None = None,
     ) -> None:
         """Start watching ``recorder``'s bot track using ``settings``.
 
@@ -67,6 +73,9 @@ class BotSpeech:
         # Do not use analyze_audio or its state machine: it only moves when audio
         # arrives, and an agent may simply stop sending.
         self._vad = vad if vad is not None else load_vad(recorder.rate)
+        self._turn_model = turn_model
+        self._check: asyncio.Task[bool] | None = None
+        self._checked_end: float | None = None
         self._window = self._vad.num_frames_required()
         self._read = 0
         self._cuts_seen = 0
@@ -156,7 +165,37 @@ class BotSpeech:
         if kind == BOT_STOPPED and said_at >= u.start:
             # An older message belongs to earlier speech.
             return now - u.end >= _DETECTION_DELAY_S
-        return now - u.end >= self._settings.bot_stop_gap_s
+        quiet = now - u.end
+        return quiet >= self._settings.bot_stop_gap_s or (
+            quiet >= self._settings.turn_check_after_s
+            and self._model_says_finished(u, now)
+        )
+
+    def _model_says_finished(self, u: Utterance, now: float) -> bool:
+        """Ask the turn model once per pause; False until it has answered."""
+        if self._turn_model is None or not self._settings.use_turn_model:
+            return False
+        if self._checked_end != u.end:
+            self._drop_check()
+            self._checked_end = u.end
+            self._check = asyncio.create_task(
+                self._turn_model.finished(self._pause_audio(u, now))
+            )
+            return False
+        return self._check is not None and self._check.done() and self._check.result()
+
+    def _drop_check(self) -> None:
+        if self._check is not None:
+            self._check.cancel()
+            self._check = None
+
+    def _pause_audio(self, u: Utterance, now: float) -> bytes:
+        rate = self._recorder.rate
+        start = max(0.0, u.start - _MODEL_LEAD_S, now - _MODEL_AUDIO_S)
+        first = int(start * rate) * 2
+        size = int((now - start) * rate) * 2
+        # An agent may send nothing while it pauses.
+        return self._recorder.bot_audio(first)[:size].ljust(size, b"\x00")
 
     def stopped(self, now: float, *, asked_from: float, asked_to: float) -> bool:
         """Return whether an answer to our line has finished.
@@ -186,3 +225,9 @@ class BotSpeech:
         """Return seconds quiet since ``since`` and the last agent utterance."""
         end = self.utterances[-1].end if self.utterances else since
         return now - max(end, since)
+
+    async def close(self) -> None:
+        """Stop a running check and release the turn model."""
+        self._drop_check()
+        if self._turn_model is not None:
+            await self._turn_model.close()
