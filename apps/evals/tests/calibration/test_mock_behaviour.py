@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import itertools
 import math
 import struct
 import time
@@ -14,6 +15,7 @@ import pytest
 from pipecat.frames.frames import (
     Frame,
     InputAudioRawFrame,
+    InputTransportMessageFrame,
     InterruptionFrame,
     OutputAudioRawFrame,
 )
@@ -53,6 +55,8 @@ class _Session:
         self.conn = conn
         self.heard = heard
         self.interruptions: list[float] = []
+        self.messages: list[tuple[float, str]] = []
+        self.events: list[str] = []
         self.target = target
         self.connected_at = time.monotonic()
 
@@ -96,12 +100,23 @@ class _Session:
 def _recorder(
     heard: list[tuple[float, bytes]],
     interruptions: list[float],
+    messages: list[tuple[float, str]],
+    events: list[str],
 ) -> Callable[[Frame, float], None]:
     def on_frame(frame: Frame, t: float) -> None:
         if isinstance(frame, InputAudioRawFrame):
             heard.append((t, frame.audio))
+            events.append("audio")
         elif isinstance(frame, InterruptionFrame):
             interruptions.append(t)
+            events.append("interruption")
+        elif isinstance(frame, InputTransportMessageFrame) and isinstance(
+            frame.message, dict
+        ):
+            msg_type = frame.message.get("type")
+            if isinstance(msg_type, str):
+                messages.append((t, msg_type))
+                events.append(msg_type)
 
     return on_frame
 
@@ -115,11 +130,17 @@ async def _open_call(
 ) -> AsyncIterator[_Session]:
     heard: list[tuple[float, bytes]] = []
     interruptions: list[float] = []
+    messages: list[tuple[float, str]] = []
+    events: list[str] = []
     async with CallConnection(
-        target.url(path), rate=rate, on_frame=_recorder(heard, interruptions)
+        target.url(path),
+        rate=rate,
+        on_frame=_recorder(heard, interruptions, messages, events),
     ) as conn:
         session = _Session(conn, heard, target)
         session.interruptions = interruptions
+        session.messages = messages
+        session.events = events
         yield session
 
 
@@ -583,3 +604,70 @@ async def test_reply_starts_after_post_send_interruption() -> None:
         assert s.heard[after_greeting][0] - talk_end == pytest.approx(0.3, abs=TOL)
         assert s.pcm(after_greeting) == reply
         assert s.heard[after_greeting][0] - s.heard[0][0] < 1.5
+
+
+@pytest.mark.asyncio
+async def test_no_speaking_messages_by_default() -> None:
+    clip = tone(0.2)
+    async with call(MockBehaviour(greeting=clip)) as s:
+        await s.wait_bytes(len(clip))
+        await asyncio.sleep(0.3)
+        assert s.messages == []
+
+
+@pytest.mark.asyncio
+async def test_speaking_messages_surround_each_clip() -> None:
+    greeting = tone(0.4)
+    reply = tone(0.4)
+    behaviour = MockBehaviour(
+        greeting=greeting,
+        reply=reply,
+        reply_delays_s=(0.2,),
+        pace=2.0,
+        messages=("bot-started-speaking", "bot-stopped-speaking"),
+    )
+    async with call(behaviour) as s:
+        await s.wait_until(lambda: s.events.count("bot-stopped-speaking") == 1)
+        await s.speak(0.2)
+        await s.wait_until(lambda: s.events.count("bot-stopped-speaking") == 2)
+
+        collapsed = [kind for kind, _ in itertools.groupby(s.events)]
+        assert collapsed == [
+            "bot-started-speaking",
+            "audio",
+            "bot-stopped-speaking",
+            "bot-started-speaking",
+            "audio",
+            "bot-stopped-speaking",
+        ]
+        spoken = s.target.calls[0].spoken
+        stopped = [t for t, kind in s.messages if kind == "bot-stopped-speaking"]
+        assert len(spoken) == 2
+        assert stopped[0] >= spoken[0].start + 0.4 - TOL
+        assert stopped[1] >= spoken[1].start + 0.4 - TOL
+
+
+@pytest.mark.asyncio
+async def test_only_the_chosen_message_is_sent() -> None:
+    clip = tone(0.2)
+    behaviour = MockBehaviour(greeting=clip, messages=("bot-started-speaking",))
+    async with call(behaviour) as s:
+        await s.wait_bytes(len(clip))
+        await asyncio.sleep(0.3)
+        assert [kind for _, kind in s.messages] == ["bot-started-speaking"]
+
+
+@pytest.mark.asyncio
+async def test_stopped_message_follows_an_interruption() -> None:
+    behaviour = MockBehaviour(
+        greeting=tone(1.5),
+        pace=2.0,
+        stop_delay_s=0.2,
+        messages=("bot-started-speaking", "bot-stopped-speaking"),
+    )
+    async with call(behaviour) as s:
+        await s.wait_bytes(1)
+        await asyncio.sleep(0.2)
+        await s.speak(0.2)
+        await s.wait_until(lambda: "bot-stopped-speaking" in s.events)
+        assert s.events.index("interruption") < s.events.index("bot-stopped-speaking")

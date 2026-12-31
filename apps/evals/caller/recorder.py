@@ -20,6 +20,19 @@ from pipecat.serializers.protobuf import ProtobufFrameSerializer
 from apps.evals.caller.client import FRAME_SAMPLES
 from apps.evals.contracts import FrameLogLine
 
+BOT_STARTED = "bot-started-speaking"
+BOT_STOPPED = "bot-stopped-speaking"
+_BOT_SPEAKING = (BOT_STARTED, BOT_STOPPED)
+
+
+def _bot_speaking(frame: Frame) -> str | None:
+    if not isinstance(frame, InputTransportMessageFrame) or not isinstance(
+        frame.message, dict
+    ):
+        return None
+    kind = frame.message.get("type")
+    return kind if isinstance(kind, str) and kind in _BOT_SPEAKING else None
+
 
 def _wav(pcm: bytes, rate: int) -> bytes:
     buf = io.BytesIO()
@@ -73,12 +86,19 @@ class Recorder:
         self._caller_pad_len = 0
         self._bot = bytearray()
         self.cuts: list[int] = []  # byte positions where the agent was interrupted
+        # latest started/stopped message from the agent and when it came, in call seconds
+        self.bot_said: tuple[str, float] | None = None
         self._lines: list[str] = []
 
     @property
     def rate(self) -> int:
         """Sample rate of both audio tracks, in Hz."""
         return self._rate
+
+    @property
+    def bot_end(self) -> float:
+        """Second at which the bot audio received so far finishes playing."""
+        return len(self._bot) / (2 * self._rate)
 
     def seconds(self, t: float) -> float:
         """Convert a ``time.monotonic()`` timestamp to seconds from call start."""
@@ -157,6 +177,8 @@ class Recorder:
             return
         if isinstance(frame, InterruptionFrame):
             self._cut_bot(t)
+        elif (kind := _bot_speaking(frame)) is not None:
+            self.bot_said = (kind, self.seconds(t))
         self._log(t, "recv", type=_frame_type(frame), text=_frame_text(frame))
 
     def close(self) -> dict[str, bytes]:

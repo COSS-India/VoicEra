@@ -6,7 +6,11 @@ import time
 
 import numpy as np
 import pytest
-from pipecat.frames.frames import InputAudioRawFrame, InterruptionFrame
+from pipecat.frames.frames import (
+    InputAudioRawFrame,
+    InputTransportMessageFrame,
+    InterruptionFrame,
+)
 
 from apps.evals.calibration.mock_target import MockBehaviour, MockTarget, tone
 from apps.evals.caller.bot_speech import BotSpeech, Utterance, load_vad
@@ -21,10 +25,14 @@ TOL = 0.1
 
 
 def _settings(
-    gap: float = 0.8, confidence: float = 0.7, min_speech: float = 0.1
+    gap: float = 0.8,
+    confidence: float = 0.7,
+    min_speech: float = 0.1,
+    follow: bool = True,
 ) -> CallerSettings:
     return CallerSettings(
         bot_stop_gap_s=gap,
+        follow_bot_messages=follow,
         bot_speech_confidence=confidence,
         bot_min_speech_s=min_speech,
         wait_for_last_answer=True,
@@ -58,6 +66,15 @@ def _feed(
 
 def _interrupt(recorder: Recorder, at: float) -> None:
     recorder.received(InterruptionFrame(), START + at)
+
+
+def _say(recorder: Recorder, kind: str, at: float) -> None:
+    recorder.received(
+        InputTransportMessageFrame(
+            message={"label": "rtvi-ai", "type": f"bot-{kind}-speaking"}
+        ),
+        START + at,
+    )
 
 
 def _low_noise(seconds: float, rate: int = RATE) -> bytes:
@@ -592,3 +609,145 @@ def test_digital_silence_is_not_sent_to_the_detector(
     assert seen
     assert all(any(window) for window in seen)
     assert len(speech.utterances) == 2
+
+
+def test_started_waits_through_a_pause() -> None:
+    rec = Recorder(rate=RATE, start=START)
+    speech = BotSpeech(rec, _settings(gap=3.0))
+    _say(rec, "started", 1.0)
+    _feed(rec, voice(1.0), at=1.0)
+    speech.update()
+    assert not speech.stopped(now=4.9, asked_from=0.0, asked_to=0.0)
+    assert speech.stopped(now=5.2, asked_from=0.0, asked_to=0.0)
+
+
+def test_started_counts_sound_not_speech() -> None:
+    # Real shape of 2026-12-29: non-speech audio arrives during a pause after speech.
+    rec = Recorder(rate=RATE, start=START)
+    speech = BotSpeech(rec, _settings(gap=3.0))
+    _say(rec, "started", 1.0)
+    _feed(rec, voice(0.8), at=1.0)
+    _feed(rec, _low_noise(0.6), at=4.4)
+    speech.update()
+    assert not speech.stopped(now=5.0, asked_from=0.0, asked_to=0.0)
+
+
+def test_stopped_message_gives_the_turn() -> None:
+    rec = Recorder(rate=RATE, start=START)
+    speech = BotSpeech(rec, _settings(gap=3.0))
+    _say(rec, "started", 1.0)
+    _feed(rec, voice(1.0), at=1.0)
+    _say(rec, "stopped", 2.3)
+    speech.update()
+    assert speech.stopped(now=2.35, asked_from=0.0, asked_to=0.0)
+
+
+def test_stopped_message_waits_for_sound_to_end() -> None:
+    rec = Recorder(rate=RATE, start=START)
+    speech = BotSpeech(rec, _settings(gap=3.0))
+    _feed(rec, voice(2.0), at=1.0, step=0.0)
+    _say(rec, "stopped", 1.5)
+    speech.update()
+    assert not speech.stopped(now=2.5, asked_from=0.0, asked_to=0.0)
+    assert speech.stopped(now=3.4, asked_from=0.0, asked_to=0.0)
+
+
+def test_old_stopped_message_does_not_end_a_new_answer() -> None:
+    rec = Recorder(rate=RATE, start=START)
+    speech = BotSpeech(rec, _settings(gap=3.0))
+    _say(rec, "started", 0.5)
+    _feed(rec, voice(0.5), at=0.5)
+    _say(rec, "stopped", 1.1)
+    speech.update()
+    speech.we_spoke(2.0)
+    _feed(rec, voice(1.0), at=4.0)
+    speech.update()
+    assert not speech.stopped(now=5.5, asked_from=2.0, asked_to=3.0)
+    assert speech.stopped(now=8.2, asked_from=2.0, asked_to=3.0)
+
+
+def test_stopped_from_an_interruption_does_not_end_the_next_answer() -> None:
+    rec = Recorder(rate=RATE, start=START)
+    speech = BotSpeech(rec, _settings(gap=3.0))
+    _say(rec, "started", 1.0)
+    _feed(rec, voice(3.0), at=1.0, step=0.0)
+    _interrupt(rec, 2.0)
+    _say(rec, "stopped", 2.0)
+    _say(rec, "started", 4.0)
+    _feed(rec, voice(1.0), at=4.0)
+    speech.update()
+    assert not speech.stopped(now=5.6, asked_from=2.0, asked_to=3.0)
+    _say(rec, "stopped", 5.7)
+    assert speech.stopped(now=5.75, asked_from=2.0, asked_to=3.0)
+
+
+def test_started_again_waits_again() -> None:
+    rec = Recorder(rate=RATE, start=START)
+    speech = BotSpeech(rec, _settings(gap=3.0))
+    _say(rec, "started", 1.0)
+    _feed(rec, voice(1.0), at=1.0)
+    _say(rec, "stopped", 2.3)
+    _say(rec, "started", 2.4)
+    speech.update()
+    assert not speech.stopped(now=2.6, asked_from=0.0, asked_to=0.0)
+    _feed(rec, voice(1.0), at=2.4)
+    speech.update()
+    assert not speech.stopped(now=3.8, asked_from=0.0, asked_to=0.0)
+
+
+def test_messages_off_uses_silence_only() -> None:
+    rec = Recorder(rate=RATE, start=START)
+    speech = BotSpeech(rec, _settings(gap=3.0, follow=False))
+    _say(rec, "started", 1.0)
+    _feed(rec, voice(1.0), at=1.0)
+    _say(rec, "stopped", 2.2)
+    speech.update()
+    assert not speech.stopped(now=2.6, asked_from=0.0, asked_to=0.0)
+    assert speech.stopped(now=5.2, asked_from=0.0, asked_to=0.0)
+
+
+def test_messages_off_ignores_started() -> None:
+    rec = Recorder(rate=RATE, start=START)
+    speech = BotSpeech(rec, _settings(gap=3.0, follow=False))
+    _say(rec, "started", 1.0)
+    _feed(rec, voice(1.0), at=1.0)
+    _feed(rec, _low_noise(2.0), at=4.0)
+    speech.update()
+    # The hiss plays until 6.0; Silero may take its first 0.1 s for speech.
+    assert speech.stopped(now=7.4, asked_from=0.0, asked_to=0.0)
+
+
+def test_speech_after_our_line_is_a_new_answer() -> None:
+    rec = Recorder(rate=RATE, start=START)
+    speech = BotSpeech(rec, _settings(gap=3.0))
+    _feed(rec, voice(0.5), at=0.5)
+    speech.update()
+    speech.we_spoke(1.5)
+    _feed(rec, voice(1.0), at=3.0)
+    speech.update()
+    assert len(speech.utterances) == 2
+    assert speech.utterances[1].start == pytest.approx(3.0, abs=TOL)
+
+
+def test_our_line_over_the_agent_does_not_split_its_speech() -> None:
+    rec = Recorder(rate=RATE, start=START)
+    speech = BotSpeech(rec, _settings(gap=3.0))
+    pcm = voice(2.0)
+    half = RATE * 2
+    _feed(rec, pcm[:half], at=1.0)
+    speech.update()
+    speech.we_spoke(2.0)
+    _feed(rec, pcm[half:], at=2.0)
+    speech.update()
+    assert len(speech.utterances) == 1
+
+
+def test_our_line_in_a_tiny_pause_does_not_split() -> None:
+    rec = Recorder(rate=RATE, start=START)
+    speech = BotSpeech(rec, _settings(gap=3.0))
+    _feed(rec, voice(0.5), at=1.0)
+    speech.update()
+    speech.we_spoke(_latest(speech).end + 0.1)
+    _feed(rec, voice(0.5), at=1.8)
+    speech.update()
+    assert len(speech.utterances) == 1

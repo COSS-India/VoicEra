@@ -18,6 +18,7 @@ from pipecat.frames.frames import (
     InputAudioRawFrame,
     InterruptionFrame,
     OutputAudioRawFrame,
+    OutputTransportMessageFrame,
 )
 from pipecat.serializers.protobuf import ProtobufFrameSerializer
 from websockets.asyncio.server import Server, ServerConnection, serve
@@ -95,6 +96,9 @@ class MockBehaviour:
     plays (a Pipecat agent uses about 2).
     Reply delays should be at least 0.1 s; a shorter one can fire between
     two frames of the caller's speech.
+    ``messages`` lists RTVI message types the bot sends around each clip,
+    from "bot-started-speaking" (before it) and "bot-stopped-speaking"
+    (once it has played, or after an interruption).
     """
 
     greeting: bytes = b""
@@ -107,6 +111,7 @@ class MockBehaviour:
     hang_up_after_s: float | None = None
     rate: int = 16000
     pace: float = 1.0
+    messages: Sequence[str] = ()
 
     def __post_init__(self) -> None:
         if self.pace <= 0:
@@ -268,6 +273,14 @@ class _Bot:
         await self._ws.close(1000)
         return False
 
+    async def _tell(self, kind: str) -> None:
+        if kind in self._b.messages:
+            await _send_item(
+                self._ws,
+                self.serializer,
+                OutputTransportMessageFrame(message={"label": "rtvi-ai", "type": kind}),
+            )
+
     async def _say(
         self,
         kind: Literal["greeting", "reply", "prompt"],
@@ -277,11 +290,13 @@ class _Bot:
         start = time.monotonic()
         self._speaking = True
         try:
+            await self._tell("bot-started-speaking")
             draft = Spoken(kind, start, start, caller_end)
             spoken, interrupted = await self._send_clip(clip, draft)
             natural_end = spoken.end if spoken is not None else start
             if await self._wait_playout(natural_end) or interrupted:
                 spoken = await self._interrupt(spoken)
+            await self._tell("bot-stopped-speaking")
             if spoken is not None and kind != "prompt":
                 self._last_speech = max(self._last_speech, spoken.end)
         finally:

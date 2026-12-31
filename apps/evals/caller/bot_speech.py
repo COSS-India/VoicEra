@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 from pipecat.audio.vad.silero import SileroVADAnalyzer
 
-from apps.evals.caller.recorder import Recorder
+from apps.evals.caller.recorder import BOT_STARTED, BOT_STOPPED, Recorder
 from apps.evals.common.config import CallerSettings
 
 # Received audio is noticed at most this late.
@@ -134,6 +134,11 @@ class BotSpeech:
             self._cut(cut)
         self._read_to()
 
+    def we_spoke(self, t: float) -> None:
+        """Note that our line started at ``t``; if the agent was quiet, its next speech is new."""
+        if self.utterances and t - self.utterances[-1].end > _DETECTION_DELAY_S:
+            self._split = True
+
     def current(self, now: float) -> Utterance | None:
         """Return the latest utterance playing by ``now``, or ``None``."""
         for utterance in reversed(self.utterances):
@@ -141,19 +146,32 @@ class BotSpeech:
                 return utterance
         return None
 
+    def _finished(self, u: Utterance, now: float) -> bool:
+        said = self._recorder.bot_said if self._settings.follow_bot_messages else None
+        kind, said_at = said or ("", 0.0)
+        if kind == BOT_STARTED:
+            # VoicEra's own 3 s backup counts from the last sound it sent, so
+            # count sound here, not detected speech.
+            return now - self._recorder.bot_end >= self._settings.bot_stop_gap_s
+        if kind == BOT_STOPPED and said_at >= u.start:
+            # An older message belongs to earlier speech.
+            return now - u.end >= _DETECTION_DELAY_S
+        return now - u.end >= self._settings.bot_stop_gap_s
+
     def stopped(self, now: float, *, asked_from: float, asked_to: float) -> bool:
-        """Return whether an answer to our line has been quiet for the stop gap.
+        """Return whether an answer to our line has finished.
 
         ``asked_from`` and ``asked_to`` are when our line started and ended;
         speech begun before our line is not an answer to it, and a reply cut
-        short by our line is not either.
+        short by our line is not either. The messages only decide when we
+        speak, never a result.
         """
         u = self.current(now)
         return (
             u is not None
             and u.start >= asked_from
             and u.end > asked_to
-            and now - u.end >= self._settings.bot_stop_gap_s
+            and self._finished(u, now)
         )
 
     def speaking_for(self, now: float, *, since: float) -> float | None:

@@ -120,9 +120,12 @@ class CallerSettings(ContractModel):
     """How the scripted caller listens and takes turns."""
 
     bot_stop_gap_s: float = Field(
-        ge=0.2, le=2.0, title="Silence before taking a turn (s)"
+        ge=0.2, le=5.0, title="Silence before taking a turn (s)"
     )
     """Quiet time after the agent stops speaking before the caller takes its turn."""
+
+    follow_bot_messages: bool = Field(title="Follow the agent's speaking messages")
+    """Whether to use the agent's started/stopped speaking messages to take turns."""
 
     bot_speech_confidence: float = Field(
         ge=0.1, le=1.0, title="Speech detector confidence"

@@ -399,3 +399,59 @@ def test_two_interruptions_record_both_cuts_in_order() -> None:
     gap = b"\x00" * (round(0.2 * RATE) * 2)
     assert rec.cuts == [16000, 32000]
     assert rec.bot_audio(0) == first[:16000] + gap + second[: round(0.3 * RATE) * 2]
+
+
+def test_bot_said_keeps_the_latest_speaking_message() -> None:
+    rec = Recorder(rate=RATE, start=START)
+    assert rec.bot_said is None
+
+    rec.received(
+        InputTransportMessageFrame(
+            message={"label": "rtvi-ai", "type": "bot-started-speaking"}
+        ),
+        START + 1.0,
+    )
+    assert rec.bot_said is not None
+    assert rec.bot_said[0] == "bot-started-speaking"
+    assert rec.bot_said[1] == pytest.approx(1.0)
+
+    rec.received(
+        InputTransportMessageFrame(
+            message={"label": "rtvi-ai", "type": "bot-stopped-speaking"}
+        ),
+        START + 2.0,
+    )
+    assert rec.bot_said is not None
+    assert rec.bot_said[0] == "bot-stopped-speaking"
+    assert rec.bot_said[1] == pytest.approx(2.0)
+
+    others: list[object] = [
+        {"type": "bot-output"},
+        ["bot-started-speaking"],
+        "bot-started-speaking",
+        None,
+        {"type": ["bot-started-speaking"]},
+        {"type": {}},
+    ]
+    for idx, payload in enumerate(others, start=1):
+        rec.received(
+            InputTransportMessageFrame(message=payload), START + 2.0 + idx * 0.1
+        )
+        assert rec.bot_said is not None
+        assert rec.bot_said[0] == "bot-stopped-speaking"
+        assert rec.bot_said[1] == pytest.approx(2.0)
+
+    lines = _parse_log(rec.close()["frames.jsonl"])
+    assert len(lines) == 2 + len(others)
+    assert [line.seq for line in lines] == list(range(1, len(lines) + 1))
+
+
+def test_bot_end_is_when_received_audio_finishes_playing() -> None:
+    rec = Recorder(rate=RATE, start=START)
+    assert rec.bot_end == 0.0
+
+    rec.received(InputAudioRawFrame(_pcm(1, RATE), RATE, 1), START + 0.5)
+    assert rec.bot_end == pytest.approx(1.5)
+
+    rec.received(InterruptionFrame(), START + 1.0)
+    assert rec.bot_end == pytest.approx(1.0)
