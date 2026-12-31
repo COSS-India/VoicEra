@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Play, Square } from "lucide-react";
-import { Select } from "@/components/ui/Field";
+import { Input, Select } from "@/components/ui/Field";
 import { Spinner } from "@/components/ui/Spinner";
 import type { LanguageStack } from "@/lib/language-stacks";
 import type { WizardCatalogs } from "@/lib/use-wizard-catalogs";
@@ -10,19 +10,22 @@ import { buildModelConfigsFromCatalogs, languageLabel, voiceFieldFromSettings } 
 import { modelIds } from "@/lib/catalog-utils";
 import { useVoicePreview } from "@/lib/use-voice-preview";
 import { getPreviewLimits } from "@/lib/api-client";
-import { stripPlaceholders } from "@/lib/voice-preview-text";
+import { previewText } from "@/lib/voice-preview-text";
 
 /** One language's TTS settings, plus that language as `langs[0]`. */
 type StackFieldsValue = Pick<LanguageStack, "ttsProvider" | "ttsModel" | "ttsExtra" | "voice"> & { langs: string[] };
 
-interface VoiceSelectProps {
+interface VoiceFieldProps {
   value: StackFieldsValue;
   catalogs: WizardCatalogs;
-  voices: { id: string; name: string }[];
   onChange: (voice: string) => void;
-  /** The agent's greeting, spoken by each play button (the server strips
-   * {{placeholders}}). Omitted → a plain voice dropdown with no play buttons. */
+  /** The agent's greeting, spoken by each play button without its
+   * {{placeholders}}. Omitted → a plain field with no play buttons. */
   welcome?: string;
+}
+
+interface VoiceSelectProps extends VoiceFieldProps {
+  voices: { id: string; name: string }[];
 }
 
 type PlayState = "idle" | "loading" | "playing";
@@ -36,22 +39,11 @@ function unsupportedLanguage(value: StackFieldsValue, catalogs: WizardCatalogs):
 }
 
 /** Why the play buttons are disabled, or null when they can run. Uses the
- * primary language — the one the agent opens the call in. `maxChars` comes from
- * the server (Infinity until it loads; the server still enforces it). */
-function blockedReason(
-  value: StackFieldsValue,
-  catalogs: WizardCatalogs,
-  welcome: string,
-  maxChars: number,
-): string | null {
+ * primary language — the one the agent opens the call in. */
+function blockedReason(value: StackFieldsValue, catalogs: WizardCatalogs, text: string): string | null {
   const lang = unsupportedLanguage(value, catalogs);
   if (lang) return `This model doesn't support ${languageLabel(catalogs.languages, lang)}.`;
-  const spoken = stripPlaceholders(welcome).length;
-  if (spoken === 0) return "Add a greeting on the Agent step to preview voices.";
-  if (spoken > maxChars) {
-    return `The greeting is over ${maxChars} characters; shorten it on the Agent step to preview.`;
-  }
-  return null;
+  return text ? null : "Add a greeting on the Agent step to preview voices.";
 }
 
 /** The server's preview character limit; Infinity until loaded or if the fetch fails. */
@@ -120,7 +112,7 @@ function PlayButton({
   disabled: boolean;
   onToggle: (voice: string) => void;
 }) {
-  const label = `${PLAY_VERBS[state]} ${voice}`;
+  const label = `${PLAY_VERBS[state]} ${voice}`.trim();
   const tone = PLAY_TONES[Number(selected)];
   const icons = { ...PLAY_ICONS, loading: tone.spinner };
   return (
@@ -130,7 +122,7 @@ function PlayButton({
       title={label}
       disabled={disabled}
       onClick={() => onToggle(voice)}
-      className={`flex size-7 cursor-pointer items-center justify-center rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${tone.className}`}
+      className={`flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${tone.className}`}
     >
       {icons[state]}
     </button>
@@ -171,25 +163,58 @@ function VoiceStatus({ blocked, error }: { blocked: string | null; error: string
   );
 }
 
-/** Voice dropdown with a play button before the selected voice and before every
- * option. Play speaks the greeting in that voice; it never changes the
- * selection. One clip at a time: a new play stops the previous one. */
-export function VoiceSelect({ value, catalogs, voices, onChange, welcome }: VoiceSelectProps) {
+/** Play buttons for the voices of one stack. Play speaks the greeting in that
+ * voice and never changes the selection. One clip at a time: a new play stops
+ * the previous one. */
+function useVoicePlayer({ value, catalogs, welcome }: Omit<VoiceFieldProps, "onChange">) {
   const preview = useVoicePreview();
   const [activeVoice, setActiveVoice] = useState<string | null>(null);
-  const { playing, stop } = useClipPlayback(preview.audioUrl);
-  const maxChars = usePreviewMaxChars();
-  const blocked = welcome === undefined ? null : blockedReason(value, catalogs, welcome, maxChars);
+  const { playing, stop: pause } = useClipPlayback(preview.audioUrl);
+  const text = previewText(welcome ?? "", usePreviewMaxChars());
+  const blocked = welcome === undefined ? null : blockedReason(value, catalogs, text);
   const { reset } = preview;
   const loading = preview.status === "loading";
+
+  const stop = useCallback(() => {
+    pause();
+    reset();
+  }, [pause, reset]);
 
   // A clip belongs to the model, extras and language it was made with; changing
   // any of them stops it and drops a request still in flight.
   const configKey = JSON.stringify([value.ttsModel, value.ttsExtra, value.langs[0]]);
-  useEffect(() => {
-    stop();
-    reset();
-  }, [configKey, stop, reset]);
+  useEffect(() => stop(), [configKey, stop]);
+
+  function toggle(voice: string) {
+    // Second click on the active voice stops it — playing or still generating.
+    if (playStateOf(voice, activeVoice, loading, playing) !== "idle") {
+      stop();
+      return;
+    }
+    const request = previewRequest(value, catalogs, voice, text);
+    if (!request) return;
+    pause();
+    setActiveVoice(voice);
+    void preview.generate(request);
+  }
+
+  const playButton = (voice: string) => (
+    <PlayButton
+      voice={voice}
+      state={playStateOf(voice, activeVoice, loading, playing)}
+      selected={voice === value.voice}
+      disabled={Boolean(blocked) || !voice}
+      onToggle={toggle}
+    />
+  );
+  const status = <VoiceStatus blocked={blocked} error={preview.status === "error" ? preview.error : null} />;
+  return { playButton, status, stop };
+}
+
+/** Voice dropdown with a play button before the selected voice and before every
+ * option. */
+export function VoiceSelect({ value, catalogs, voices, onChange, welcome }: VoiceSelectProps) {
+  const { playButton, status } = useVoicePlayer({ value, catalogs, welcome });
 
   // Fill an empty voice with the catalog default for this (model, language), else
   // the first voice. Only ever fills: a saved custom voice is never replaced.
@@ -204,37 +229,12 @@ export function VoiceSelect({ value, catalogs, voices, onChange, welcome }: Voic
     onChange(fallback.id);
   }, [modelReady, voices, value.voice, defaultVoice, onChange]);
 
-  function toggle(voice: string) {
-    // Second click on the active voice stops it — playing or still generating.
-    if (playStateOf(voice, activeVoice, loading, playing) !== "idle") {
-      stop();
-      reset();
-      return;
-    }
-    const request = previewRequest(value, catalogs, voice, welcome ?? "");
-    if (!request) return;
-    stop();
-    setActiveVoice(voice);
-    void preview.generate(request);
-  }
-
-  const renderLeading = (voice: string) =>
-    voice ? (
-      <PlayButton
-        voice={voice}
-        state={playStateOf(voice, activeVoice, loading, playing)}
-        selected={voice === value.voice}
-        disabled={Boolean(blocked)}
-        onToggle={toggle}
-      />
-    ) : null;
-
   return (
     <>
       <Select
         value={value.voice}
         onChange={(e) => onChange(e.target.value)}
-        renderLeading={welcome === undefined ? undefined : renderLeading}
+        renderLeading={welcome === undefined ? undefined : (voice) => (voice ? playButton(voice) : null)}
       >
         <option value="">Select voice…</option>
         {voices.map((v) => (
@@ -247,7 +247,31 @@ export function VoiceSelect({ value, catalogs, voices, onChange, welcome }: Voic
           <option value={value.voice}>{value.voice} (custom)</option>
         ) : null}
       </Select>
-      <VoiceStatus blocked={blocked} error={preview.status === "error" ? preview.error : null} />
+      {status}
+    </>
+  );
+}
+
+/** Voice id typed by hand (providers with no fixed voice list), with a play
+ * button for the id entered. */
+export function VoiceIdInput({ value, catalogs, onChange, welcome, placeholder }: VoiceFieldProps & { placeholder: string }) {
+  const { playButton, status, stop } = useVoicePlayer({ value, catalogs, welcome });
+  return (
+    <>
+      <span className="flex items-center gap-2">
+        <Input
+          aria-label="Voice ID"
+          value={value.voice}
+          onChange={(e) => {
+            stop();
+            onChange(e.target.value);
+          }}
+          placeholder={placeholder}
+        />
+        {/* After the input: a label passes its clicks to the first control inside it. */}
+        {welcome === undefined ? null : playButton(value.voice.trim())}
+      </span>
+      {status}
     </>
   );
 }

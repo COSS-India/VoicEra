@@ -5,7 +5,7 @@ import { Input, Select, Textarea } from "@/components/ui/Field";
 import { SearchSelect } from "@/components/ui/SearchSelect";
 import { Switch } from "@/components/ui/Switch";
 import { InfoTip } from "@/components/ui/Tooltip";
-import { VoiceSelect } from "@/components/wizard/VoicePreview";
+import { VoiceIdInput, VoiceSelect } from "@/components/wizard/VoicePreview";
 import type { CatalogField } from "@/lib/catalog-types";
 import { humanizeFieldKey, resolvedModelFields } from "@/lib/catalog-utils";
 import type { LanguageStack } from "@/lib/language-stacks";
@@ -384,7 +384,8 @@ export function LanguageStackEditor({
             </label>
           ) : null}
           {voices.length > 0 ? (
-            <label className="flex flex-col gap-1.5 text-[13px] font-medium">
+            // Not a label: it would pass clicks on its text to the first play button.
+            <div className="flex flex-col gap-1.5 text-[13px] font-medium">
               Voice
               <VoiceSelect
                 value={{ ...stack, langs: [lang] }}
@@ -393,13 +394,15 @@ export function LanguageStackEditor({
                 onChange={(v) => onStackChange({ voice: v })}
                 welcome={welcome}
               />
-            </label>
+            </div>
           ) : voiceIsFreeText ? (
             <label className="flex flex-col gap-1.5 text-[13px] font-medium">
               Voice ID
-              <Input
-                value={stack.voice}
-                onChange={(e) => onStackChange({ voice: e.target.value })}
+              <VoiceIdInput
+                value={{ ...stack, langs: [lang] }}
+                catalogs={catalogs}
+                onChange={(v) => onStackChange({ voice: v })}
+                welcome={welcome}
                 placeholder={voiceField?.default ? String(voiceField.default) : "Voice id…"}
               />
               {voiceField?.description ? (

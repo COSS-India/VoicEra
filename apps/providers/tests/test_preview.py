@@ -116,6 +116,15 @@ def test_import_vendor_previews_registers_sarvam_without_raising():
     assert has_preview_adapter("sarvam")
 
 
+def test_every_tts_provider_has_a_preview():
+    from apps.providers.registry import TTS_CONFIGS, load_providers
+
+    load_providers()
+    import_vendor_previews()
+
+    assert set(TTS_CONFIGS) - set(PREVIEW_ADAPTERS) == set()
+
+
 def test_import_vendor_previews_logs_and_continues_on_broken_vendor_module():
     # Arrange: the vendor package resolves, but its preview.py itself is broken
     # (e.g. a bad import inside it) — a ModuleNotFoundError whose .name is NOT
