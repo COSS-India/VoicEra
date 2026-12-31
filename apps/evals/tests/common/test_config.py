@@ -78,8 +78,8 @@ def test_committed_files_load() -> None:
         ("limits.yaml", "target_api:", "target_api_x:"),
         ("limits.yaml", "  timeout_s: 10", "  timeout_s: 10\n  bogus: 1"),
         ("limits.yaml", "[0.5, 1, 2]", "[0.5, 0, 2]"),
-        ("thresholds.yaml", "  bot_stop_gap_s: 0.8", "  bot_stop_gap_s: 0.19"),
-        ("thresholds.yaml", "  bot_stop_gap_s: 0.8", "  bot_stop_gap_s: 2.1"),
+        ("thresholds.yaml", "  bot_stop_gap_s: 1.5", "  bot_stop_gap_s: 0.19"),
+        ("thresholds.yaml", "  bot_stop_gap_s: 1.5", "  bot_stop_gap_s: 2.1"),
         (
             "thresholds.yaml",
             "  bot_speech_confidence: 0.7",
@@ -102,10 +102,10 @@ def test_committed_files_load() -> None:
         ),
         (
             "thresholds.yaml",
-            "  bot_stop_gap_s: 0.8",
-            "  bot_stop_gap_s: 0.8\n  bogus: 1",
+            "  bot_stop_gap_s: 1.5",
+            "  bot_stop_gap_s: 1.5\n  bogus: 1",
         ),
-        ("thresholds.yaml", "  bot_stop_gap_s: 0.8", ""),
+        ("thresholds.yaml", "  bot_stop_gap_s: 1.5", ""),
         (
             "thresholds.yaml",
             "  wait_for_last_answer: true",
@@ -123,6 +123,14 @@ def test_committed_files_load() -> None:
         ),
         ("thresholds.yaml", '  hello_text: "हॅलो?"', '  hello_text: ""'),
         ("thresholds.yaml", '  hello_text: "हॅलो?"', '  hello_text: "  "'),
+        ("thresholds.yaml", "  tts_model: bulbul:v4-flash", '  tts_model: ""'),
+        ("thresholds.yaml", "  tts_model: bulbul:v4-flash", '  tts_model: "  "'),
+        ("thresholds.yaml", "  tts_voice: nilesh_mr_conversation", '  tts_voice: ""'),
+        (
+            "thresholds.yaml",
+            "  tts_voice: nilesh_mr_conversation",
+            '  tts_voice: "  "',
+        ),
     ],
     ids=[
         "unknown-top",
@@ -152,6 +160,10 @@ def test_committed_files_load() -> None:
         "caller-hello-silence-too-high",
         "caller-hello-text-empty",
         "caller-hello-text-blank",
+        "caller-tts-model-empty",
+        "caller-tts-model-blank",
+        "caller-tts-voice-empty",
+        "caller-tts-voice-blank",
     ],
 )
 def test_bad_file_is_rejected_with_its_name(
@@ -333,12 +345,14 @@ def test_run_versions_fit_in_a_run(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_committed_caller_settings() -> None:
     caller = load_config().thresholds.caller
-    assert caller.bot_stop_gap_s == 0.8
+    assert caller.bot_stop_gap_s == 1.5
     assert caller.bot_speech_confidence == 0.7
     assert caller.bot_min_speech_s == 0.1
     assert caller.wait_for_last_answer is True
     assert caller.hello_after_silence_s == 4.0
     assert caller.hello_text == "हॅलो?"
+    assert caller.tts_model == "bulbul:v4-flash"
+    assert caller.tts_voice == "nilesh_mr_conversation"
 
 
 @pytest.mark.parametrize(
@@ -356,6 +370,8 @@ def test_caller_settings_accepts_limits(
         wait_for_last_answer=True,
         hello_after_silence_s=hello_silence,
         hello_text="हॅलो?",
+        tts_model="bulbul:v3",
+        tts_voice="shubh",
     )
     assert settings.bot_stop_gap_s == gap
     assert settings.bot_speech_confidence == confidence
@@ -363,6 +379,8 @@ def test_caller_settings_accepts_limits(
     assert settings.wait_for_last_answer is True
     assert settings.hello_after_silence_s == hello_silence
     assert settings.hello_text == "हॅलो?"
+    assert settings.tts_model == "bulbul:v3"
+    assert settings.tts_voice == "shubh"
 
 
 def test_caller_settings_schema_has_form_metadata() -> None:
@@ -373,7 +391,13 @@ def test_caller_settings_schema_has_form_metadata() -> None:
         "bot_min_speech_s": (0.0, 1.0),
         "hello_after_silence_s": (0.5, 60.0),
     }
-    for name in (*bounds, "wait_for_last_answer", "hello_text"):
+    for name in (
+        *bounds,
+        "wait_for_last_answer",
+        "hello_text",
+        "tts_model",
+        "tts_voice",
+    ):
         field = props[name]
         assert isinstance(field.get("title"), str) and field["title"]
         assert isinstance(field.get("description"), str) and field["description"]

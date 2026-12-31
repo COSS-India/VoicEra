@@ -59,6 +59,8 @@ def _settings(
         wait_for_last_answer=wait_for_last_answer,
         hello_after_silence_s=hello_after_silence_s,
         hello_text=hello_text,
+        tts_model="bulbul:v3",
+        tts_voice="shubh",
     )
 
 
