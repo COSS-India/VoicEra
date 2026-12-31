@@ -8,6 +8,7 @@ caller: # TC-4: how the scripted caller listens; starting values, check on stagi
   bot_stop_gap_s: 0.8 # quiet time before the caller takes its turn
   bot_speech_confidence: 0.7 # Pipecat's default for its speech detector
   bot_min_speech_s: 0.1 # shorter voice-like sounds are ignored
+  wait_for_last_answer: true # after the last line, hear the answer before hanging up
 load:
   levels: [1, 5, 10, 20, 40] # S3-R1, decision 1: parallel calls at each level
   rounds_per_level: 3 # S3-R3: rounds run at each level
