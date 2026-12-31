@@ -9,11 +9,16 @@ import sys
 import time
 from array import array
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Literal, Self
 
 from google.protobuf.message import DecodeError
-from pipecat.frames.frames import Frame, InputAudioRawFrame, OutputAudioRawFrame
+from pipecat.frames.frames import (
+    Frame,
+    InputAudioRawFrame,
+    InterruptionFrame,
+    OutputAudioRawFrame,
+)
 from pipecat.serializers.protobuf import ProtobufFrameSerializer
 from websockets.asyncio.server import Server, ServerConnection, serve
 from websockets.exceptions import ConnectionClosed
@@ -86,7 +91,8 @@ class MockBehaviour:
     Caller speech ends at arrival time + length of its last loud frame.
     "Nobody has spoken" counts from the end of the last caller speech or
     bot speech other than the prompt (or from connecting).
-    Bot audio goes out in 40 ms pieces at real-time speed.
+    Bot audio goes out in 40 ms pieces, sent ``pace`` times as fast as it
+    plays (a Pipecat agent uses about 2).
     Reply delays should be at least 0.1 s; a shorter one can fire between
     two frames of the caller's speech.
     """
@@ -100,6 +106,11 @@ class MockBehaviour:
     prompt_after_s: float | None = None
     hang_up_after_s: float | None = None
     rate: int = 16000
+    pace: float = 1.0
+
+    def __post_init__(self) -> None:
+        if self.pace <= 0:
+            raise ValueError(f"pace must be positive, got {self.pace}")
 
 
 _DEFAULT_BEHAVIOUR = MockBehaviour()
@@ -111,7 +122,7 @@ class Spoken:
 
     kind: Literal["greeting", "reply", "prompt"]
     start: float  # time.monotonic() of the first piece
-    end: float  # when its last sent piece finishes playing
+    end: float  # when the agent stops being heard
     caller_end: float | None = None  # for a reply: when the caller's speech ended
 
 
@@ -265,34 +276,60 @@ class _Bot:
     ) -> None:
         start = time.monotonic()
         self._speaking = True
-        sent = 0
         try:
-            step = _piece_bytes(self._b.rate)
-            for idx, offset in enumerate(range(0, len(clip), step)):
-                piece = clip[offset : offset + step]
-                if not await self._send_one(piece, start + idx * _PIECE_S):
-                    break
-                sent += len(piece)
+            draft = Spoken(kind, start, start, caller_end)
+            spoken, interrupted = await self._send_clip(clip, draft)
+            natural_end = spoken.end if spoken is not None else start
+            if await self._wait_playout(natural_end) or interrupted:
+                spoken = await self._interrupt(spoken)
+            if spoken is not None and kind != "prompt":
+                self._last_speech = max(self._last_speech, spoken.end)
         finally:
-            end = self._record_spoken(kind, start, sent, caller_end)
-        await _sleep_until(end)
-        self._speaking = False
-        self._stop_at = None
+            self._speaking = False
+            self._stop_at = None
 
-    def _record_spoken(
-        self,
-        kind: Literal["greeting", "reply", "prompt"],
-        start: float,
-        sent: int,
-        caller_end: float | None,
-    ) -> float:
-        end = start + sent / (2 * self._b.rate)
+    async def _send_clip(
+        self, clip: bytes, draft: Spoken
+    ) -> tuple[Spoken | None, bool]:
+        sent = [0]
+        try:
+            interrupted = await self._stream(clip, draft.start, sent)
+        finally:
+            spoken = self._record_sent(draft, sent[0])
+        return (spoken, interrupted)
+
+    async def _stream(self, clip: bytes, start: float, sent: list[int]) -> bool:
+        step = _piece_bytes(self._b.rate)
+        for idx, offset in enumerate(range(0, len(clip), step)):
+            piece = clip[offset : offset + step]
+            due = start + idx * _PIECE_S / self._b.pace
+            if not await self._send_one(piece, due):
+                return True
+            sent[0] += len(piece)
+        return False
+
+    def _record_sent(self, draft: Spoken, sent: int) -> Spoken | None:
         if not sent:
-            return end
-        self._call.spoken.append(Spoken(kind, start, end, caller_end))
-        if kind != "prompt":
-            self._last_speech = max(self._last_speech, end)
-        return end
+            return None
+        spoken = replace(draft, end=draft.start + sent / (2 * self._b.rate))
+        self._call.spoken.append(spoken)
+        return spoken
+
+    async def _wait_playout(self, natural_end: float) -> bool:
+        while True:
+            self._wake.clear()
+            stop_at = self._stop_at
+            deadline = min(natural_end, stop_at) if stop_at is not None else natural_end
+            if not await _wait_until(self._wake, deadline):
+                return stop_at is not None and stop_at <= natural_end
+
+    async def _interrupt(self, spoken: Spoken | None) -> Spoken | None:
+        if spoken is not None:
+            now = time.monotonic()
+            spoken = replace(spoken, end=min(spoken.end, now))
+            self._call.spoken[-1] = spoken
+        await _send_item(self._ws, self.serializer, InterruptionFrame())
+        return spoken
 
     async def _send_one(self, piece: bytes, due: float) -> bool:
         if self._stopped(due):

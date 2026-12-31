@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import time
+
 import numpy as np
 import pytest
-from pipecat.frames.frames import InputAudioRawFrame
+from pipecat.frames.frames import InputAudioRawFrame, InterruptionFrame
 
-from apps.evals.calibration.mock_target import tone
+from apps.evals.calibration.mock_target import MockBehaviour, MockTarget, tone
 from apps.evals.caller.bot_speech import BotSpeech, Utterance
+from apps.evals.caller.client import CallConnection, split_frames
 from apps.evals.caller.recorder import Recorder
 from apps.evals.common.config import CallerSettings
 from apps.evals.tests.caller.voice import voice
@@ -46,6 +49,10 @@ def _feed(
     for idx, offset in enumerate(range(0, len(pcm), chunk_bytes)):
         chunk = pcm[offset : offset + chunk_bytes]
         recorder.received(InputAudioRawFrame(chunk, rate, 1), START + at + idx * dt)
+
+
+def _interrupt(recorder: Recorder, at: float) -> None:
+    recorder.received(InterruptionFrame(), START + at)
 
 
 def _low_noise(seconds: float, rate: int = RATE) -> bytes:
@@ -377,3 +384,92 @@ def test_broken_detector_raises_runtime_error(
     _feed(rec, voice(0.2), at=0.5)
     with pytest.raises(RuntimeError, match="speech detector"):
         speech.update()
+
+
+@pytest.mark.parametrize("update_before", [False, True])
+def test_interruption_trims_buffered_speech(update_before: bool) -> None:
+    rec = Recorder(rate=RATE, start=START)
+    speech = BotSpeech(rec, _settings())
+    _feed(rec, voice(8.0), at=0.0, step=0.02)
+    if update_before:
+        speech.update()
+    _interrupt(rec, 4.0)
+    speech.update()
+    assert len(speech.utterances) == 1
+    assert speech.utterances[0].end == pytest.approx(4.0, abs=TOL)
+    assert speech.stopped(now=4.9, asked_from=0.0, asked_to=0.0)
+
+
+def test_reply_after_interruption_starts_new_utterance() -> None:
+    rec = Recorder(rate=RATE, start=START)
+    speech = BotSpeech(rec, _settings())
+    _feed(rec, voice(8.0), at=0.0, step=0.02)
+    speech.update()
+    _interrupt(rec, 4.0)
+    speech.update()
+    _feed(rec, voice(1.0), at=4.3)
+    speech.update()
+    assert len(speech.utterances) == 2
+    assert speech.utterances[1].start == pytest.approx(4.3, abs=TOL)
+    assert speech.stopped(now=6.3, asked_from=3.5, asked_to=4.2)
+
+
+def test_interruption_drops_unplayed_future_utterance() -> None:
+    rec = Recorder(rate=RATE, start=START)
+    speech = BotSpeech(rec, _settings())
+    pcm = voice(2.0) + b"\x00" * (RATE * 2) + voice(2.0)
+    _feed(rec, pcm, at=0.0, step=0.0)
+    speech.update()
+    _interrupt(rec, 1.5)
+    speech.update()
+    assert len(speech.utterances) == 1
+    assert speech.utterances[0].end == pytest.approx(1.5, abs=TOL)
+
+
+def test_interruption_after_finished_speech_changes_nothing() -> None:
+    rec = Recorder(rate=RATE, start=START)
+    speech = BotSpeech(rec, _settings())
+    _feed(rec, voice(1.0), at=0.5)
+    speech.update()
+    before = [(u.start, u.end) for u in speech.utterances]
+    _interrupt(rec, 5.0)
+    speech.update()
+    assert [(u.start, u.end) for u in speech.utterances] == before
+
+
+def test_two_interruptions_before_single_update() -> None:
+    rec = Recorder(rate=RATE, start=START)
+    speech = BotSpeech(rec, _settings())
+    _feed(rec, voice(4.0), at=0.0, step=0.0)
+    _interrupt(rec, 2.0)
+    _feed(rec, voice(4.0), at=2.3, step=0.0)
+    _interrupt(rec, 4.0)
+    speech.update()
+    assert len(speech.utterances) == 2
+    assert speech.utterances[0].start == pytest.approx(0.0, abs=TOL)
+    assert speech.utterances[0].end == pytest.approx(2.0, abs=TOL)
+    assert speech.utterances[1].start == pytest.approx(2.3, abs=TOL)
+    assert speech.utterances[1].end == pytest.approx(4.0, abs=TOL)
+
+
+@pytest.mark.asyncio
+async def test_interruption_end_to_end() -> None:
+    behaviour = MockBehaviour(greeting=voice(3.0), pace=2.0, stop_delay_s=0.2)
+    async with MockTarget(behaviour=behaviour) as target:
+        start = time.monotonic()
+        rec = Recorder(rate=RATE, start=start)
+        speech = BotSpeech(rec, _settings())
+        async with CallConnection(
+            target.url(), rate=RATE, on_frame=rec.received
+        ) as conn:
+            for frame in split_frames(b"\x00" * (RATE * 2)):
+                await conn.send_frame(frame)
+            for frame in split_frames(tone(0.3, RATE)):
+                await conn.send_frame(frame)
+            for frame in split_frames(b"\x00" * (round(1.2 * RATE) * 2)):
+                await conn.send_frame(frame)
+    speech.update()
+    assert len(speech.utterances) == 1
+    expected_end = target.calls[0].spoken[0].end - start
+    assert speech.utterances[0].end == pytest.approx(expected_end, abs=0.15)
+    assert expected_end < 2.0

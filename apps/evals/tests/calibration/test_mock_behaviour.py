@@ -11,7 +11,12 @@ from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 
 import pytest
-from pipecat.frames.frames import Frame, InputAudioRawFrame, OutputAudioRawFrame
+from pipecat.frames.frames import (
+    Frame,
+    InputAudioRawFrame,
+    InterruptionFrame,
+    OutputAudioRawFrame,
+)
 from pipecat.serializers.protobuf import ProtobufFrameSerializer
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed
@@ -44,12 +49,12 @@ class _Session:
         conn: CallConnection,
         heard: list[tuple[float, bytes]],
         target: MockTarget,
-        connected_at: float,
     ) -> None:
         self.conn = conn
         self.heard = heard
+        self.interruptions: list[float] = []
         self.target = target
-        self.connected_at = connected_at
+        self.connected_at = time.monotonic()
 
     async def send_level(self, seconds: float, sample: int) -> tuple[float, float]:
         n = max(1, math.ceil(seconds / FRAME_S))
@@ -88,10 +93,15 @@ class _Session:
         )
 
 
-def _recorder(heard: list[tuple[float, bytes]]) -> Callable[[Frame, float], None]:
+def _recorder(
+    heard: list[tuple[float, bytes]],
+    interruptions: list[float],
+) -> Callable[[Frame, float], None]:
     def on_frame(frame: Frame, t: float) -> None:
         if isinstance(frame, InputAudioRawFrame):
             heard.append((t, frame.audio))
+        elif isinstance(frame, InterruptionFrame):
+            interruptions.append(t)
 
     return on_frame
 
@@ -104,10 +114,13 @@ async def _open_call(
     rate: int = RATE,
 ) -> AsyncIterator[_Session]:
     heard: list[tuple[float, bytes]] = []
+    interruptions: list[float] = []
     async with CallConnection(
-        target.url(path), rate=rate, on_frame=_recorder(heard)
+        target.url(path), rate=rate, on_frame=_recorder(heard, interruptions)
     ) as conn:
-        yield _Session(conn, heard, target, time.monotonic())
+        session = _Session(conn, heard, target)
+        session.interruptions = interruptions
+        yield session
 
 
 @asynccontextmanager
@@ -489,3 +502,84 @@ async def test_two_interruptions_in_one_call() -> None:
         assert c.spoken[0].end - c.spoken[0].start < 0.8
         assert c.spoken[1].end - c.spoken[1].start < 0.8
         assert c.spoken[2].end - c.spoken[2].start == pytest.approx(1.0, abs=0.05)
+
+
+@pytest.mark.asyncio
+async def test_pace_sends_faster_than_real_time() -> None:
+    clip = tone(1.0)
+    async with call(MockBehaviour(greeting=clip, pace=2.0)) as s:
+        await s.wait_bytes(len(clip))
+        assert s.heard[-1][0] - s.heard[0][0] == pytest.approx(0.5, abs=TOL)
+        assert s.pcm() == clip
+        await s.wait_until(lambda: bool(s.target.calls[0].spoken))
+        spoken = s.target.calls[0].spoken
+        assert len(spoken) == 1
+        assert spoken[0].end - spoken[0].start == pytest.approx(1.0, abs=TOL)
+
+
+@pytest.mark.asyncio
+async def test_interruption_frame_sent_when_talked_over_while_sending() -> None:
+    clip = tone(1.5)
+    async with call(MockBehaviour(greeting=clip, pace=1.0, stop_delay_s=0.3)) as s:
+        await s.wait_bytes(1)
+        await asyncio.sleep(0.3)
+        talk_start, _ = await s.speak(0.2)
+        await s.wait_until(lambda: bool(s.interruptions))
+        await asyncio.sleep(0.2)
+        assert len(s.interruptions) == 1
+        assert s.interruptions[0] - talk_start == pytest.approx(0.3, abs=TOL)
+
+
+@pytest.mark.asyncio
+async def test_interruption_after_send_finished_while_still_playing() -> None:
+    clip = tone(1.6)
+    async with call(MockBehaviour(greeting=clip, pace=4.0, stop_delay_s=0.2)) as s:
+        await s.wait_bytes(len(clip))
+        remaining = s.heard[0][0] + 0.7 - time.monotonic()
+        if remaining > 0:
+            await asyncio.sleep(remaining)
+        talk_start, _ = await s.speak(0.2)
+        await s.wait_until(lambda: bool(s.interruptions))
+        await asyncio.sleep(0.2)
+        assert len(s.interruptions) == 1
+        assert s.interruptions[0] - talk_start == pytest.approx(0.2, abs=TOL)
+        spoken = s.target.calls[0].spoken
+        assert len(spoken) == 1
+        assert spoken[0].end == pytest.approx(s.interruptions[0], abs=TOL)
+        assert spoken[0].end - spoken[0].start < 1.3
+
+
+@pytest.mark.asyncio
+async def test_no_interruption_when_stop_delay_is_none() -> None:
+    clip = tone(1.0)
+    async with call(MockBehaviour(greeting=clip, stop_delay_s=None)) as s:
+        await s.wait_bytes(1)
+        await asyncio.sleep(0.2)
+        await s.speak(0.2)
+        await s.wait_bytes(len(clip))
+        await asyncio.sleep(0.2)
+        assert s.interruptions == []
+
+
+@pytest.mark.asyncio
+async def test_reply_starts_after_post_send_interruption() -> None:
+    greeting = tone(1.6)
+    reply = tone(0.2)
+    behaviour = MockBehaviour(
+        greeting=greeting,
+        reply=reply,
+        pace=4.0,
+        stop_delay_s=0.2,
+        reply_delays_s=(0.3,),
+    )
+    async with call(behaviour) as s:
+        await s.wait_bytes(len(greeting))
+        after_greeting = len(s.heard)
+        remaining = s.heard[0][0] + 0.7 - time.monotonic()
+        if remaining > 0:
+            await asyncio.sleep(remaining)
+        _, talk_end = await s.speak(0.2)
+        await s.wait_bytes(len(reply), start=after_greeting)
+        assert s.heard[after_greeting][0] - talk_end == pytest.approx(0.3, abs=TOL)
+        assert s.pcm(after_greeting) == reply
+        assert s.heard[after_greeting][0] - s.heard[0][0] < 1.5

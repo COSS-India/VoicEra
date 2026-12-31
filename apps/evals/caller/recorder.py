@@ -11,6 +11,7 @@ from pipecat.frames.frames import (
     Frame,
     InputAudioRawFrame,
     InputTransportMessageFrame,
+    InterruptionFrame,
     TextFrame,
     TranscriptionFrame,
 )
@@ -56,7 +57,9 @@ class Recorder:
     512 samples late joins the preceding audio. Early caller audio trims the
     latest silence padding (never real audio) to recover alignment after a
     stall, while early bot audio queues after what is already buffered so
-    nothing is dropped or overlapped. Both tracks are padded to the same length
+    nothing is dropped or overlapped. The bot track is what the caller heard,
+    so audio still waiting to play when an InterruptionFrame arrives is removed
+    (it stays in frames.jsonl). Both tracks are padded to the same length
     on close. Log lines are FrameLogLine JSON without null fields, seq from 1,
     t in seconds from start.
     """
@@ -69,6 +72,7 @@ class Recorder:
         self._caller_pad_pos = 0
         self._caller_pad_len = 0
         self._bot = bytearray()
+        self.cuts: list[int] = []  # byte positions where the agent was interrupted
         self._lines: list[str] = []
 
     @property
@@ -141,11 +145,18 @@ class Recorder:
             speech=speech,
         )
 
+    def _cut_bot(self, t: float) -> None:
+        pos = max(0, min(len(self._bot), round((t - self._start) * self._rate) * 2))
+        del self._bot[pos:]
+        self.cuts.append(pos)
+
     def received(self, frame: Frame, t: float) -> None:
         """Record a Pipecat frame received at ``t`` (time.monotonic())."""
         if isinstance(frame, InputAudioRawFrame):
             self._received_audio(frame, t)
             return
+        if isinstance(frame, InterruptionFrame):
+            self._cut_bot(t)
         self._log(t, "recv", type=_frame_type(frame), text=_frame_text(frame))
 
     def close(self) -> dict[str, bytes]:
