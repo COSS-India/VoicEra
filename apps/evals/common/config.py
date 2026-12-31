@@ -116,10 +116,30 @@ class Calibration(ContractModel):
     interruption_min_words: PosInt
 
 
+class CallerSettings(ContractModel):
+    """How the scripted caller listens and takes turns."""
+
+    bot_stop_gap_s: float = Field(
+        ge=0.2, le=2.0, title="Silence before taking a turn (s)"
+    )
+    """Quiet time after the agent stops speaking before the caller takes its turn."""
+
+    bot_speech_confidence: float = Field(
+        ge=0.1, le=1.0, title="Speech detector confidence"
+    )
+    """Minimum voice-detector confidence required to count audio as agent speech."""
+
+    bot_min_speech_s: float = Field(
+        ge=0.0, le=1.0, title="Shortest sound that counts as speech (s)"
+    )
+    """Minimum consecutive speech duration required to count audio as an utterance."""
+
+
 class Thresholds(ContractModel):
     """Every threshold (thresholds.yaml)."""
 
     calls: Calls
+    caller: CallerSettings
     load: Load
     latency: Latency
     checks: Checks

@@ -297,3 +297,30 @@ def test_bot_burst_audio_still_queues_after_first_frame() -> None:
 
     _, _, _, pcm = _read_wav(rec.close()["bot_track.wav"])
     assert pcm == b"\x00" * (RATE * 2) + b"".join(frames)
+
+
+def test_rate_and_seconds() -> None:
+    rec = Recorder(rate=8000, start=START)
+    assert rec.rate == 8000
+    assert rec.seconds(START) == pytest.approx(0.0)
+    assert rec.seconds(START + 1.25) == pytest.approx(1.25)
+
+
+def test_bot_audio_reads_offsets_padding_and_excludes_caller() -> None:
+    rec = Recorder(rate=RATE, start=START)
+    caller_frame, first, second = _pcm(9), _pcm(1), _pcm(2)
+
+    assert rec.bot_audio(0) == b""
+    rec.sent(caller_frame, START, speech=True)
+    assert rec.bot_audio(0) == b""
+
+    rec.received(InputAudioRawFrame(first, RATE, 1), START)
+    assert rec.bot_audio(0) == first
+    offset = len(first)
+    assert rec.bot_audio(offset) == b""
+
+    rec.received(InputAudioRawFrame(second, RATE, 1), START + 1.0)
+    pad = b"\x00" * (RATE * 2 - len(first))
+    assert rec.bot_audio(0) == first + pad + second
+    assert rec.bot_audio(offset) == pad + second
+    assert caller_frame not in rec.bot_audio(0)

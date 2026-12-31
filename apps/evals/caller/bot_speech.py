@@ -1,0 +1,104 @@
+"""Detects when the agent speaks on the recorder's bot track."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from pipecat.audio.vad.silero import SileroVADAnalyzer
+
+from apps.evals.caller.recorder import Recorder
+from apps.evals.common.config import CallerSettings
+
+
+@dataclass
+class Utterance:
+    """One agent utterance in play time, in recorder seconds."""
+
+    start: float
+    end: float
+
+
+class BotSpeech:
+    """Tracks agent speech in play time from the recorder's bot track.
+
+    Burst audio counts until it would finish playing.
+    """
+
+    def __init__(self, recorder: Recorder, settings: CallerSettings) -> None:
+        """Start watching ``recorder``'s bot track using ``settings``.
+
+        Raises ``ValueError`` (via ``SileroVADAnalyzer.set_sample_rate``) if
+        ``recorder.rate`` is not 8000 or 16000 Hz.
+        """
+        self._recorder = recorder
+        self._settings = settings
+        # Do not use analyze_audio or its state machine: it only moves when audio
+        # arrives, and an agent may simply stop sending.
+        self._vad = SileroVADAnalyzer(sample_rate=recorder.rate)
+        self._vad.set_sample_rate(recorder.rate)
+        self._window = self._vad.num_frames_required()
+        self._read = 0
+        self._run_start: float | None = None
+        self.utterances: list[Utterance] = []
+        """Detected agent utterances in play time."""
+
+    def _is_speech(self, window: bytes) -> bool:
+        raw = self._vad.voice_confidence(window)
+        # Pipecat returns plain 0 (not a numpy value) after swallowing an exception;
+        # raise so the call is marked as our fault rather than the agent's silence.
+        if not hasattr(raw, "item"):
+            raise RuntimeError("speech detector failed")
+        return float(raw.item()) >= self._settings.bot_speech_confidence
+
+    def _heard(self, start: float, end: float) -> None:
+        if (
+            self.utterances
+            and start - self.utterances[-1].end < self._settings.bot_stop_gap_s
+        ):
+            self.utterances[-1].end = end
+            self._run_start = None
+            return
+        if self._run_start is None:
+            self._run_start = start
+        if end - self._run_start >= self._settings.bot_min_speech_s:
+            self.utterances.append(Utterance(start=self._run_start, end=end))
+            self._run_start = None
+
+    def _step(self, window: bytes, byte_pos: int) -> None:
+        if not self._is_speech(window):
+            self._run_start = None
+            return
+        offset = byte_pos // 2
+        rate = self._recorder.rate
+        self._heard(offset / rate, (offset + self._window) / rate)
+
+    def update(self) -> None:
+        """Advance detection over any new complete windows in the bot track."""
+        pcm = self._recorder.bot_audio(self._read)
+        window_bytes = self._window * 2
+        whole = len(pcm) - len(pcm) % window_bytes
+        for pos in range(0, whole, window_bytes):
+            self._step(pcm[pos : pos + window_bytes], self._read + pos)
+        self._read += whole
+
+    def current(self, now: float) -> Utterance | None:
+        """Return the latest utterance playing by ``now``, or ``None``."""
+        for utterance in reversed(self.utterances):
+            if utterance.start <= now:
+                return utterance
+        return None
+
+    def stopped(self, now: float, *, asked_from: float, asked_to: float) -> bool:
+        """Return whether an answer to our line has been quiet for the stop gap.
+
+        ``asked_from`` and ``asked_to`` are when our line started and ended;
+        speech begun before our line is not an answer to it, and a reply cut
+        short by our line is not either.
+        """
+        u = self.current(now)
+        return (
+            u is not None
+            and u.start >= asked_from
+            and u.end > asked_to
+            and now - u.end >= self._settings.bot_stop_gap_s
+        )
