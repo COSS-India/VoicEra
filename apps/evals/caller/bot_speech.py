@@ -9,6 +9,9 @@ from pipecat.audio.vad.silero import SileroVADAnalyzer
 from apps.evals.caller.recorder import Recorder
 from apps.evals.common.config import CallerSettings
 
+# Received audio is noticed at most this late.
+_DETECTION_DELAY_S = 0.15
+
 
 @dataclass
 class Utterance:
@@ -147,3 +150,11 @@ class BotSpeech:
             and u.end > asked_to
             and now - u.end >= self._settings.bot_stop_gap_s
         )
+
+    def speaking_for(self, now: float, *, since: float) -> float | None:
+        """Return seconds the agent has been speaking since ``since``, or ``None``."""
+        u = self.current(now)
+        if u is None or now - u.end > _DETECTION_DELAY_S:
+            return None
+        elapsed = now - max(u.start, since)
+        return elapsed if elapsed >= 0 else None

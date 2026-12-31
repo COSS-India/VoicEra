@@ -15,11 +15,12 @@ from apps.evals.caller.client import FRAME_SAMPLES, CallConnection, split_frames
 from apps.evals.caller.recorder import Recorder
 from apps.evals.common.config import CallerSettings
 from apps.evals.contracts import Scenario
-from apps.evals.contracts.scenario import AtTime, ScenarioTurn
+from apps.evals.contracts.scenario import AtTime, DuringBotSpeech, ScenarioTurn
 
 _FRAME_BYTES = FRAME_SAMPLES * 2
 _SILENCE = b"\x00" * _FRAME_BYTES
-_Start = Literal["after_bot_stops"] | AtTime
+_WHILE_SPEAKING = ("talk_over", "hang_up_mid_answer")
+_Start = Literal["after_bot_stops"] | AtTime | DuringBotSpeech
 
 
 @dataclass(frozen=True)
@@ -28,6 +29,7 @@ class _Line:
     first: int
     last: int
     start: _Start
+    hang_up: bool = False
 
 
 @dataclass
@@ -49,6 +51,9 @@ class _Call:
     def _due(self, start: _Start) -> bool:
         if isinstance(start, AtTime):
             return self.now >= start.at_s
+        if isinstance(start, DuringBotSpeech):
+            spoke = self.bot.speaking_for(self.now, since=self.asked_to)
+            return spoke is not None and spoke >= start.during_bot_speech_offset_s
         return self.bot.stopped(
             self.now, asked_from=self.asked_from, asked_to=self.asked_to
         )
@@ -106,36 +111,58 @@ def _speech_bounds(
     return hits[0], hits[-1]
 
 
-def _validate_turn(turn: ScenarioTurn) -> tuple[str, _Start]:
-    if turn.behaviour is not None:
-        raise ValueError(f"behaviour {turn.behaviour!r} is not supported")
+def _refusal(turn: ScenarioTurn, *, is_last: bool) -> str | None:
+    hang_up = turn.behaviour == "hang_up_mid_answer"
+    has_line = (turn.audio, turn.text) != (None, None)
+    checks = (
+        (
+            turn.start == "after_bot_stops" and turn.behaviour in _WHILE_SPEAKING,
+            f"{turn.behaviour} cannot use after_bot_stops",
+        ),
+        (hang_up and has_line, "hang_up_mid_answer takes no audio or text"),
+        (hang_up and not is_last, "hang_up_mid_answer must be the last turn"),
+        (
+            turn.behaviour not in (None, *_WHILE_SPEAKING),
+            f"behaviour {turn.behaviour!r} is not supported",
+        ),
+        ((hang_up, turn.audio) == (False, None), "text turns are not supported"),
+    )
+    return next((msg for bad, msg in checks if bad), None)
+
+
+def _prepare_line(
+    turn: ScenarioTurn, audio_root: Path, rate: int, conf: float
+) -> _Line:
     if turn.audio is None:
-        raise ValueError("text turns are not supported")
-    if isinstance(turn.start, AtTime) or turn.start == "after_bot_stops":
-        return turn.audio, turn.start
-    raise ValueError("during_bot_speech is not supported")
+        return _Line([], 0, 0, turn.start, hang_up=True)
+    frames = split_frames(_read_clip(audio_root, turn.audio, rate))
+    # Silero keeps RNN state across windows; use a fresh detector per clip.
+    first, last = _speech_bounds(frames, load_vad(rate), conf)
+    return _Line(frames, first, last, turn.start)
 
 
 def _prepare_sync(
     scenario: Scenario, audio_root: Path, rate: int, settings: CallerSettings
 ) -> tuple[list[_Line], SileroVADAnalyzer]:
     conf = settings.bot_speech_confidence
+    last_idx = len(scenario.turns)
     lines: list[_Line] = []
     for n, turn in enumerate(scenario.turns, 1):
+        if msg := _refusal(turn, is_last=n == last_idx):
+            raise ValueError(f"turn {n}: {msg}")
         try:
-            audio, start = _validate_turn(turn)
-            frames = split_frames(_read_clip(audio_root, audio, rate))
-            # Silero keeps RNN state across windows; use a fresh detector per clip.
-            first, last = _speech_bounds(frames, load_vad(rate), conf)
+            lines.append(_prepare_line(turn, audio_root, rate, conf))
         except ValueError as exc:
             raise ValueError(f"turn {n}: {exc}") from exc
-        lines.append(_Line(frames, first, last, start))
     return lines, load_vad(rate)
 
 
 @dataclass
 class ScriptedCaller:
-    """Plays pre-recorded clips for a scripted scenario."""
+    """Plays pre-recorded clips for a scripted scenario.
+
+    Supports ``talk_over`` and ``hang_up_mid_answer`` behaviours.
+    """
 
     _lines: list[_Line]
     _rate: int
@@ -168,6 +195,8 @@ class ScriptedCaller:
         call = _Call(connection, recorder, bot)
         for line in self._lines:
             await call.wait(line.start)
+            if line.hang_up:
+                return "scenario_end"
             await call.play(line)
         if self._settings.wait_for_last_answer:
             await call.wait("after_bot_stops")

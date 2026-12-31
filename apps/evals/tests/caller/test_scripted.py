@@ -7,14 +7,15 @@ import io
 import itertools
 import json
 import threading
+import time
 import wave
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 import numpy as np
 import pytest
-from pipecat.frames.frames import InputAudioRawFrame
+from pipecat.frames.frames import InputAudioRawFrame, InterruptionFrame
 
 from apps.evals.calibration.mock_target import MockBehaviour, MockTarget
 from apps.evals.caller import bot_speech, scripted
@@ -113,6 +114,9 @@ def _is_loud(pcm: bytes) -> bool:
     return bool(samples.size and int(np.max(np.abs(samples))) > 327)
 
 
+_Schedule = list[tuple[float, bytes | InterruptionFrame]]
+
+
 class FakeCall:
     """Fake CallConnection with a deterministic frame clock and scheduled bot audio."""
 
@@ -121,7 +125,7 @@ class FakeCall:
     def __init__(
         self,
         recorder: Recorder,
-        schedule: list[tuple[float, bytes]],
+        schedule: _Schedule,
         *,
         ends_at: float = 30.0,
     ) -> None:
@@ -129,26 +133,31 @@ class FakeCall:
         self.t, self.frames_sent, self._cursor = 0.0, 0, 0
         step = round(self._rate * _CHUNK_S) * 2
         dt = step / (2 * self._rate)
-        self._chunks = sorted(
-            (
-                (start_s + idx * dt, pcm[off : off + step])
-                for start_s, pcm in schedule
-                for idx, off in enumerate(range(0, len(pcm), step))
-            ),
-            key=lambda item: item[0],
-        )
+        events: _Schedule = []
+        for start_s, item in schedule:
+            if isinstance(item, InterruptionFrame):
+                events.append((start_s, item))
+            else:
+                events.extend(
+                    (start_s + idx * dt, item[off : off + step])
+                    for idx, off in enumerate(range(0, len(item), step))
+                )
+        self._events = sorted(events, key=lambda item: item[0])
 
     async def send_frame(self, pcm: bytes) -> float:
         assert len(pcm) == _FRAME_BYTES
         await asyncio.sleep(0)
         self.t += FRAME_SAMPLES / self._rate
         while (
-            self._cursor < len(self._chunks) and self._chunks[self._cursor][0] <= self.t
+            self._cursor < len(self._events) and self._events[self._cursor][0] <= self.t
         ):
-            chunk_t, chunk = self._chunks[self._cursor]
-            self._recorder.received(
-                InputAudioRawFrame(chunk, self._rate, 1), self._start + chunk_t
+            event_t, item = self._events[self._cursor]
+            frame = (
+                item
+                if isinstance(item, InterruptionFrame)
+                else InputAudioRawFrame(item, self._rate, 1)
             )
+            self._recorder.received(frame, self._start + event_t)
             self._cursor += 1
         if self.t > self._ends_at:
             raise CallClosed("call closed")
@@ -176,7 +185,7 @@ async def _prepare(
 
 async def _run_call(
     caller: ScriptedCaller,
-    schedule: list[tuple[float, bytes]] | None = None,
+    schedule: _Schedule | None = None,
 ) -> tuple[FakeCall, dict[str, bytes], list[tuple[float, float]]]:
     rec = Recorder(rate=RATE, start=START)
     call = FakeCall(rec, schedule or [])
@@ -254,17 +263,11 @@ async def test_prepare_accepts_short_clip(tmp_path: Path) -> None:
 
 _UNSUPPORTED_TURNS: dict[str, dict[str, Any]] = {
     "text": {"text": "spoken by tts", "start": "after_bot_stops"},
-    "during_bot_speech": _turn("good.wav", start={"during_bot_speech_offset_s": 0.5}),
     "repeat_previous": {"behaviour": "repeat_previous", "start": "after_bot_stops"},
     "hello_after_silence": {
         "behaviour": "hello_after_silence",
         "start": "after_bot_stops",
     },
-    "hang_up_mid_answer": {
-        "behaviour": "hang_up_mid_answer",
-        "start": "after_bot_stops",
-    },
-    "talk_over": _turn("good.wav", behaviour="talk_over"),
 }
 
 
@@ -277,6 +280,55 @@ async def test_prepare_refuses_unsupported_turns(
     _write_wav(tmp_path / "good.wav", voice(0.5))
     scenario = _scenario([_turn("good.wav"), turn2])
     with pytest.raises(ValueError, match="turn 2"):
+        await ScriptedCaller.prepare(
+            scenario, audio_root=tmp_path, rate=RATE, settings=_settings()
+        )
+
+
+_INVALID_BEHAVIOUR_TURNS: dict[str, tuple[list[dict[str, Any]], str]] = {
+    "talk_over_after_bot_stops": (
+        [_turn("good.wav"), _turn("good.wav", behaviour="talk_over")],
+        "turn 2",
+    ),
+    "hang_up_after_bot_stops": (
+        [
+            _turn("good.wav"),
+            {"behaviour": "hang_up_mid_answer", "start": "after_bot_stops"},
+        ],
+        "turn 2",
+    ),
+    "hang_up_not_last": (
+        [
+            _turn("good.wav"),
+            {"behaviour": "hang_up_mid_answer", "start": {"at_s": 2.0}},
+            _turn("good.wav"),
+        ],
+        r"turn [23]",
+    ),
+    "hang_up_with_audio": (
+        [
+            _turn("good.wav"),
+            _turn(
+                "good.wav",
+                start={"during_bot_speech_offset_s": 0.5},
+                behaviour="hang_up_mid_answer",
+            ),
+        ],
+        "turn 2",
+    ),
+}
+
+
+@pytest.mark.parametrize(
+    ("turns", "match"),
+    [pytest.param(t, m, id=k) for k, (t, m) in _INVALID_BEHAVIOUR_TURNS.items()],
+)
+async def test_prepare_refuses_invalid_behaviours(
+    tmp_path: Path, turns: list[dict[str, Any]], match: str
+) -> None:
+    _write_wav(tmp_path / "good.wav", voice(0.5))
+    scenario = _scenario(turns)
+    with pytest.raises(ValueError, match=match):
         await ScriptedCaller.prepare(
             scenario, audio_root=tmp_path, rate=RATE, settings=_settings()
         )
@@ -332,32 +384,67 @@ async def test_two_lines_wait_for_answer(tmp_path: Path) -> None:
     assert spans[1][0] == pytest.approx(5.1, abs=TOL)
 
 
-async def test_old_speech_is_not_treated_as_answer(tmp_path: Path) -> None:
-    # Old speech 0.5..3.5 overlaps line1 (2.2..3.2) and ends 0.3 s after it.
-    # Real answer 6.0..7.0 -> line2 starts at ~7.8.
-    caller = await _prepare(
-        tmp_path,
+class _TimingCase(NamedTuple):
+    clips: dict[str, bytes]
+    turns: list[dict[str, Any]]
+    schedule: _Schedule
+    starts: list[float]
+
+
+_TIMING_CASES: dict[str, _TimingCase] = {
+    "old_speech_is_not_treated_as_answer": _TimingCase(
         {"line1.wav": voice(1.0), "line2.wav": voice(0.5)},
-        turns=[_turn("line1.wav", start={"at_s": 2.2}), _turn("line2.wav")],
-    )
-    _, _, spans = await _run_call(caller, [(0.5, voice(3.0)), (6.0, voice(1.0))])
-    assert len(spans) == 2
-    assert spans[0][0] == pytest.approx(2.2, abs=TOL)
-    assert spans[1][0] == pytest.approx(7.8, abs=TOL)
-
-
-async def test_reply_inside_our_line_is_not_an_answer(tmp_path: Path) -> None:
-    # Agent reply 1.5..2.0 starts and ends inside line1 (1.0..3.0).
-    # Real answer 5.0..6.0 -> line2 starts at ~6.8, not ~3.0.
-    caller = await _prepare(
-        tmp_path,
+        [_turn("line1.wav", start={"at_s": 2.2}), _turn("line2.wav")],
+        [(0.5, voice(3.0)), (6.0, voice(1.0))],
+        [2.2, 7.8],
+    ),
+    "reply_inside_our_line_is_not_an_answer": _TimingCase(
         {"line1.wav": voice(2.0), "line2.wav": voice(0.5)},
-        turns=[_turn("line1.wav", start={"at_s": 1.0}), _turn("line2.wav")],
-    )
-    _, _, spans = await _run_call(caller, [(1.5, voice(0.5)), (5.0, voice(1.0))])
-    assert len(spans) == 2
-    assert spans[0][0] == pytest.approx(1.0, abs=TOL)
-    assert spans[1][0] == pytest.approx(6.8, abs=TOL)
+        [_turn("line1.wav", start={"at_s": 1.0}), _turn("line2.wav")],
+        [(1.5, voice(0.5)), (5.0, voice(1.0))],
+        [1.0, 6.8],
+    ),
+    "during_bot_speech_starts_at_offset_plain": _TimingCase(
+        {"line1.wav": voice(0.5)},
+        [_turn("line1.wav", start={"during_bot_speech_offset_s": 1.0}, behaviour=None)],
+        [(0.5, voice(4.0))],
+        [1.5],
+    ),
+    "during_bot_speech_starts_at_offset_talk_over": _TimingCase(
+        {"line1.wav": voice(0.5)},
+        [
+            _turn(
+                "line1.wav",
+                start={"during_bot_speech_offset_s": 1.0},
+                behaviour="talk_over",
+            )
+        ],
+        [(0.5, voice(4.0))],
+        [1.5],
+    ),
+    "during_bot_speech_waits_for_long_enough_utterance": _TimingCase(
+        {"line1.wav": voice(0.5)},
+        [
+            _turn(
+                "line1.wav",
+                start={"during_bot_speech_offset_s": 1.0},
+                behaviour="talk_over",
+            )
+        ],
+        [(0.0, voice(0.6)), (2.5, voice(3.0))],
+        [3.5],
+    ),
+}
+
+
+@pytest.mark.parametrize(
+    "case",
+    [pytest.param(case, id=name) for name, case in _TIMING_CASES.items()],
+)
+async def test_turn_start_timing(tmp_path: Path, case: _TimingCase) -> None:
+    caller = await _prepare(tmp_path, case.clips, turns=case.turns)
+    _, _, spans = await _run_call(caller, case.schedule)
+    assert [s[0] for s in spans] == pytest.approx(case.starts, abs=TOL)
 
 
 async def test_at_s_future_and_already_past(tmp_path: Path) -> None:
@@ -506,3 +593,107 @@ async def test_place_call_realtime(
         a for a in mock_call.audio if a.t >= reply.start and _is_loud(a.pcm)
     )
     assert second_loud.t - reply.end == pytest.approx(0.8, abs=0.2)
+
+
+async def test_talk_over_twice_counts_from_last_line_end(tmp_path: Path) -> None:
+    turns = [
+        _turn(
+            "line1.wav",
+            start={"during_bot_speech_offset_s": 1.0},
+            behaviour="talk_over",
+        ),
+        _turn(
+            "line2.wav",
+            start={"during_bot_speech_offset_s": 1.0},
+            behaviour="talk_over",
+        ),
+    ]
+    caller = await _prepare(
+        tmp_path, {"line1.wav": voice(0.5), "line2.wav": voice(0.5)}, turns=turns
+    )
+    _, _, spans = await _run_call(caller, [(0.0, voice(8.0))])
+    assert len(spans) == 2
+    assert spans[0][0] == pytest.approx(1.0, abs=TOL)
+    assert spans[1][0] == pytest.approx(2.5, abs=TOL)
+
+
+async def test_during_bot_speech_silent_agent_waits_until_closed(
+    tmp_path: Path,
+) -> None:
+    turn = _turn(
+        "line1.wav", start={"during_bot_speech_offset_s": 1.0}, behaviour="talk_over"
+    )
+    caller = await _prepare(tmp_path, {"line1.wav": voice(0.5)}, turns=[turn])
+    rec = Recorder(rate=RATE, start=START)
+    call = FakeCall(rec, [], ends_at=2.0)
+    with pytest.raises(CallClosed):
+        await caller.talk(call, rec)  # type: ignore[arg-type]
+    assert call.frames_sent > 0
+    assert _speech_spans(rec.close()["frames.jsonl"]) == []
+
+
+@pytest.mark.parametrize(
+    ("start", "expected_end"),
+    [({"during_bot_speech_offset_s": 1.0}, 2.5), ({"at_s": 2.0}, 2.0)],
+    ids=["during", "at_s"],
+)
+async def test_hang_up_mid_answer_ends_call_without_waiting(
+    tmp_path: Path, start: dict[str, float], expected_end: float
+) -> None:
+    turns = [
+        _turn("line1.wav", start={"at_s": 0.2}),
+        {"behaviour": "hang_up_mid_answer", "start": start},
+    ]
+    caller = await _prepare(
+        tmp_path,
+        {"line1.wav": voice(0.5)},
+        turns=turns,
+        settings=_settings(wait_for_last_answer=True),
+    )
+    call, _, spans = await _run_call(caller, [(1.5, voice(4.0))])
+    assert call.t == pytest.approx(expected_end, abs=TOL)
+    assert len(spans) == 1
+
+
+async def test_place_call_talk_over_and_hang_up(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("EVAL_ORG_ID", "eval_org")
+    _write_wav(tmp_path / "line1.wav", voice(0.6))
+    turns = [
+        _turn(
+            "line1.wav",
+            start={"during_bot_speech_offset_s": 1.0},
+            behaviour="talk_over",
+        ),
+        {
+            "behaviour": "hang_up_mid_answer",
+            "start": {"during_bot_speech_offset_s": 0.4},
+        },
+    ]
+    scenario = _scenario(turns, max_duration_s=15.0)
+    caller = await ScriptedCaller.prepare(
+        scenario, audio_root=tmp_path, rate=RATE, settings=_settings()
+    )
+    behaviour = MockBehaviour(
+        greeting=voice(3.0),
+        pace=2.0,
+        stop_delay_s=0.3,
+        reply=voice(1.0),
+        reply_delays_s=(0.5,),
+    )
+    async with MockTarget(behaviour=behaviour) as mock:
+        target, setup, _ = make_setup(ws_base(mock), SetupOpts(greeting_timeout_s=3))
+        result = await place_call(
+            scenario, target, RUN_ID, "clean", None, caller=caller, setup=setup
+        )
+    call_end = time.monotonic()
+
+    assert (result.status, result.end_reason) == ("valid", "scenario_end")
+    assert_three_files(setup.store, result)
+    assert len(mock.calls) == 1
+    mock_call = mock.calls[0]
+    assert len(mock_call.spoken) >= 2
+    greeting, reply = mock_call.spoken[0], mock_call.spoken[1]
+    assert greeting.end - greeting.start == pytest.approx(1.3, abs=0.25)
+    assert reply.end - reply.start < 0.9 or call_end < reply.end
