@@ -42,7 +42,9 @@ function applyStackDefaults(
     next = { ...next, llmProvider: pickFirstProvider(catalogs.llmProviders) };
   }
 
-  if (catalogs.llmSettings) {
+  // Settings of another provider are the previous choice's, still showing while
+  // this one's load: filling from them would replace saved models and voices.
+  if (catalogs.llmSettings?.provider === next.llmProvider) {
     const model = defaultModelFromSettings(catalogs.llmSettings);
     const models = modelOptionsFromSettings(catalogs.llmSettings);
     if (model && !next.llmModel) {
@@ -52,7 +54,7 @@ function applyStackDefaults(
     }
   }
 
-  if (catalogs.sttSettings) {
+  if (catalogs.sttSettings?.provider === next.sttProvider) {
     const model = defaultModelFromSettings(catalogs.sttSettings);
     const models = modelOptionsFromSettings(catalogs.sttSettings);
     if (model && !next.sttModel) {
@@ -62,7 +64,7 @@ function applyStackDefaults(
     }
   }
 
-  if (catalogs.ttsSettings) {
+  if (catalogs.ttsSettings?.provider === next.ttsProvider) {
     const model = defaultModelFromSettings(catalogs.ttsSettings);
     const models = modelOptionsFromSettings(catalogs.ttsSettings);
     if (model && !next.ttsModel) {
