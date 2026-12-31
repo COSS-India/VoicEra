@@ -10,6 +10,8 @@ export interface AuthSession {
   orgId: string;
   orgName?: string;
   role: string;
+  /** Signed in with a temporary password: only /set-password works until it's replaced. */
+  mustChangePassword?: boolean;
 }
 
 /** Admin or super admin of the active org. The API re-checks the role server-side. */
@@ -38,6 +40,14 @@ export function saveSession(session: AuthSession) {
   localStorage.setItem(SESSION_KEY, JSON.stringify(session));
   // Fresh login / session write starts the active-session inactivity clock.
   touchActivity();
+}
+
+/** The API says a new password is needed (e.g. for an account that was already signed in). */
+export function markMustChangePassword() {
+  const session = getSession();
+  if (session) {
+    localStorage.setItem(SESSION_KEY, JSON.stringify({ ...session, mustChangePassword: true }));
+  }
 }
 
 export function clearSession() {

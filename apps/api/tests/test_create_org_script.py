@@ -2,61 +2,22 @@
 
 from __future__ import annotations
 
-import re
 from collections import defaultdict
 
 import pytest
 
 from app.auth import BOT_SERVICE_EMAIL, verify_password
-from app.services import user_service
+from app.services import login_guard, user_service
 from scripts import create_org as script
-
-
-class _Cursor(list):
-    def sort(self, key, _direction=1):  # type: ignore[override]
-        return _Cursor(sorted(self, key=lambda doc: str(doc.get(key))))
-
-
-class _Collection:
-    """The few collection calls the script and sign-up use."""
-
-    def __init__(self) -> None:
-        self.docs: list[dict] = []
-
-    @staticmethod
-    def _matches(doc: dict, query: dict) -> bool:
-        for key, want in query.items():
-            have = doc.get(key)
-            if isinstance(want, dict) and "$regex" in want:
-                if not re.search(want["$regex"], str(have), re.IGNORECASE):
-                    return False
-            elif isinstance(want, dict) and "$in" in want:
-                if have not in want["$in"]:
-                    return False
-            elif have != want:
-                return False
-        return True
-
-    def find(self, query: dict | None = None, *_args) -> _Cursor:
-        return _Cursor(dict(d) for d in self.docs if self._matches(d, query or {}))
-
-    def find_one(self, query: dict) -> dict | None:
-        return next(iter(self.find(query)), None)
-
-    def insert_one(self, doc: dict) -> None:
-        self.docs.append(dict(doc))
-
-    def update_one(self, query: dict, change: dict) -> None:
-        for doc in self.docs:
-            if self._matches(doc, query):
-                doc.update(change["$set"])
-                return
+from account_fakes import FakeCollection, FakeRedis
 
 
 @pytest.fixture
 def db(monkeypatch: pytest.MonkeyPatch):
-    store = defaultdict(_Collection)
+    store = defaultdict(FakeCollection)
+    monkeypatch.setattr(login_guard, "_client", FakeRedis())
     for module in (
+        "app.services.password_service",
         "scripts.create_org",
         "app.services.user_service",
         "app.services.org_service",
@@ -77,6 +38,7 @@ def test_new_admin_can_log_in_and_gets_the_first_login_tour(db):
     assert login["status"] == "success"
     assert (login["org_id"], login["role"]) == (made["org_id"], "super_admin")
     assert login["is_first_login"] is True
+    assert login["must_change_password"] is True
 
 
 def test_default_limit_is_left_to_the_server(db):

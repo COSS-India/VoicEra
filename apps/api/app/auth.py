@@ -13,6 +13,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jose import JWTError, jwt
 
 from app.config import settings
+from app.database import get_database
 
 logger = logging.getLogger(__name__)
 
@@ -94,10 +95,33 @@ def verify_token(token: str) -> dict[str, Any] | None:
         return None
 
 
-async def get_current_user(
+def _check_session(email: str, payload: dict[str, Any]) -> bool:
+    """Refuse tokens from before the last password change; return the must-change flag."""
+    user = get_database()["Users"].find_one(
+        {"email": email}, {"must_change_password": 1, "password_version": 1}
+    )
+    must_change = bool((user or {}).get("must_change_password"))
+    if user is None or payload.get("pv", 0) != user.get("password_version", 0):
+        code, message = (
+            ("password_reset", "Your password was reset. Sign in again.")
+            if must_change
+            else ("session_ended", "Your session ended. Sign in again.")
+        )
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail={"code": code, "message": message},
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return must_change
+
+
+async def get_signed_in_user(
     credentials: HTTPAuthorizationCredentials = Depends(security),
 ) -> dict[str, Any]:
-    """FastAPI dependency: authenticated user from Bearer JWT."""
+    """Authenticated user who may still have to replace a temporary password.
+
+    Only for the endpoint that does that; everything else uses ``get_current_user``.
+    """
     payload = verify_token(credentials.credentials)
     if payload is None:
         raise HTTPException(
@@ -114,12 +138,30 @@ async def get_current_user(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
+    # The service token has no account behind it.
+    must_change = False if email == BOT_SERVICE_EMAIL else _check_session(email, payload)
     return {
         "email": email,
         "org_id": payload.get("org_id"),
         "role": payload.get("role"),
         "exp": payload.get("exp"),
+        "must_change_password": must_change,
     }
+
+
+async def get_current_user(
+    user: dict[str, Any] = Depends(get_signed_in_user),
+) -> dict[str, Any]:
+    """FastAPI dependency: authenticated user from Bearer JWT."""
+    if user["must_change_password"]:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "code": "password_change_required",
+                "message": "Choose your own password to continue.",
+            },
+        )
+    return user
 
 
 async def verify_api_key(

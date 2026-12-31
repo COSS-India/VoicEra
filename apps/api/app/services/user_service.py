@@ -12,10 +12,17 @@ from app.config import settings
 from app.database import get_database
 from app.database_init import ROLE_MEMBER, ROLE_SUPER_ADMIN
 from app.models.schemas import UserCreate
-from app.services import member_service, org_service
+from app.services import login_guard, member_service, org_service, password_service
 from app.services.email_service import send_password_reset_email
 
 logger = logging.getLogger(__name__)
+
+WRONG_LOGIN = (
+    "That email and password don't match. Forgot your password? Contact your program manager."
+)
+TOO_MANY_TRIES = "Too many attempts. Try again in 15 minutes, or contact your program manager."
+TEMP_EXPIRED = "This temporary password has expired. Contact your program manager."
+_unknown_account_hash: str | None = None
 
 
 def _build_organisations_list(email: str) -> list[dict[str, Any]]:
@@ -38,12 +45,15 @@ def _build_organisations_list(email: str) -> list[dict[str, Any]]:
     return result
 
 
-def _token_payload(email: str, org_id: str, role: str) -> dict[str, Any]:
+def _token_payload(
+    email: str, org_id: str, role: str, password_version: int
+) -> dict[str, Any]:
     return {
         "sub": email,
         "email": email,
         "org_id": org_id,
         "role": role,
+        "pv": password_version,
     }
 
 
@@ -56,10 +66,10 @@ def _auth_success_response(
     is_first_login: bool = False,
 ) -> dict[str, Any]:
     organisations = _build_organisations_list(email)
-    access_token = create_access_token(
-        data=_token_payload(email, org_id, role),
-    )
     user = get_database()["Users"].find_one({"email": email}) or {}
+    access_token = create_access_token(
+        data=_token_payload(email, org_id, role, user.get("password_version", 0)),
+    )
     return {
         "status": "success",
         "message": message,
@@ -70,7 +80,12 @@ def _auth_success_response(
         "name": user.get("name"),
         "organisations": organisations,
         "is_first_login": is_first_login,
+        "must_change_password": bool(user.get("must_change_password")),
     }
+
+
+def _login_failure(code: str, message: str) -> dict[str, Any]:
+    return {"status": "fail", "code": code, "message": message}
 
 
 def _set_default_org(email: str, org_id: str) -> None:
@@ -228,16 +243,35 @@ def sign_up_user(user_data: UserCreate) -> dict[str, Any]:
         return {"status": "fail", "message": f"Error creating user: {exc}"}
 
 
-def validate_user_and_get_token(email: str, password: str) -> dict[str, Any]:
-    """Validate credentials and return a JWT for the user's default organisation."""
-    try:
-        user = get_database()["Users"].find_one({"email": email})
-        if not user:
-            return {"status": "fail", "message": "User not found"}
+def _password_matches(user: dict[str, Any] | None, password: str) -> bool:
+    """Same work whether or not the account exists, so timing doesn't tell them apart."""
+    global _unknown_account_hash
+    stored = (user or {}).get("password")
+    if stored:
+        return verify_password(password, stored)
+    if _unknown_account_hash is None:
+        _unknown_account_hash = get_password_hash(uuid.uuid4().hex)
+    verify_password(password, _unknown_account_hash)
+    return False
 
-        stored = user.get("password")
-        if not stored or not verify_password(password, stored):
-            return {"status": "fail", "message": "Invalid password"}
+
+def validate_user_and_get_token(
+    email: str, password: str, ip: str = "unknown"
+) -> dict[str, Any]:
+    """Validate credentials and return a JWT for the user's default organisation.
+
+    With a temporary password the token only works for choosing a new one.
+    """
+    try:
+        if not login_guard.begin(email, ip):
+            return _login_failure("too_many_attempts", TOO_MANY_TRIES)
+        user = get_database()["Users"].find_one({"email": email})
+        if not _password_matches(user, password):
+            login_guard.failed(email)
+            return _login_failure("wrong_login", WRONG_LOGIN)
+        login_guard.succeeded(email, ip)
+        if password_service.temporary_expired(user):
+            return _login_failure("temp_password_expired", TEMP_EXPIRED)
 
         active = _resolve_active_membership(email, user)
         if not active:
@@ -252,7 +286,9 @@ def validate_user_and_get_token(email: str, password: str) -> dict[str, Any]:
         # Keep default in sync when falling back to oldest membership
         if user.get("default_org_id") != org_id:
             _set_default_org(email, org_id)
-        _set_last_login(email)
+        # The first real sign-in is the one that ends with their own password.
+        if not user.get("must_change_password"):
+            _set_last_login(email)
         return _auth_success_response(
             email,
             org_id,
@@ -260,9 +296,24 @@ def validate_user_and_get_token(email: str, password: str) -> dict[str, Any]:
             message="User authenticated successfully",
             is_first_login=is_first_login,
         )
-    except Exception as exc:
-        logger.error("Error validating user: %s", exc)
-        return {"status": "fail", "message": f"Error validating user: {exc}"}
+    except Exception:
+        logger.exception("Error validating user")
+        return _login_failure("error", "Couldn't sign you in. Try again in a moment.")
+
+
+def choose_own_password(current_user: dict[str, Any], new_password: str) -> dict[str, Any]:
+    """Replace the temporary password and return a full session."""
+    email = current_user["email"]
+    password_service.set_own_password(email, new_password)
+    user = get_database()["Users"].find_one({"email": email}) or {}
+    _set_last_login(email)
+    return _auth_success_response(
+        email,
+        current_user["org_id"],
+        current_user["role"],
+        message="Password updated",
+        is_first_login=user.get("last_logged_in_at") is None,
+    )
 
 
 def switch_organisation(email: str, org_id: str) -> dict[str, Any]:
@@ -460,7 +511,9 @@ def reset_password_with_token(token: str, new_password: str) -> dict[str, Any]:
                 "$set": {
                     "password": get_password_hash(new_password),
                     "reset_token_used": True,
-                }
+                    "must_change_password": False,
+                },
+                "$inc": {"password_version": 1},
             },
         )
         logger.info("Password reset successfully for: %s", user.get("email"))

@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { AuthProvider } from "@/components/AuthProvider";
+import { PasswordUpdatedToast } from "@/components/auth/PasswordUpdatedToast";
 import { AppSidebar } from "@/components/AppSidebar";
 import { WalkthroughProvider } from "@/components/walkthrough";
 
@@ -15,6 +16,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           </div>
           <main className="min-w-0 flex-1 px-[34px] py-[30px]">{children}</main>
         </div>
+        <PasswordUpdatedToast />
       </WalkthroughProvider>
     </AuthProvider>
   );

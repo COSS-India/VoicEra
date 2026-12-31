@@ -1,4 +1,5 @@
-import { clearSession, getAccessToken } from "@/lib/auth-storage";
+import { leaveNotice } from "@/lib/auth-notice";
+import { clearSession, getAccessToken, markMustChangePassword } from "@/lib/auth-storage";
 
 // Same-origin by default: Next rewrites /api/v1 → the API (see next.config.ts).
 // Override only if the browser must call the API on a different host.
@@ -36,6 +37,27 @@ async function parseError(res: Response): Promise<ApiError> {
   return new ApiError(res.statusText || "Request failed", res.status);
 }
 
+/** Send the user where they can carry on when their session no longer works. */
+function leaveIfSignedOut(error: ApiError) {
+  if (typeof window === "undefined") return;
+  const here = window.location.pathname;
+  let target: string;
+  if (error.status === 401) {
+    if (error.code === "password_reset") leaveNotice("password_reset");
+    else if (here === "/set-password") leaveNotice("setup_ended");
+    clearSession();
+    target = "/";
+  } else if (error.code === "password_change_required") {
+    markMustChangePassword();
+    target = "/set-password";
+  } else {
+    return;
+  }
+  // Hard redirect (not router.push): this runs outside React/Next.js routing context
+  // and must force a full reset of all client state, not just navigate.
+  if (here !== target) window.location.href = target;
+}
+
 export async function apiFetch<T>(
   path: string,
   options: RequestInit = {},
@@ -58,18 +80,10 @@ export async function apiFetch<T>(
   // being replayed silently instead of hitting the network.
   const res = await fetch(`${API_BASE}${path}`, { ...options, headers, cache: "no-store" });
 
-  if (res.status === 401 && auth) {
-    clearSession();
-    if (typeof window !== "undefined" && window.location.pathname !== "/") {
-      // Hard redirect (not router.push): this runs outside React/Next.js routing context
-      // and must force a full reset of all client state, not just navigate.
-      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-      window.location.href = "/";
-    }
-  }
-
   if (!res.ok) {
-    throw await parseError(res);
+    const error = await parseError(res);
+    if (auth) leaveIfSignedOut(error);
+    throw error;
   }
 
   if (res.status === 204) return undefined as T;
@@ -85,16 +99,10 @@ export async function apiFetchBlob(path: string, options: RequestInit = {}): Pro
 
   const res = await fetch(`${API_BASE}${path}`, { ...options, headers, cache: "no-store" });
 
-  if (res.status === 401) {
-    clearSession();
-    if (typeof window !== "undefined" && window.location.pathname !== "/") {
-      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-      window.location.href = "/";
-    }
-  }
-
   if (!res.ok) {
-    throw await parseError(res);
+    const error = await parseError(res);
+    leaveIfSignedOut(error);
+    throw error;
   }
 
   return res.blob();

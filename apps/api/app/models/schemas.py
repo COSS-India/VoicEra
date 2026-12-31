@@ -66,6 +66,13 @@ class UserLoginResponse(BaseModel):
     name: Optional[str] = None
     organisations: list[OrganisationSummary] = []
     is_first_login: bool = False
+    must_change_password: bool = False
+
+
+class SetPasswordRequest(BaseModel):
+    """Replace a temporary password with the user's own."""
+
+    new_password: str
 
 
 class SwitchOrganisationRequest(BaseModel):
