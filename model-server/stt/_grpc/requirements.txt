@@ -1,4 +1,4 @@
-grpcio==1.83.0
-grpcio-tools==1.83.0
-grpcio-health-checking==1.83.0
+grpcio==1.86.1
+grpcio-tools==1.86.1
+grpcio-health-checking==1.86.1
 websockets>=12.0
